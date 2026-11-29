@@ -6148,14 +6148,15 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..bab0c58 100644
+index 73d9d55..9cd2269 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
-@@ -3,6 +3,25 @@ import * as db from './db.js'
+@@ -3,6 +3,26 @@ import * as db from './db.js'
  import type { ImportProgressCallback } from './history/importArchive.js'
  import { replaceHistory, useChatStore } from './store.js'
  import type { Session } from './types.js'
 +import {
++  attachmentIdentity,
 +  beginSyncJournal,
 +  clearSyncState,
 +  decideWebSession,
@@ -6177,7 +6178,7 @@ index 73d9d55..bab0c58 100644
  
  export { BackupError } from './history/errors.js'
  
-@@ -10,7 +29,8 @@ export { BackupError } from './history/errors.js'
+@@ -10,7 +30,8 @@ export { BackupError } from './history/errors.js'
  let backupQueue: Promise<unknown> = Promise.resolve()
  
  const enqueueBackup = <T>(run: () => Promise<T>): Promise<T> => {
@@ -6187,7 +6188,7 @@ index 73d9d55..bab0c58 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,11 +68,304 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +69,304 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
@@ -6306,7 +6307,7 @@ index 73d9d55..bab0c58 100644
 +  if (Boolean(local.pinned) !== Boolean(remote.pinned)) return '置顶状态不同'
 +  const files = (session: Session) => JSON.stringify(
 +    session.messages.flatMap(message => message.role === 'user'
-+      ? message.files.map(file => [file.name, file.size, file.isImage])
++      ? message.files.map(attachmentIdentity)
 +      : []).sort()
 +  )
 +  if (files(local) !== files(remote)) return '附件不同'
@@ -8101,12 +8102,12 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..b12fe08
+index 0000000..7ef8c0c
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,471 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-+import type { Session } from './types.js'
++import type { FileAttachment, Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
 +
 +/** 同步基线独立数据库：不升级 chat-demo 主库，也不阻塞旧面板。 */
@@ -8414,18 +8415,21 @@ index 0000000..b12fe08
 +const plainText = (text: string): string =>
 +  text.replace(/\[(?:reference|citation):\d+\]/giu, '')
 +
++/** 附件身份：合并判断和冲突原因必须使用同一组字段。 */
++export const attachmentIdentity = (file: FileAttachment) => ({
++  id: file.id,
++  name: file.name,
++  size: file.size,
++  isImage: file.isImage,
++})
++
 +const contentMessageShape = (message: Session['messages'][number]): string => {
 +  if (message.role === 'user') {
 +    return JSON.stringify(canonical({
 +      role: 'user',
 +      content: plainText(message.content),
 +      // 文件身份必须保留：同名同大小但 ID 不同的附件不能算同一份内容。
-+      files: message.files.map(file => ({
-+        id: file.id,
-+        name: file.name,
-+        size: file.size,
-+        isImage: file.isImage,
-+      })),
++      files: message.files.map(attachmentIdentity),
 +    }))
 +  }
 +  return JSON.stringify(canonical({
