@@ -3161,10 +3161,10 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..8932f50 100644
+index d21b538..6fa28ac 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -500,3 +500,106 @@
+@@ -500,3 +500,111 @@
      max-width: 100%;
    }
  }
@@ -3238,6 +3238,11 @@ index d21b538..8932f50 100644
 +  white-space: nowrap;
 +}
 +
++.conflictTimeNewer {
++  color: var(--dsw-alias-label-primary);
++  font-weight: 600;
++}
++
 +.conflictActions {
 +  display: inline-flex;
 +  overflow: hidden;
@@ -3273,7 +3278,7 @@ index d21b538..8932f50 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..1e95e49 100644
+index 8032733..ad8dfbd 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3371,7 +3376,7 @@ index 8032733..1e95e49 100644
              </>
            )}
          </div>
-@@ -138,6 +146,465 @@ const SettingsContent = ({
+@@ -138,6 +146,469 @@ const SettingsContent = ({
    )
  }
  
@@ -3803,8 +3808,12 @@ index 8032733..1e95e49 100644
 +                      </div>
 +                    </td>
 +                    <td className={styles.conflictReason}>{conflict.reason}</td>
-+                    <td className={styles.conflictTime}>{conflictTime(conflict.localUpdatedAt)}</td>
-+                    <td className={styles.conflictTime}>{conflictTime(conflict.remoteUpdatedAt)}</td>
++                    <td className={clsx(styles.conflictTime, conflict.localUpdatedAt > conflict.remoteUpdatedAt && styles.conflictTimeNewer)}>
++                      {conflictTime(conflict.localUpdatedAt)}
++                    </td>
++                    <td className={clsx(styles.conflictTime, conflict.remoteUpdatedAt > conflict.localUpdatedAt && styles.conflictTimeNewer)}>
++                      {conflictTime(conflict.remoteUpdatedAt)}
++                    </td>
 +                    <td>
 +                      <span className={styles.conflictActions}>
 +                        <button
@@ -3837,7 +3846,7 @@ index 8032733..1e95e49 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +885,7 @@ const SettingCell = ({
+@@ -418,7 +889,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -3846,7 +3855,7 @@ index 8032733..1e95e49 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +909,17 @@ const SettingCell = ({
+@@ -442,7 +913,17 @@ const SettingCell = ({
    )
  }
  
@@ -3865,7 +3874,7 @@ index 8032733..1e95e49 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +933,14 @@ const useHistoryImport = () => {
+@@ -456,14 +937,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -3883,7 +3892,7 @@ index 8032733..1e95e49 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +954,6 @@ const useHistoryImport = () => {
+@@ -477,10 +958,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -3894,7 +3903,7 @@ index 8032733..1e95e49 100644
      confirm,
    }
  }
-@@ -608,3 +1081,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1085,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -6131,7 +6140,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..5011f39 100644
+index 73d9d55..b2ac2c7 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,24 @@ import * as db from './db.js'
@@ -6255,7 +6264,7 @@ index 73d9d55..5011f39 100644
 +        }
 +        next.set(id, {
 +          remoteDigest: decision.remoteDigest,
-+          localDigest: decision.action === 'insert' || decision.action === 'update'
++          localDigest: decision.action === 'insert' || decision.action === 'update' || decision.action === 'adopt'
 +            ? decision.remoteDigest
 +            : (decision.localDigest ?? decision.remoteDigest),
 +          remoteUpdatedAt: decision.remoteUpdatedAt,
@@ -6336,7 +6345,7 @@ index 73d9d55..5011f39 100644
 +      }
 +      next.set(id, {
 +        remoteDigest: decision.remoteDigest,
-+        localDigest: decision.action === 'insert' || decision.action === 'update'
++        localDigest: decision.action === 'insert' || decision.action === 'update' || decision.action === 'adopt'
 +          ? decision.remoteDigest
 +          : (decision.localDigest ?? decision.remoteDigest),
 +        remoteUpdatedAt: decision.remoteUpdatedAt,
@@ -8054,10 +8063,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..f0ea103
+index 0000000..9a112e8
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,371 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8104,7 +8113,7 @@ index 0000000..f0ea103
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 5, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 6, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8115,13 +8124,11 @@ index 0000000..f0ea103
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v1/v2 曾把未处理冲突错误地写成“双方已接受”的基线；清掉基线重新判定。
-+      if (oldVersion > 0 && oldVersion < 3 && tx.objectStoreNames.contains('sessions')) {
-+        tx.objectStore('sessions').clear()
-+      }
-+      // v5 改用内容级首次关联判定；清掉旧结构产生的批量冲突，重新判定一次。
-+      if (oldVersion > 0 && oldVersion < 5 && tx.objectStoreNames.contains('conflicts')) {
-+        tx.objectStore('conflicts').clear()
++      // v6 统一改用内容级首次关联；旧结构基线/冲突/恢复日志整体重判一次。
++      if (oldVersion > 0 && oldVersion < 6) {
++        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
++        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
++        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
 +      }
 +    },
 +  }).catch((error: unknown) => {
@@ -8218,6 +8225,10 @@ index 0000000..f0ea103
 +      remoteUpdatedAt: row.remoteUpdatedAt ?? 0,
 +      remoteDigest: row.remoteDigest ?? '',
 +    }))
++    .sort((a, b) =>
++      Math.max(b.localUpdatedAt, b.remoteUpdatedAt) -
++      Math.max(a.localUpdatedAt, a.remoteUpdatedAt)
++    )
 +}
 +
 +/** 保存/清除冲突；只保存标题、时间和内容指纹，不保存聊天正文。 */
