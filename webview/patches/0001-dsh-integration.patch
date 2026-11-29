@@ -8133,10 +8133,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..589f099
+index 0000000..4a60bdf
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,411 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8183,7 +8183,7 @@ index 0000000..589f099
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 10, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 11, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8194,8 +8194,8 @@ index 0000000..589f099
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v10 按拼接后的可见文本/思考关联；旧结构基线/冲突/恢复日志整体重判一次。
-+      if (oldVersion > 0 && oldVersion < 10) {
++      // v11 按去掉引用标记后的可见文本/思考关联；旧结构整体重判一次。
++      if (oldVersion > 0 && oldVersion < 11) {
 +        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
@@ -8447,26 +8447,29 @@ index 0000000..589f099
 +  return value
 +}
 +
++const plainText = (text: string): string =>
++  text.replace(/\[(?:reference|citation):\d+\]/giu, '')
++
 +const contentMessageShape = (message: Session['messages'][number]): string => {
 +  if (message.role === 'user') {
 +    return JSON.stringify(canonical({
 +      role: 'user',
-+      content: message.content,
++      content: plainText(message.content),
 +      files: withoutIdentity(message.files),
 +    }))
 +  }
 +  return JSON.stringify(canonical({
 +    role: 'assistant',
 +    // 官网 history 会把同一次搜索/阅读合并成一个 thinking 块，ZIP 里可能拆成
-+    // 多个 thinking + 工具块；按拼接后的可见文本比较，忽略分块方式。
-+    text: message.blocks
++    // 多个 thinking + 工具块；按拼接后的可见文本比较，忽略分块方式和引用标记。
++    text: plainText(message.blocks
 +      .filter(block => block.type === 'text')
 +      .map(block => block.text)
-+      .join(''),
-+    thinking: message.blocks
++      .join('')),
++    thinking: plainText(message.blocks
 +      .filter(block => block.type === 'thinking')
 +      .map(block => block.thinking)
-+      .join(''),
++      .join('')),
 +  }))
 +}
 +
