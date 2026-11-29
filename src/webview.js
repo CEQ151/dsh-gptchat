@@ -360,21 +360,6 @@ export function createWebview(ctx, config, home) {
       }
       return
     }
-    if (pathname === '/webchat/api/web-sync/debug' && method === 'POST') {
-      try {
-        const body = await readJsonBody(req)
-        const dir = path.join(home, 'chat-in-dsh')
-        await fs.promises.mkdir(dir, { recursive: true })
-        await fs.promises.writeFile(
-          path.join(dir, 'conflict-debug.json'),
-          JSON.stringify(body, null, 2)
-        )
-        sendJson(res, { ok: true })
-      } catch (error) {
-        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
-      }
-      return
-    }
     if (pathname === '/webchat/api/web-sync/archive' && isGet) {
       try {
         const accountId = url.searchParams.get('account') ?? ''

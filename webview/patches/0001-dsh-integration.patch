@@ -3278,7 +3278,7 @@ index d21b538..4078a2d 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..01990a8 100644
+index 8032733..87ec1f9 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3298,7 +3298,7 @@ index 8032733..01990a8 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +17,18 @@ import {
+@@ -15,9 +17,17 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -3313,13 +3313,12 @@ index 8032733..01990a8 100644
 -import { useIsMobile } from '../../app/viewport.js'
 -import { useChatStore } from '../../services/chat/store.js'
 +import { historyAttachments, historyToSession } from '../../services/chat/webHistory.js'
-+import { loadSession } from '../../services/chat/db.js'
 +import { autoSyncEnabled, downloadWebAttachments, runWebSyncExclusive, setAutoSyncEnabled, webSyncSource } from '../../services/chat/webSync.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +44,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +43,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -3327,7 +3326,7 @@ index 8032733..01990a8 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +64,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +63,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -3335,7 +3334,7 @@ index 8032733..01990a8 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +73,8 @@ const SettingsContent = ({
+@@ -62,11 +72,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -3347,7 +3346,7 @@ index 8032733..01990a8 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +87,8 @@ const SettingsContent = ({
+@@ -79,7 +86,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -3357,7 +3356,7 @@ index 8032733..01990a8 100644
              closeSettings()
            }
          }}
-@@ -107,9 +116,10 @@ const SettingsContent = ({
+@@ -107,9 +115,10 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -3369,7 +3368,7 @@ index 8032733..01990a8 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +137,6 @@ const SettingsContent = ({
+@@ -127,7 +136,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -3377,7 +3376,7 @@ index 8032733..01990a8 100644
              </>
            )}
          </div>
-@@ -138,6 +147,529 @@ const SettingsContent = ({
+@@ -138,6 +146,477 @@ const SettingsContent = ({
    )
  }
  
@@ -3606,53 +3605,8 @@ index 8032733..01990a8 100644
 +    }
 +  }
 +
-+  const exportConflictDiagnostics = async () => {
-+    if (busy !== null) return
-+    setBusy('diagnostics')
-+    setMessage('正在导出冲突诊断…')
-+    try {
-+      const details = []
-+      for (const conflict of conflicts.slice(0, 20)) {
-+        const local = await loadSession(conflict.id)
-+        let remote = null
-+        let raw = null
-+        let error = null
-+        try {
-+          const history = await call('history', { id: conflict.id })
-+          if (history?.ok && history?.result?.ok) {
-+            raw = history.result.history
-+            remote = historyToSession(raw)
-+          } else {
-+            error = history?.result?.error ?? '读取官网详情失败'
-+          }
-+        } catch (caught) {
-+          error = caught instanceof Error ? caught.message : String(caught)
-+        }
-+        details.push({ conflict, local, remote, raw, error })
-+      }
-+      const payload = {
-+        exportedAt: new Date().toISOString(),
-+        source: sourceRef.current,
-+        total: conflicts.length,
-+        conflicts,
-+        details,
-+      }
-+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
-+      const url = URL.createObjectURL(blob)
-+      const link = document.createElement('a')
-+      link.href = url
-+      link.download = 'chat-in-dsh-conflicts.json'
-+      link.click()
-+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-+      setMessage(`已导出 ${details.length} 个冲突样本，共 ${conflicts.length} 个冲突`)
-+    } catch (caught) {
-+      setMessage(caught instanceof Error ? caught.message : String(caught))
-+    } finally {
-+      setBusy(null)
-+    }
-+  }
-+
-+  const requestSync = () => {    if (busy !== null || syncQueued) return
++  const requestSync = () => {
++    if (busy !== null || syncQueued) return
 +    setSyncQueued(true)
 +    setMessage('正在等待当前同步完成…')
 +    void runWebSyncExclusive(() => run('sync')).finally(() => setSyncQueued(false))
@@ -3827,13 +3781,6 @@ index 8032733..01990a8 100644
 +              </Button>
 +              <Button
 +                variant="outlined"
-+                disabled={resolving !== null || busy !== null}
-+                onClick={() => void exportConflictDiagnostics()}
-+              >
-+                导出诊断
-+              </Button>
-+              <Button
-+                variant="outlined"
 +                disabled={resolving !== null}
 +                onClick={() => void resolveAllLocal()}
 +              >
@@ -3907,7 +3854,7 @@ index 8032733..01990a8 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +950,7 @@ const SettingCell = ({
+@@ -418,7 +897,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -3916,7 +3863,7 @@ index 8032733..01990a8 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +974,17 @@ const SettingCell = ({
+@@ -442,7 +921,17 @@ const SettingCell = ({
    )
  }
  
@@ -3935,7 +3882,7 @@ index 8032733..01990a8 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +998,14 @@ const useHistoryImport = () => {
+@@ -456,14 +945,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -3953,7 +3900,7 @@ index 8032733..01990a8 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1019,6 @@ const useHistoryImport = () => {
+@@ -477,10 +966,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -3964,7 +3911,7 @@ index 8032733..01990a8 100644
      confirm,
    }
  }
-@@ -608,3 +1146,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1093,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -6201,7 +6148,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..b0cb1c1 100644
+index 73d9d55..d6f29af 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,24 @@ import * as db from './db.js'
@@ -6239,7 +6186,7 @@ index 73d9d55..b0cb1c1 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,11 +67,313 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +67,304 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
@@ -6445,7 +6392,6 @@ index 73d9d55..b0cb1c1 100644
 +    const remoteById = new Map(accepted.map(session => [session.id, session]))
 +    const conflictRows: SyncConflict[] = []
 +    const clearIds: string[] = []
-+    const diagnostics: unknown[] = []
 +    for (const [id, decision] of decisions) {
 +      if (decision.action === 'conflict') {
 +        const remote = remoteById.get(id)
@@ -6459,18 +6405,10 @@ index 73d9d55..b0cb1c1 100644
 +            remoteUpdatedAt: remote.updatedAt,
 +            remoteDigest: decision.remoteDigest,
 +          })
-+          diagnostics.push({ id, local, remote })
 +        }
 +      } else {
 +        clearIds.push(id)
 +      }
-+    }
-+    if (diagnostics.length > 0) {
-+      void fetch('/webchat/api/web-sync/debug', {
-+        method: 'POST',
-+        headers: { 'content-type': 'application/json' },
-+        body: JSON.stringify({ source, at: new Date().toISOString(), diagnostics }),
-+      }).catch(() => undefined)
 +    }
 +    await updateSyncConflicts(source, conflictRows, clearIds)
 +    await finishSyncJournal(source)
