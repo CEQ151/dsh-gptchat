@@ -6148,7 +6148,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..d6f29af 100644
+index 73d9d55..e5f43eb 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,24 @@ import * as db from './db.js'
@@ -6186,7 +6186,7 @@ index 73d9d55..d6f29af 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,11 +67,304 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +67,310 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
@@ -6272,10 +6272,13 @@ index 73d9d55..d6f29af 100644
 +        }
 +        next.set(id, {
 +          remoteDigest: decision.remoteDigest,
-+          localDigest: decision.action === 'insert' || decision.action === 'update' || decision.action === 'adopt'
-+            ? decision.remoteDigest
-+            : (decision.localDigest ?? decision.remoteDigest),
++          localDigest: decision.action === 'adopt'
++            ? (decision.localDigest ?? decision.remoteDigest)
++            : (decision.action === 'insert' || decision.action === 'update'
++                ? decision.remoteDigest
++                : (decision.localDigest ?? decision.remoteDigest)),
 +          remoteUpdatedAt: decision.remoteUpdatedAt,
++          ...(decision.action === 'adopt' ? { equivalent: true } : {}),
 +        })
 +      }
 +      await saveSyncBaseline(source, next)
@@ -6382,10 +6385,13 @@ index 73d9d55..d6f29af 100644
 +      }
 +      next.set(id, {
 +        remoteDigest: decision.remoteDigest,
-+        localDigest: decision.action === 'insert' || decision.action === 'update' || decision.action === 'adopt'
-+          ? decision.remoteDigest
-+          : (decision.localDigest ?? decision.remoteDigest),
++        localDigest: decision.action === 'adopt'
++          ? (decision.localDigest ?? decision.remoteDigest)
++          : (decision.action === 'insert' || decision.action === 'update'
++              ? decision.remoteDigest
++              : (decision.localDigest ?? decision.remoteDigest)),
 +        remoteUpdatedAt: decision.remoteUpdatedAt,
++        ...(decision.action === 'adopt' ? { equivalent: true } : {}),
 +      })
 +    }
 +    await saveSyncBaseline(source, next)
@@ -8100,10 +8106,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..6c9e1b4
+index 0000000..41b172e
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,418 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8119,6 +8125,7 @@ index 0000000..6c9e1b4
 +      remoteDigest: string
 +      localDigest: string
 +      remoteUpdatedAt?: number
++      equivalent?: boolean
 +      deleted?: boolean
 +      updatedAt: number
 +    }
@@ -8150,7 +8157,7 @@ index 0000000..6c9e1b4
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 13, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 14, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8161,15 +8168,21 @@ index 0000000..6c9e1b4
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v11 按去掉引用标记后的可见文本/思考关联；旧结构整体重判一次。
-+      if (oldVersion > 0 && oldVersion < 11) {
-+        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
++      // v14：自动关联保存两端原始摘要，并校验线性父子关系。
++      // 旧版本的非删除基线作废重判；deleted 墓碑必须保留，否则本地删除会被复活。
++      if (oldVersion > 0 && oldVersion < 14) {
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
-+      }
-+      // v13 冲突原因改为更短的具体描述；只清冲突，保留已建立的基线。
-+      if (oldVersion > 0 && oldVersion < 13 && tx.objectStoreNames.contains('conflicts')) {
-+        tx.objectStore('conflicts').clear()
++        if (tx.objectStoreNames.contains('sessions')) {
++          const sessions = tx.objectStore('sessions')
++          void (async () => {
++            let cursor = await sessions.openCursor()
++            while (cursor) {
++              if (!cursor.value.deleted) await cursor.delete()
++              cursor = await cursor.continue()
++            }
++          })()
++        }
 +      }
 +    },
 +  }).catch((error: unknown) => {
@@ -8182,6 +8195,8 @@ index 0000000..6c9e1b4
 +  localDigest: string
 +  /** 上次看到/处理过的官网 updated_at（毫秒），与本地修改时间无关。 */
 +  remoteUpdatedAt?: number
++  /** 首次关联时两端内容等价，但内部 ID/结构可能不同。 */
++  equivalent?: boolean
 +  deleted?: boolean
 +}
 +
@@ -8197,6 +8212,7 @@ index 0000000..6c9e1b4
 +        remoteDigest: row.remoteDigest,
 +        localDigest: row.localDigest,
 +        ...(row.remoteUpdatedAt === undefined ? {} : { remoteUpdatedAt: row.remoteUpdatedAt }),
++        ...(row.equivalent ? { equivalent: true } : {}),
 +        ...(row.deleted ? { deleted: true } : {}),
 +      }])
 +  )
@@ -8217,6 +8233,7 @@ index 0000000..6c9e1b4
 +      remoteDigest: baseline.remoteDigest,
 +      localDigest: baseline.localDigest,
 +      ...(baseline.remoteUpdatedAt === undefined ? {} : { remoteUpdatedAt: baseline.remoteUpdatedAt }),
++      ...(baseline.equivalent ? { equivalent: true } : {}),
 +      ...(baseline.deleted ? { deleted: true } : {}),
 +      updatedAt: Date.now(),
 +    })
@@ -8444,38 +8461,30 @@ index 0000000..6c9e1b4
 +  }))
 +}
 +
-+const messageCounts = (session: Session): Map<string, number> => {
-+  const counts = new Map<string, number>()
-+  for (const message of session.messages) {
-+    const shape = contentMessageShape(message)
-+    counts.set(shape, (counts.get(shape) ?? 0) + 1)
-+  }
-+  return counts
-+}
++const isLinear = (session: Session): boolean =>
++  session.messages.every((message, index) =>
++    index === 0 ? message.parentId === null : message.parentId === session.messages[index - 1].id
++  )
 +
 +const sameContent = (local: Session, remote: Session): boolean => {
 +  if (local.title !== remote.title || Boolean(local.pinned) !== Boolean(remote.pinned)) {
 +    return false
 +  }
-+  const localCounts = messageCounts(local)
-+  const remoteCounts = messageCounts(remote)
-+  if (localCounts.size !== remoteCounts.size) return false
-+  for (const [shape, count] of localCounts) {
-+    if (remoteCounts.get(shape) !== count) return false
-+  }
-+  return true
++  if (!isLinear(local) || !isLinear(remote)) return false
++  if (local.messages.length !== remote.messages.length) return false
++  return local.messages.every((message, index) =>
++    contentMessageShape(message) === contentMessageShape(remote.messages[index])
++  )
 +}
 +
 +const isPrefixOf = (local: Session, remote: Session): boolean => {
 +  if (local.title !== remote.title || Boolean(local.pinned) !== Boolean(remote.pinned)) return false
++  if (!isLinear(local) || !isLinear(remote)) return false
 +  if (local.messages.length === 0 || local.messages.length >= remote.messages.length) return false
-+  const remoteCounts = messageCounts(remote)
-+  for (const [shape, count] of messageCounts(local)) {
-+    if ((remoteCounts.get(shape) ?? 0) < count) return false
-+  }
-+  return true
++  return local.messages.every((message, index) =>
++    contentMessageShape(message) === contentMessageShape(remote.messages[index])
++  )
 +}
-+
 +/** 去掉所有时间字段后的内容比较，用于只修复旧同步留下的 NaN 时间。 */
 +const withoutTimes = (value: unknown): unknown => {
 +  if (Array.isArray(value)) return value.map(withoutTimes)
@@ -8514,7 +8523,7 @@ index 0000000..6c9e1b4
 +  }
 +  if (local === undefined) return 'deleted'
 +  const localDigest = sessionDigest(local)
-+  if (localDigest === baseline.localDigest && baseline.localDigest === baseline.remoteDigest) {
++  if (localDigest === baseline.localDigest && (baseline.equivalent || baseline.localDigest === baseline.remoteDigest)) {
 +    return 'update'
 +  }
 +  return localDigest === remoteDigest ? 'adopt' : 'conflict'
