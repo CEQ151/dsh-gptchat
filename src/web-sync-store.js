@@ -253,7 +253,8 @@ export async function webBootstrap(home) {
   await fs.mkdir(rootPath(home), { recursive: true })
   const file = archivePath(home, accountId)
   try {
-    await pipeline(Readable.fromWeb(download.body), createWriteStream(file))
+    await pipeline(Readable.fromWeb(download.body), createWriteStream(file, { mode: 0o600 }))
+    await fs.chmod(file, 0o600).catch(() => undefined)
   } catch (error) {
     await fs.rm(file, { force: true }).catch(() => undefined)
     throw error

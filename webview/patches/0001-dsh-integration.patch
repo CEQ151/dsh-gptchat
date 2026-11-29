@@ -1444,10 +1444,10 @@ index 0000000..19165ca
 \ No newline at end of file
 diff --git a/src/components/files/PdfPreview.tsx b/src/components/files/PdfPreview.tsx
 new file mode 100644
-index 0000000..07e6f0f
+index 0000000..46cabf6
 --- /dev/null
 +++ b/src/components/files/PdfPreview.tsx
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,390 @@
 +import { useEffect, useMemo, useRef, useState } from 'react'
 +// @ts-expect-error pdfjs-dist 的 ESM 构建没有本地类型声明，浏览器端只需要运行时导出。
 +import * as pdfjsLib from '../../vendor/pdfjs/pdf.min.mjs'
@@ -1547,7 +1547,10 @@ index 0000000..07e6f0f
 +        setHeight(viewport.height)
 +        const canvas = canvasRef.current
 +        const context = canvas?.getContext('2d')
-+        if (!canvas || !context) return
++        if (!canvas || !context) {
++          releaseSlot?.()
++          return
++        }
 +        const ratio = window.devicePixelRatio || 1
 +        canvas.width = Math.floor(viewport.width * ratio)
 +        canvas.height = Math.floor(viewport.height * ratio)
@@ -1685,18 +1688,18 @@ index 0000000..07e6f0f
 +      const bottom = top + node.clientHeight
 +      const overscan = 900
 +      let offset = 12
-+      let start = 1
-+      let end = pageHeights.length
++      let start = 0
++      let end = 0
 +      for (let index = 0; index < pageHeights.length; index += 1) {
 +        const pageTop = offset
 +        const pageBottom = pageTop + pageHeights[index]
-+        if (pageBottom >= top - overscan) start = index + 1
-+        if (pageTop > bottom + overscan) {
-+          end = index
-+          break
-+        }
++        if (start === 0 && pageBottom >= top - overscan) start = index + 1
++        if (pageTop > bottom + overscan) break
++        end = index + 1
 +        offset = pageBottom + 12
 +      }
++      if (start === 0) start = pageHeights.length
++      if (end < start) end = start
 +      setVisibleRange(previous =>
 +        previous.start === start && previous.end === end ? previous : { start, end }
 +      )
@@ -6104,7 +6107,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..064b10d 100644
+index 73d9d55..4155530 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,23 @@ import * as db from './db.js'
@@ -6113,7 +6116,7 @@ index 73d9d55..064b10d 100644
  import type { Session } from './types.js'
 +import {
 +  beginSyncJournal,
-+  clearSyncBaseline,
++  clearSyncState,
 +  decideWebSession,
 +  deleteSyncConflict,
 +  finishSyncJournal,
@@ -6141,14 +6144,14 @@ index 73d9d55..064b10d 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,9 +66,255 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +66,271 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
 -    return replaceHistory(() => importArchive(file, onProgress))
 +    const count = await replaceHistory(() => importArchive(file, onProgress))
 +    // 手动覆盖后旧同步基线失效，下一次同步按首次接触处理。
-+    await clearSyncBaseline()
++    await clearSyncState()
 +    return count
    })
  
@@ -6166,6 +6169,15 @@ index 73d9d55..064b10d 100644
 +    await checkArchiveFormat(file)
 +    await db.clearStaging()
 +    await importArchive(file, onProgress)
++    const seen = await loadRemoteSeen(source)
++    const staged = await db.loadStagingSessions()
++    const skipIds = new Set(staged
++      .filter(session => {
++        const seenAt = seen.get(session.id)
++        return seenAt !== undefined && session.updatedAt < seenAt
++      })
++      .map(session => session.id))
++    const stagingIds = staged.map(session => session.id).filter(id => !skipIds.has(id))
 +    const baseline = await loadSyncBaseline(source)
 +    const decisions = new Map<string, {
 +      action: db.MergeDecision
@@ -6176,7 +6188,6 @@ index 73d9d55..064b10d 100644
 +    const conflictRows: SyncConflict[] = []
 +    const clearIds: string[] = []
 +    try {
-+      const stagingIds = await db.loadStagingIds()
 +      await beginSyncJournal(source, stagingIds)
 +      const counts = await db.mergeStaging((remote, local) => {
 +        const action = decideWebSession(local, remote, baseline.get(remote.id))
@@ -6199,7 +6210,7 @@ index 73d9d55..064b10d 100644
 +          clearIds.push(remote.id)
 +        }
 +        return action
-+      })
++      }, skipIds)
 +      const next = new Map<string, SyncBaseline>()
 +      for (const [id, decision] of decisions) {
 +        const previous = baseline.get(id)
@@ -6260,14 +6271,19 @@ index 73d9d55..064b10d 100644
 +): Promise<db.MergeCounts> =>
 +  enqueueBackup(async () => {
 +    const baseline = await loadSyncBaseline(source)
-+    await beginSyncJournal(source, incoming.map(session => session.id))
++    const seen = await loadRemoteSeen(source)
++    const accepted = incoming.filter(session => {
++      const seenAt = seen.get(session.id)
++      return seenAt === undefined || session.updatedAt >= seenAt
++    })
++    await beginSyncJournal(source, accepted.map(session => session.id))
 +    const decisions = new Map<string, {
 +      action: db.MergeDecision
 +      remoteDigest: string
 +      localDigest: string | undefined
 +      remoteUpdatedAt: number
 +    }>()
-+    const counts = await db.mergeSessions(incoming, (remote, local) => {      const action = decideWebSession(local, remote, baseline.get(remote.id))
++    const counts = await db.mergeSessions(accepted, (remote, local) => {      const action = decideWebSession(local, remote, baseline.get(remote.id))
 +      decisions.set(remote.id, {
 +        action,
 +        remoteDigest: sessionDigest(remote),
@@ -6302,7 +6318,7 @@ index 73d9d55..064b10d 100644
 +      })
 +    }
 +    await saveSyncBaseline(source, next)
-+    const remoteById = new Map(incoming.map(session => [session.id, session]))
++    const remoteById = new Map(accepted.map(session => [session.id, session]))
 +    const conflictRows: SyncConflict[] = []
 +    const clearIds: string[] = []
 +    for (const [id, decision] of decisions) {
@@ -6398,11 +6414,14 @@ index 73d9d55..064b10d 100644
  /** 确认删除后调用：以空历史原子替换全部本地会话与附件，保留 API Key 和其他设置。 */
  export const clearHistory = (): Promise<void> =>
    enqueueBackup(async () => {
+     await replaceHistory(async () => {})
++    await clearSyncState()
+   })
 diff --git a/src/services/chat/db.ts b/src/services/chat/db.ts
-index ca8ced0..6dd77f9 100644
+index ca8ced0..4854ee4 100644
 --- a/src/services/chat/db.ts
 +++ b/src/services/chat/db.ts
-@@ -81,6 +81,13 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
+@@ -81,6 +81,16 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
  export const loadSession = async (id: string): Promise<Session | undefined> =>
    (await getDB()).get('sessions', id)
  
@@ -6413,10 +6432,13 @@ index ca8ced0..6dd77f9 100644
 +export const loadStagingIds = async (): Promise<string[]> =>
 +  (await (await getDB()).getAllKeys('sessionsStaging')) as string[]
 +
++export const loadStagingSessions = async (): Promise<Session[]> =>
++  (await (await getDB()).getAll('sessionsStaging')) as Session[]
++
  export const saveSession = async (session: Session, files: StoredFile[] = []): Promise<void> => {
    const summary = storedSummary(session)
    const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
-@@ -124,6 +131,27 @@ export const renameSession = async (id: string, title: string): Promise<void> =>
+@@ -124,6 +134,27 @@ export const renameSession = async (id: string, title: string): Promise<void> =>
  }
  
  /** 删除会话，仅清理已无会话引用的本地原件；远端文件不删。 */
@@ -6444,7 +6466,7 @@ index ca8ced0..6dd77f9 100644
  export const deleteSession = async (sessionId: string): Promise<void> => {
    const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
    await Promise.all([
-@@ -265,8 +293,179 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
+@@ -265,8 +296,181 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
    return summaries
  }
  
@@ -6471,7 +6493,8 @@ index ca8ced0..6dd77f9 100644
 +
 +/** 合并 ZIP 暂存：会话写入正式库，附件原件从 filesStaging 复制。 */
 +export const mergeStaging = async (
-+  decide: (remote: Session, local: Session | undefined) => MergeDecision
++  decide: (remote: Session, local: Session | undefined) => MergeDecision,
++  skipIds?: ReadonlySet<string>
 +): Promise<MergeCounts> => {
 +  const counts = emptyMergeCounts()
 +  const tx = (await getDB()).transaction(
@@ -6486,6 +6509,7 @@ index ca8ced0..6dd77f9 100644
 +    const stagingFiles = tx.objectStore('filesStaging')
 +    for (let cursor = await staging.openCursor(); cursor; cursor = await cursor.continue()) {
 +      const remote = cursor.value as Session
++      if (skipIds?.has(remote.id)) continue
 +      const local = await sessions.get(remote.id)
 +      const decision = decide(remote, local)
 +      counts[decision] += 1
@@ -8001,10 +8025,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..42d7488
+index 0000000..4d6c678
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,330 @@
+@@ -0,0 +1,342 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import type { MergeDecision } from './db.js'
@@ -8124,6 +8148,18 @@ index 0000000..42d7488
 +  const tx = db.transaction('sessions', 'readwrite')
 +  await tx.store.clear()
 +  await tx.done
++}
++
++/** 覆盖导入/清空历史后，基线、冲突、恢复日志都属于旧历史，必须一起作废。 */
++export const clearSyncState = async (): Promise<void> => {
++  const db = await getSyncDB()
++  const tx = db.transaction(['sessions', 'conflicts', 'journal'], 'readwrite')
++  await Promise.all([
++    tx.objectStore('sessions').clear(),
++    tx.objectStore('conflicts').clear(),
++    tx.objectStore('journal').clear(),
++    tx.done,
++  ])
 +}
 +
 +export type SyncConflict = {
@@ -8531,10 +8567,10 @@ index 0000000..10fbcc5
 +}
 diff --git a/src/services/chat/webSync.ts b/src/services/chat/webSync.ts
 new file mode 100644
-index 0000000..231843f
+index 0000000..44c7ef1
 --- /dev/null
 +++ b/src/services/chat/webSync.ts
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,216 @@
 +import { historyAttachments, historyToSession, type WebAttachment } from './webHistory.js'
 +import { loadAllSessions, loadFile, saveFiles } from './db.js'
 +import { loadKnownRemoteIds, recoverSyncJournal } from './syncState.js'
@@ -8672,10 +8708,16 @@ index 0000000..231843f
 +  if (localSessions.length === 0) {
 +    // 首次打开：自动完整导入一次官网 ZIP，后续才走增量会话接口。
 +    const bootstrap = await call('bootstrap')
-+    if (!bootstrap?.result?.ok) return { changed: false }
++    if (!bootstrap?.result?.ok) {
++      noteAutoSyncFailure()
++      return { changed: false }
++    }
 +    const accountId = String(bootstrap.result.accountId ?? '')
 +    const archive = await fetch(`/webchat/api/web-sync/archive?account=${encodeURIComponent(accountId)}`)
-+    if (!archive.ok) return { changed: false }
++    if (!archive.ok) {
++      noteAutoSyncFailure()
++      return { changed: false }
++    }
 +    const file = new File([await archive.blob()], 'deepseek_data-bootstrap.zip', {
 +      type: 'application/zip',
 +    })
