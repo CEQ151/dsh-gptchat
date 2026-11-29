@@ -3278,7 +3278,7 @@ index d21b538..6fa28ac 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..ad8dfbd 100644
+index 8032733..9777a8e 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3376,7 +3376,7 @@ index 8032733..ad8dfbd 100644
              </>
            )}
          </div>
-@@ -138,6 +146,469 @@ const SettingsContent = ({
+@@ -138,6 +146,477 @@ const SettingsContent = ({
    )
  }
  
@@ -3391,6 +3391,7 @@ index 8032733..ad8dfbd 100644
 +  const [conflictOpen, setConflictOpen] = useState(false)
 +  const [resolving, setResolving] = useState<string | null>(null)
 +  const [busy, setBusy] = useState<string | null>(null)
++  const [syncQueued, setSyncQueued] = useState(false)
 +  const [message, setMessage] = useState<string | null>(null)
 +
 +  const call = async (action: string, extra: Record<string, unknown> = {}) => {
@@ -3604,6 +3605,13 @@ index 8032733..ad8dfbd 100644
 +    }
 +  }
 +
++  const requestSync = () => {
++    if (busy !== null || syncQueued) return
++    setSyncQueued(true)
++    setMessage('正在等待当前同步完成…')
++    void runWebSyncExclusive(() => run('sync')).finally(() => setSyncQueued(false))
++  }
++
 +  const conflictTime = (value: number) => Number.isFinite(value) && value > 0
 +    ? new Date(value).toLocaleString('zh-CN', { hour12: false })
 +    : '—'
@@ -3735,10 +3743,10 @@ index 8032733..ad8dfbd 100644
 +            size="m"
 +            className={styles.cellButton}
 +            style={{ width: controlWidth }}
-+            disabled={busy !== null || saved !== true}
-+            onClick={() => void runWebSyncExclusive(() => run('sync'))}
++            disabled={busy !== null || syncQueued || saved !== true}
++            onClick={requestSync}
 +          >
-+            {busy === 'sync' ? '同步中…' : '立即同步'}
++            {busy === 'sync' ? '同步中…' : syncQueued ? '等待当前同步…' : '立即同步'}
 +          </Button>
 +        }
 +      />
@@ -3846,7 +3854,7 @@ index 8032733..ad8dfbd 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +889,7 @@ const SettingCell = ({
+@@ -418,7 +897,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -3855,7 +3863,7 @@ index 8032733..ad8dfbd 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +913,17 @@ const SettingCell = ({
+@@ -442,7 +921,17 @@ const SettingCell = ({
    )
  }
  
@@ -3874,7 +3882,7 @@ index 8032733..ad8dfbd 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +937,14 @@ const useHistoryImport = () => {
+@@ -456,14 +945,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -3892,7 +3900,7 @@ index 8032733..ad8dfbd 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +958,6 @@ const useHistoryImport = () => {
+@@ -477,10 +966,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -3903,7 +3911,7 @@ index 8032733..ad8dfbd 100644
      confirm,
    }
  }
-@@ -608,3 +1085,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1093,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
