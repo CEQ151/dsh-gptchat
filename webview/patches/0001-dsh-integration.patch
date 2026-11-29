@@ -3161,7 +3161,7 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..159c26e 100644
+index d21b538..b929ff8 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
 @@ -500,3 +500,98 @@
@@ -3210,7 +3210,7 @@ index d21b538..159c26e 100644
 +.conflictTable th:last-child,
 +.conflictTable td:last-child {
 +  padding-right: 0;
-+  text-align: right;
++  text-align: left;
 +}
 +
 +.conflictTitle {
@@ -3265,7 +3265,7 @@ index d21b538..159c26e 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..a8cdd4c 100644
+index 8032733..1e95e49 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3565,7 +3565,7 @@ index 8032733..a8cdd4c 100644
 +      setConflicts(remaining)
 +      if (remaining.length === 0) setConflictOpen(false)
 +      if (choice === 'remote') {
-+        setMessage('已使用官网版本')
++        setMessage('已选用官网版本')
 +        await refreshSessionsFromDb()
 +      }
 +    } catch (error) {
@@ -3763,7 +3763,7 @@ index 8032733..a8cdd4c 100644
 +                disabled={resolving !== null}
 +                onClick={() => void resolveAllLocal()}
 +              >
-+                全部保留本地
++                全部选用本地版本
 +              </Button>
 +            </div>
 +          }
@@ -3783,7 +3783,7 @@ index 8032733..a8cdd4c 100644
 +                  <th>冲突原因</th>
 +                  <th>本地修改时间</th>
 +                  <th>官网修改时间</th>
-+                  <th>操作</th>
++                  <th>选用版本</th>
 +                </tr>
 +              </thead>
 +              <tbody>
@@ -3804,14 +3804,14 @@ index 8032733..a8cdd4c 100644
 +                          disabled={resolving !== null}
 +                          onClick={() => void resolveConflict(conflict.id, 'local')}
 +                        >
-+                          保留本地
++                          本地版本
 +                        </button>
 +                        <button
 +                          type="button"
 +                          disabled={resolving !== null}
 +                          onClick={() => void resolveConflict(conflict.id, 'remote')}
 +                        >
-+                          使用官网
++                          官网版本
 +                        </button>
 +                      </span>
 +                    </td>
