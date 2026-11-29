@@ -3161,10 +3161,10 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..b929ff8 100644
+index d21b538..8932f50 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -500,3 +500,98 @@
+@@ -500,3 +500,106 @@
      max-width: 100%;
    }
  }
@@ -3175,7 +3175,15 @@ index d21b538..b929ff8 100644
 +}
 +
 +.conflictScroll {
-+  overflow: visible;
++  max-height: min(560px, calc(100dvh - 240px));
++  overflow: auto;
++}
++
++.conflictTable thead th {
++  position: sticky;
++  top: 0;
++  z-index: 1;
++  background: var(--dsw-alias-bg-layer-2);
 +}
 +
 +.conflictTable {
@@ -8046,10 +8054,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..3f9a119
+index 0000000..f0ea103
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,369 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8096,7 +8104,7 @@ index 0000000..3f9a119
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 4, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 5, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8110,6 +8118,10 @@ index 0000000..3f9a119
 +      // v1/v2 曾把未处理冲突错误地写成“双方已接受”的基线；清掉基线重新判定。
 +      if (oldVersion > 0 && oldVersion < 3 && tx.objectStoreNames.contains('sessions')) {
 +        tx.objectStore('sessions').clear()
++      }
++      // v5 改用内容级首次关联判定；清掉旧结构产生的批量冲突，重新判定一次。
++      if (oldVersion > 0 && oldVersion < 5 && tx.objectStoreNames.contains('conflicts')) {
++        tx.objectStore('conflicts').clear()
 +      }
 +    },
 +  }).catch((error: unknown) => {
@@ -8335,8 +8347,18 @@ index 0000000..3f9a119
 +  return (hash >>> 0).toString(16).padStart(8, '0')
 +}
 +
-+const messageShape = (message: Session['messages'][number]): string => {
-+  const clone = structuredClone(message) as Session['messages'][number]
++/** 首次接触没有基线时，只把“本地消息是远端严格前缀、元数据未改”视为可安全更新。 */
++const contentMessageShape = (message: Session['messages'][number]): string => {
++  const clone = structuredClone(message) as Session['messages'][number] & {
++    id?: string
++    parentId?: string | null
++    selectedChildId?: string
++    createdAt?: number
++  }
++  delete clone.id
++  delete clone.parentId
++  delete clone.selectedChildId
++  delete clone.createdAt
 +  if (clone.role === 'user') {
 +    for (const file of clone.files) {
 +      delete (file as { serverId?: unknown }).serverId
@@ -8346,13 +8368,19 @@ index 0000000..3f9a119
 +  return JSON.stringify(canonical(clone))
 +}
 +
-+/** 首次接触没有基线时，只把“本地消息是远端严格前缀、元数据未改”视为可安全更新。 */
++const sameContent = (local: Session, remote: Session): boolean =>
++  local.title === remote.title &&
++  Boolean(local.pinned) === Boolean(remote.pinned) &&
++  local.messages.length === remote.messages.length &&
++  local.messages.every((message, index) =>
++    contentMessageShape(message) === contentMessageShape(remote.messages[index])
++  )
++
 +const isPrefixOf = (local: Session, remote: Session): boolean => {
-+  if (local.rootMessageId !== remote.rootMessageId) return false
 +  if (local.title !== remote.title || Boolean(local.pinned) !== Boolean(remote.pinned)) return false
 +  if (local.messages.length === 0 || local.messages.length >= remote.messages.length) return false
 +  return local.messages.every(
-+    (message, index) => messageShape(message) === messageShape(remote.messages[index])
++    (message, index) => contentMessageShape(message) === contentMessageShape(remote.messages[index])
 +  )
 +}
 +
@@ -8385,7 +8413,7 @@ index 0000000..3f9a119
 +  if (baseline?.deleted) return 'deleted'
 +  if (baseline === undefined) {
 +    if (local === undefined) return 'insert'
-+    if (sessionDigest(local) === remoteDigest) return 'adopt'
++    if (sessionDigest(local) === remoteDigest || sameContent(local, remote)) return 'adopt'
 +    return isPrefixOf(local, remote) ? 'update' : 'conflict'
 +  }
 +  if (baseline.remoteDigest === remoteDigest) {
