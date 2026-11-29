@@ -3161,7 +3161,7 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..6fa28ac 100644
+index d21b538..4078a2d 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
 @@ -500,3 +500,111 @@
@@ -3170,7 +3170,7 @@ index d21b538..6fa28ac 100644
  }
 +
 +.conflictDialog {
-+  width: min(860px, calc(100vw - 64px));
++  width: min(960px, calc(100vw - 64px));
 +  max-height: calc(100dvh - 32px);
 +}
 +
@@ -3278,7 +3278,7 @@ index d21b538..6fa28ac 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..7d06757 100644
+index 8032733..01990a8 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3845,11 +3845,11 @@ index 8032733..7d06757 100644
 +          <div className={styles.conflictScroll}>
 +            <table className={styles.conflictTable}>
 +              <colgroup>
-+                <col style={{ width: '30%' }} />
-+                <col style={{ width: '15%' }} />
++                <col style={{ width: '23%' }} />
++                <col style={{ width: '27%' }} />
++                <col style={{ width: '16%' }} />
++                <col style={{ width: '16%' }} />
 +                <col style={{ width: '18%' }} />
-+                <col style={{ width: '18%' }} />
-+                <col style={{ width: '19%' }} />
 +              </colgroup>
 +              <thead>
 +                <tr>
@@ -6201,7 +6201,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..5940b08 100644
+index 73d9d55..b0cb1c1 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,24 @@ import * as db from './db.js'
@@ -6361,8 +6361,8 @@ index 73d9d55..5940b08 100644
 +  if (files(local) !== files(remote)) return '附件不同'
 +
 +  const countDiff = local.messages.length - remote.messages.length
-+  if (countDiff > 0) return `本地比官网多 ${countDiff} 条消息`
-+  if (countDiff < 0) return `官网比本地多 ${-countDiff} 条消息`
++  if (countDiff > 0) return `本地多 ${countDiff} 条消息`
++  if (countDiff < 0) return `官网多 ${-countDiff} 条消息`
 +
 +  for (let index = 0; index < local.messages.length; index += 1) {
 +    const localMessage = local.messages[index]
@@ -8162,7 +8162,7 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..d82de5f
+index 0000000..6c9e1b4
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
 @@ -0,0 +1,415 @@
@@ -8212,7 +8212,7 @@ index 0000000..d82de5f
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 12, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 13, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8229,8 +8229,8 @@ index 0000000..d82de5f
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
 +      }
-+      // v12 冲突原因改为描述具体差异；只清冲突，保留已建立的基线。
-+      if (oldVersion === 11 && tx.objectStoreNames.contains('conflicts')) {
++      // v13 冲突原因改为更短的具体描述；只清冲突，保留已建立的基线。
++      if (oldVersion > 0 && oldVersion < 13 && tx.objectStoreNames.contains('conflicts')) {
 +        tx.objectStore('conflicts').clear()
 +      }
 +    },
