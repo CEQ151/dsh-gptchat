@@ -8063,10 +8063,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..9a112e8
+index 0000000..07c9212
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,388 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8113,7 +8113,7 @@ index 0000000..9a112e8
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 6, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 7, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8124,8 +8124,8 @@ index 0000000..9a112e8
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v6 统一改用内容级首次关联；旧结构基线/冲突/恢复日志整体重判一次。
-+      if (oldVersion > 0 && oldVersion < 6) {
++      // v7 统一改用内容级首次关联；旧结构基线/冲突/恢复日志整体重判一次。
++      if (oldVersion > 0 && oldVersion < 7) {
 +        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
@@ -8358,41 +8358,58 @@ index 0000000..9a112e8
 +  return (hash >>> 0).toString(16).padStart(8, '0')
 +}
 +
-+/** 首次接触没有基线时，只把“本地消息是远端严格前缀、元数据未改”视为可安全更新。 */
-+const contentMessageShape = (message: Session['messages'][number]): string => {
-+  const clone = structuredClone(message) as Session['messages'][number] & {
-+    id?: string
-+    parentId?: string | null
-+    selectedChildId?: string
-+    createdAt?: number
++/** 结构身份字段不参与“是否同一份内容”的判断；只比较真正展示给用户的内容。 */
++const identityKeys = new Set([
++  'id', 'serverId', 'mimeType', 'createdAt', 'updatedAt', 'parentId',
++  'selectedChildId', 'rootMessageId', 'imageSizeChecked', 'importId',
++  'width', 'height',
++])
++
++const withoutIdentity = (value: unknown): unknown => {
++  if (Array.isArray(value)) return value.map(withoutIdentity)
++  if (value !== null && typeof value === 'object') {
++    return Object.fromEntries(
++      Object.entries(value as Record<string, unknown>)
++        .filter(([key]) => !identityKeys.has(key))
++        .map(([key, item]) => [key, withoutIdentity(item)])
++    )
 +  }
-+  delete clone.id
-+  delete clone.parentId
-+  delete clone.selectedChildId
-+  delete clone.createdAt
-+  if (clone.role === 'user') {
-+    for (const file of clone.files) {
-+      delete (file as { serverId?: unknown }).serverId
-+      delete (file as { mimeType?: unknown }).mimeType
-+    }
-+  }
-+  return JSON.stringify(canonical(clone))
++  return value
 +}
 +
-+const sameContent = (local: Session, remote: Session): boolean =>
-+  local.title === remote.title &&
-+  Boolean(local.pinned) === Boolean(remote.pinned) &&
-+  local.messages.length === remote.messages.length &&
-+  local.messages.every((message, index) =>
-+    contentMessageShape(message) === contentMessageShape(remote.messages[index])
-+  )
++const contentMessageShape = (message: Session['messages'][number]): string =>
++  JSON.stringify(canonical(withoutIdentity(message)))
++
++const messageCounts = (session: Session): Map<string, number> => {
++  const counts = new Map<string, number>()
++  for (const message of session.messages) {
++    const shape = contentMessageShape(message)
++    counts.set(shape, (counts.get(shape) ?? 0) + 1)
++  }
++  return counts
++}
++
++const sameContent = (local: Session, remote: Session): boolean => {
++  if (local.title !== remote.title || Boolean(local.pinned) !== Boolean(remote.pinned)) {
++    return false
++  }
++  const localCounts = messageCounts(local)
++  const remoteCounts = messageCounts(remote)
++  if (localCounts.size !== remoteCounts.size) return false
++  for (const [shape, count] of localCounts) {
++    if (remoteCounts.get(shape) !== count) return false
++  }
++  return true
++}
 +
 +const isPrefixOf = (local: Session, remote: Session): boolean => {
 +  if (local.title !== remote.title || Boolean(local.pinned) !== Boolean(remote.pinned)) return false
 +  if (local.messages.length === 0 || local.messages.length >= remote.messages.length) return false
-+  return local.messages.every(
-+    (message, index) => contentMessageShape(message) === contentMessageShape(remote.messages[index])
-+  )
++  const remoteCounts = messageCounts(remote)
++  for (const [shape, count] of messageCounts(local)) {
++    if ((remoteCounts.get(shape) ?? 0) < count) return false
++  }
++  return true
 +}
 +
 +/** 去掉所有时间字段后的内容比较，用于只修复旧同步留下的 NaN 时间。 */
