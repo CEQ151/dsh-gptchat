@@ -16,6 +16,8 @@ import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_BASE_URL, TOKEN_HEADER, apiRoot, isInside } from './protocol.js'
 import { ackPending, listPending, readDshSession, stageImport } from './dsh-import.js'
+import { runWebSyncAction } from './web-sync-actions.js'
+import { webArchivePath, webFetchFile } from './web-sync-store.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
 const DIST = fileURLToPath(new URL('../webview/dist/', import.meta.url))
@@ -23,6 +25,7 @@ const DIST = fileURLToPath(new URL('../webview/dist/', import.meta.url))
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -344,6 +347,55 @@ export function createWebview(ctx, config, home) {
     const rejection = untrustedRejection(ctx, req)
     if (rejection !== undefined) {
       sendJson(res, { error: { message: rejection === 403 ? '请求来源不受信任' : '需要 DSH 登录' } }, rejection)
+      return
+    }
+
+    // ---- 官网同步 ----
+    if (pathname === '/webchat/api/web-sync/action' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req)
+        sendJson(res, await runWebSyncAction(home, body))
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/web-sync/archive' && isGet) {
+      try {
+        const accountId = url.searchParams.get('account') ?? ''
+        await sendFile(res, await webArchivePath(home, accountId))
+      } catch (error) {
+        sendJson(res, { error: String(error?.message ?? error) }, 404)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/web-sync/file' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req)
+        const upstream = await webFetchFile(home, String(body.signedPath ?? ''), body.kind === 'p' ? 'p' : 'r')
+        const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
+        if (!upstream.ok || type.includes('text/html')) {
+          const error = upstream.status === 401 || upstream.status === 403
+            ? '官网附件需要重新登录'
+            : upstream.status === 404
+              ? '附件链接已失效'
+              : type.includes('text/html')
+                ? '官网返回了网页而不是附件'
+                : `下载附件失败（HTTP ${upstream.status}）`
+          sendJson(res, { error }, 502)
+          return
+        }
+        const length = upstream.headers.get('content-length')
+        res.writeHead(200, {
+          'content-type': type,
+          'cache-control': 'no-store',
+          ...(length ? { 'content-length': length } : {}),
+        })
+        await pipeline(Readable.fromWeb(upstream.body), res)
+      } catch (error) {
+        if (!res.headersSent) sendJson(res, { error: String(error?.message ?? error) }, 502)
+        else res.destroy(error)
+      }
       return
     }
 
