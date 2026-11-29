@@ -278,16 +278,16 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function PanelFrame({ reloadToken }) {
+    function PanelFrame({ reloadToken, src = '/webchat/' }) {
       const ref = React.useRef(null)
       React.useEffect(() => {
         const iframe = ref.current
         if (!iframe) return undefined
         return installPanelZoom(iframe)
-      }, [reloadToken])
+      }, [reloadToken, src])
       return h('iframe', {
         ref,
-        src: '/webchat/',
+        src,
         title: 'DeepSeek 网页版',
         allow: 'clipboard-write; microphone',
         style: { width: '100%', height: '100%', border: 'none', display: 'block', background: '#fff' },
@@ -384,7 +384,11 @@ window.__ModuleLoader__.load({
           paddingLeft: insets.left,
         },
       },
-        h('div', { style: { flex: 1, minWidth: 0 } }, h(PanelFrame, { key: token, reloadToken: token })))
+        h('div', { style: { flex: 1, minWidth: 0 } }, h(PanelFrame, {
+          key: token,
+          reloadToken: token,
+          src: '/webchat/',
+        })))
     }
 
     /** 会话菜单里的图标：一个"导入到托盘"的线性图标，风格对齐宿主其它条目。 */

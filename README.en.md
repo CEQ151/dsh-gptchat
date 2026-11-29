@@ -79,6 +79,11 @@ This import replaces every conversation currently in the panel, so finish any im
 
 Right-click any session in the left session list → "Import to web chat". The conversation is copied in, and the two sides stay independent afterwards.
 
+## Web sync (experimental)
+
+After signing in to chat.deepseek.com from Settings → Experimental features, the panel syncs your sessions and new messages from the website, so you don't need to export a ZIP every time.
+
+ZIP import still works as the initial import path. Sync is on by default and can be turned off or signed out at any time.
 ## Reliability
 
 This plugin is built on DeepSeek's open-source [chat-demo](https://github.com/deepseek-ai/chat-demo). Where requests go, the logo in the top left, and hiding the API Key input are the changes needed to fit into DSH; every other UI detail is replicated from the official site.
