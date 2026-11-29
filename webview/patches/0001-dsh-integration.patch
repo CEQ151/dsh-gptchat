@@ -8071,10 +8071,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..07c9212
+index 0000000..203e862
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,404 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8121,7 +8121,7 @@ index 0000000..07c9212
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 7, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 9, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8132,8 +8132,8 @@ index 0000000..07c9212
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v7 统一改用内容级首次关联；旧结构基线/冲突/恢复日志整体重判一次。
-+      if (oldVersion > 0 && oldVersion < 7) {
++      // v9 改用可见文本/思考内容首次关联；旧结构基线/冲突/恢复日志整体重判一次。
++      if (oldVersion > 0 && oldVersion < 9) {
 +        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
@@ -8385,8 +8385,24 @@ index 0000000..07c9212
 +  return value
 +}
 +
-+const contentMessageShape = (message: Session['messages'][number]): string =>
-+  JSON.stringify(canonical(withoutIdentity(message)))
++const contentMessageShape = (message: Session['messages'][number]): string => {
++  if (message.role === 'user') {
++    return JSON.stringify(canonical({
++      role: 'user',
++      content: message.content,
++      files: withoutIdentity(message.files),
++    }))
++  }
++  return JSON.stringify(canonical({
++    role: 'assistant',
++    blocks: message.blocks
++      .filter(block => block.type === 'text' || block.type === 'thinking')
++      .map(block => ({
++        type: block.type,
++        text: block.type === 'text' ? block.text : block.thinking,
++      })),
++  }))
++}
 +
 +const messageCounts = (session: Session): Map<string, number> => {
 +  const counts = new Map<string, number>()
