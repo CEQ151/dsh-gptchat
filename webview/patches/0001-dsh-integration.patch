@@ -8046,10 +8046,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..4d6c678
+index 0000000..0c88d56
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,349 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import type { MergeDecision } from './db.js'
@@ -8267,7 +8267,14 @@ index 0000000..4d6c678
 +  const journal = await db.get('journal', keyOf(source, 'pending'))
 +  if (!journal) return 0
 +  const tx = db.transaction(['sessions', 'journal'], 'readwrite')
-+  for (const id of journal.ids) await tx.objectStore('sessions').delete(keyOf(source, id))
++  const sessions = tx.objectStore('sessions')
++  for (const id of journal.ids) {
++    // 本地删除决定已经落盘时，恢复不能把它当成半提交元数据清掉；
++    // 否则下一轮远端同 ID 会被当成首次出现而“复活”会话。
++    const existing = await sessions.get(keyOf(source, id))
++    if (existing?.deleted) continue
++    await sessions.delete(keyOf(source, id))
++  }
 +  await tx.objectStore('journal').delete(journal.key)
 +  await tx.done
 +  return journal.ids.length
