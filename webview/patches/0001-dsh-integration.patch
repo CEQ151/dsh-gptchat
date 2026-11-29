@@ -3278,7 +3278,7 @@ index d21b538..6fa28ac 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..9777a8e 100644
+index 8032733..b7852a0 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3746,7 +3746,7 @@ index 8032733..9777a8e 100644
 +            disabled={busy !== null || syncQueued || saved !== true}
 +            onClick={requestSync}
 +          >
-+            {busy === 'sync' ? '同步中…' : syncQueued ? '等待当前同步…' : '立即同步'}
++            {busy === 'sync' ? '同步中…' : syncQueued ? '等待中…' : '立即同步'}
 +          </Button>
 +        }
 +      />
