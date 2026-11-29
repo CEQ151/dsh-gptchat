@@ -6201,7 +6201,7 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..6b816a8 100644
+index 73d9d55..5940b08 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
 @@ -3,6 +3,24 @@ import * as db from './db.js'
@@ -6239,7 +6239,7 @@ index 73d9d55..6b816a8 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,11 +67,284 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +67,313 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
@@ -6341,19 +6341,48 @@ index 73d9d55..6b816a8 100644
 +    }
 +  })
 +
++const visibleMessageText = (message: Session['messages'][number]): string => {
++  if (message.role === 'user') return message.content
++  return message.blocks
++    .filter(block => block.type === 'text' || block.type === 'thinking')
++    .map(block => block.type === 'text' ? block.text : block.thinking)
++    .join('')
++    .replace(/\[(?:reference|citation):\d+\]/giu, '')
++}
++
 +const conflictReason = (local: Session, remote: Session): string => {
-+  if (local.title !== remote.title) return '标题不同'
++  if (local.title !== remote.title) return '会话标题不同'
 +  if (Boolean(local.pinned) !== Boolean(remote.pinned)) return '置顶状态不同'
 +  const files = (session: Session) => JSON.stringify(
-+    session.messages.flatMap(message => message.role === 'user' ? message.files.map(file => file.id) : []).sort()
++    session.messages.flatMap(message => message.role === 'user'
++      ? message.files.map(file => [file.name, file.size, file.isImage])
++      : []).sort()
 +  )
 +  if (files(local) !== files(remote)) return '附件不同'
-+  const branches = (session: Session) => JSON.stringify({
-+    root: session.rootMessageId,
-+    selected: session.messages.map(message => message.selectedChildId ?? null),
++
++  const countDiff = local.messages.length - remote.messages.length
++  if (countDiff > 0) return `本地比官网多 ${countDiff} 条消息`
++  if (countDiff < 0) return `官网比本地多 ${-countDiff} 条消息`
++
++  for (let index = 0; index < local.messages.length; index += 1) {
++    const localMessage = local.messages[index]
++    const remoteMessage = remote.messages[index]
++    if (visibleMessageText(localMessage) === visibleMessageText(remoteMessage)) continue
++    return localMessage.role === 'user'
++      ? `第 ${index + 1} 条用户消息不同`
++      : `第 ${index + 1} 条回答不同`
++  }
++
++  const localBranch = JSON.stringify({
++    root: local.rootMessageId,
++    selected: local.messages.map(message => message.selectedChildId ?? null),
 +  })
-+  if (branches(local) !== branches(remote)) return '分支不同'
-+  return '双方都有新消息'
++  const remoteBranch = JSON.stringify({
++    root: remote.rootMessageId,
++    selected: remote.messages.map(message => message.selectedChildId ?? null),
++  })
++  if (localBranch !== remoteBranch) return '当前显示的回复版本不同'
++  return '双方都有新增内容'
 +}
 +
 +/**
@@ -8133,10 +8162,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..4a60bdf
+index 0000000..d82de5f
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,415 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8183,7 +8212,7 @@ index 0000000..4a60bdf
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 11, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 12, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8199,6 +8228,10 @@ index 0000000..4a60bdf
 +        if (tx.objectStoreNames.contains('sessions')) tx.objectStore('sessions').clear()
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
++      }
++      // v12 冲突原因改为描述具体差异；只清冲突，保留已建立的基线。
++      if (oldVersion === 11 && tx.objectStoreNames.contains('conflicts')) {
++        tx.objectStore('conflicts').clear()
 +      }
 +    },
 +  }).catch((error: unknown) => {
