@@ -14,7 +14,7 @@ index 8f00736..b927153 100644
    }
  }
 diff --git a/rspack.config.ts b/rspack.config.ts
-index b236b4d..2197f42 100644
+index b236b4d..7c9788d 100644
 --- a/rspack.config.ts
 +++ b/rspack.config.ts
 @@ -25,7 +25,7 @@ type ConfigOptions = {
@@ -35,6 +35,22 @@ index b236b4d..2197f42 100644
    },
    module: {
      // CSS Modules 使用默认导出：`import styles from './x.module.css'`
+@@ -82,7 +84,14 @@ export const createConfig = ({
+     }),
+     new rspack.DefinePlugin({ __API_ORIGIN__: JSON.stringify(apiOrigin) }),
+     new rspack.CopyRspackPlugin({
+-      patterns: [{ from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' }],
++      patterns: [
++        { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
++        {
++          from: path.resolve(root, 'src/vendor/pdfjs/LICENSE'),
++          to: 'licenses/pdfjs-LICENSE.txt',
++          toType: 'file',
++        },
++      ],
+     }),
+   ],
+   performance: { hints: false },
 diff --git a/src/app/App.tsx b/src/app/App.tsx
 index d204c0f..dbc6f2e 100644
 --- a/src/app/App.tsx
@@ -3249,7 +3265,7 @@ index d21b538..159c26e 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..c7af6a6 100644
+index 8032733..a8cdd4c 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -3279,12 +3295,12 @@ index 8032733..c7af6a6 100644
 +  mergeWebSessions,
 +  repairInvalidWebTimes,
 +  resolveWebConflict,
++  recoverSyncJournalLocked,
  } from '../../services/chat/backup.js'
 -import { useIsMobile } from '../../app/viewport.js'
 -import { useChatStore } from '../../services/chat/store.js'
 +import { historyAttachments, historyToSession } from '../../services/chat/webHistory.js'
 +import { autoSyncEnabled, downloadWebAttachments, runWebSyncExclusive, setAutoSyncEnabled, webSyncSource } from '../../services/chat/webSync.js'
-+import { recoverSyncJournal } from '../../services/chat/syncState.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
@@ -3447,7 +3463,7 @@ index 8032733..c7af6a6 100644
 +        }
 +        const source = sourceRef.current
 +        if (!source) throw new Error('官网账号信息缺失，请重新登录')
-+        await recoverSyncJournal(source)
++        await recoverSyncJournalLocked(source)
 +        const listed = await call('sessions')
 +        if (!listed?.ok || !listed?.result?.ok) {
 +          throw new Error(listed?.result?.apiChanged
@@ -3476,7 +3492,7 @@ index 8032733..c7af6a6 100644
 +          if (lastSeen !== undefined && Number.isFinite(lastSeen)) {
 +            return Number(session.updated_at) * 1000 > lastSeen
 +          }
-+          return Number(session.updated_at) * 1000 > localUpdatedAt
++          return true
 +        })
 +        if (changed.length === 0) {
 +          if (repaired > 0) {
@@ -6107,10 +6123,10 @@ index 62df888..021ec12 100644
  export const isImage = (mimeType: string) => mimeType.startsWith('image/')
  
 diff --git a/src/services/chat/backup.ts b/src/services/chat/backup.ts
-index 73d9d55..4155530 100644
+index 73d9d55..5011f39 100644
 --- a/src/services/chat/backup.ts
 +++ b/src/services/chat/backup.ts
-@@ -3,6 +3,23 @@ import * as db from './db.js'
+@@ -3,6 +3,24 @@ import * as db from './db.js'
  import type { ImportProgressCallback } from './history/importArchive.js'
  import { replaceHistory, useChatStore } from './store.js'
  import type { Session } from './types.js'
@@ -6123,6 +6139,7 @@ index 73d9d55..4155530 100644
 +  invalidSessionTime,
 +  loadSyncBaseline,
 +  loadSyncConflicts,
++  recoverSyncJournal,
 +  saveSyncBaseline,
 +  sameSessionContent,
 +  sessionDigest,
@@ -6134,7 +6151,7 @@ index 73d9d55..4155530 100644
  
  export { BackupError } from './history/errors.js'
  
-@@ -10,7 +27,8 @@ export { BackupError } from './history/errors.js'
+@@ -10,7 +28,8 @@ export { BackupError } from './history/errors.js'
  let backupQueue: Promise<unknown> = Promise.resolve()
  
  const enqueueBackup = <T>(run: () => Promise<T>): Promise<T> => {
@@ -6144,7 +6161,7 @@ index 73d9d55..4155530 100644
    backupQueue = task.catch(() => {})
    return task
  }
-@@ -48,11 +66,271 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
+@@ -48,11 +67,275 @@ export const importHistory = (file: File, onProgress?: ImportProgressCallback):
    enqueueBackup(async () => {
      const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
      await checkArchiveFormat(file)
@@ -6359,6 +6376,10 @@ index 73d9d55..4155530 100644
 +
 +export const listWebConflicts = (source = 'chat.deepseek.com'): Promise<SyncConflict[]> =>
 +  loadSyncConflicts(source)
++
++/** 恢复必须和合并共用跨面板锁，避免把另一个面板正在提交的日志误判为中断。 */
++export const recoverSyncJournalLocked = (source: string): Promise<number> =>
++  db.withImportLock(() => recoverSyncJournal(source))
 +
 +/** 判断官网是否变化时只看“上次看到/处理过的官网版本”，不能用本地修改时间代替。 */
 +export const loadRemoteSeen = async (source = 'chat.deepseek.com'): Promise<Map<string, number>> => {
@@ -8567,15 +8588,15 @@ index 0000000..10fbcc5
 +}
 diff --git a/src/services/chat/webSync.ts b/src/services/chat/webSync.ts
 new file mode 100644
-index 0000000..44c7ef1
+index 0000000..66c1300
 --- /dev/null
 +++ b/src/services/chat/webSync.ts
 @@ -0,0 +1,216 @@
 +import { historyAttachments, historyToSession, type WebAttachment } from './webHistory.js'
 +import { loadAllSessions, loadFile, saveFiles } from './db.js'
-+import { loadKnownRemoteIds, recoverSyncJournal } from './syncState.js'
++import { loadKnownRemoteIds } from './syncState.js'
 +import { bumpFileVersion } from './fileVersion.js'
-+import { mergeHistory, mergeWebSessions, loadRemoteSeen, repairInvalidWebTimes } from './backup.js'
++import { mergeHistory, mergeWebSessions, loadRemoteSeen, recoverSyncJournalLocked, repairInvalidWebTimes } from './backup.js'
 +import { useChatStore } from './store.js'
 +
 +const API = '/webchat/api/web-sync/action'
@@ -8728,7 +8749,7 @@ index 0000000..44c7ef1
 +  const accountResult = await call('account')
 +  if (!accountResult?.ok || !accountResult?.result?.ok) return { changed: false }
 +  const source = webSyncSource(accountResult.result.account.id)
-+  await recoverSyncJournal(source)
++  await recoverSyncJournalLocked(source)
 +  const backfilled = await backfillMissingAttachments(source)
 +  const listed = await call('sessions')
 +  if (!listed?.ok || !listed?.result?.ok) return { changed: false }
@@ -8753,7 +8774,7 @@ index 0000000..44c7ef1
 +    if (lastSeen !== undefined && Number.isFinite(lastSeen)) {
 +      return Number(session.updated_at) * 1000 > lastSeen
 +    }
-+    return Number(session.updated_at) * 1000 > localUpdatedAt
++    return true
 +  })
 +  if (changed.length === 0) {
 +    if (repaired > 0 || backfilled > 0) sessionStorage.setItem(LAST_AUTO_SYNC, String(Date.now()))
