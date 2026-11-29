@@ -8101,10 +8101,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..e3d9c56
+index 0000000..b12fe08
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,454 @@
+@@ -0,0 +1,468 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8152,7 +8152,7 @@ index 0000000..e3d9c56
 +
 +let syncDbPromise: Promise<IDBPDatabase<SyncDB>> | null = null
 +const getSyncDB = () =>
-+  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 15, {
++  (syncDbPromise ??= openDB<SyncDB>('chat-demo-web-sync', 16, {
 +    upgrade(db, oldVersion, _newVersion, tx) {
 +      if (!db.objectStoreNames.contains('sessions')) {
 +        db.createObjectStore('sessions', { keyPath: 'key' })
@@ -8163,8 +8163,8 @@ index 0000000..e3d9c56
 +      if (!db.objectStoreNames.contains('journal')) {
 +        db.createObjectStore('journal', { keyPath: 'key' })
 +      }
-+      // v15：首次关联改为消息树同构比较；旧非删除基线作废重判，deleted 墓碑保留。
-+      if (oldVersion > 0 && oldVersion < 15) {
++      // v16：消息树使用迭代哈希、附件身份参与比较；旧非删除基线作废重判。
++      if (oldVersion > 0 && oldVersion < 16) {
 +        if (tx.objectStoreNames.contains('conflicts')) tx.objectStore('conflicts').clear()
 +        if (tx.objectStoreNames.contains('journal')) tx.objectStore('journal').clear()
 +        if (tx.objectStoreNames.contains('sessions')) {
@@ -8411,24 +8411,6 @@ index 0000000..e3d9c56
 +}
 +
 +/** 结构身份字段不参与“是否同一份内容”的判断；只比较真正展示给用户的内容。 */
-+const identityKeys = new Set([
-+  'id', 'serverId', 'mimeType', 'createdAt', 'updatedAt', 'parentId',
-+  'selectedChildId', 'rootMessageId', 'imageSizeChecked', 'importId',
-+  'width', 'height',
-+])
-+
-+const withoutIdentity = (value: unknown): unknown => {
-+  if (Array.isArray(value)) return value.map(withoutIdentity)
-+  if (value !== null && typeof value === 'object') {
-+    return Object.fromEntries(
-+      Object.entries(value as Record<string, unknown>)
-+        .filter(([key]) => !identityKeys.has(key))
-+        .map(([key, item]) => [key, withoutIdentity(item)])
-+    )
-+  }
-+  return value
-+}
-+
 +const plainText = (text: string): string =>
 +  text.replace(/\[(?:reference|citation):\d+\]/giu, '')
 +
@@ -8437,7 +8419,13 @@ index 0000000..e3d9c56
 +    return JSON.stringify(canonical({
 +      role: 'user',
 +      content: plainText(message.content),
-+      files: withoutIdentity(message.files),
++      // 文件身份必须保留：同名同大小但 ID 不同的附件不能算同一份内容。
++      files: message.files.map(file => ({
++        id: file.id,
++        name: file.name,
++        size: file.size,
++        isImage: file.isImage,
++      })),
 +    }))
 +  }
 +  return JSON.stringify(canonical({
@@ -8461,6 +8449,17 @@ index 0000000..e3d9c56
 +  )
 +
 +/** 两端内部 ID、数组顺序可能不同，按消息树结构和可见内容做同构比较。 */
++const hashText = (text: string): string => {
++  let first = 0x811c9dc5
++  let second = 0x9e3779b1
++  for (let index = 0; index < text.length; index += 1) {
++    const code = text.charCodeAt(index)
++    first = Math.imul(first ^ code, 0x01000193)
++    second = Math.imul(second ^ code, 0x85ebca6b)
++  }
++  return `${(first >>> 0).toString(16)}:${(second >>> 0).toString(16)}`
++}
++
 +const canonicalTree = (session: Session): string => {
 +  const children = new Map<string | null, Session['messages']>()
 +  for (const message of session.messages) {
@@ -8469,19 +8468,34 @@ index 0000000..e3d9c56
 +    list.push(message)
 +    children.set(parent, list)
 +  }
-+  const encode = (message: Session['messages'][number], seen: Set<string>): unknown => {
-+    if (seen.has(message.id)) return null
-+    const nextSeen = new Set(seen).add(message.id)
-+    const childNodes = (children.get(message.id) ?? [])
-+      .map(child => encode(child, nextSeen))
-+      .filter(child => child !== null)
-+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-+    return { content: contentMessageShape(message), children: childNodes }
++  const roots = children.get(null) ?? []
++  const hashById = new Map<string, string>()
++  const stack: Array<{ message: Session['messages'][number]; expanded: boolean }> =
++    [...roots].reverse().map(message => ({ message, expanded: false }))
++  while (stack.length > 0) {
++    const entry = stack.pop()!
++    if (entry.expanded) {
++      const childHashes = (children.get(entry.message.id) ?? [])
++        .map(child => hashById.get(child.id))
++        .filter((value): value is string => value !== undefined)
++        .sort()
++      hashById.set(
++        entry.message.id,
++        hashText(`${contentMessageShape(entry.message)}|${childHashes.join('|')}`)
++      )
++    } else {
++      stack.push({ message: entry.message, expanded: true })
++      for (const child of [...(children.get(entry.message.id) ?? [])].reverse()) {
++        if (!hashById.has(child.id)) stack.push({ message: child, expanded: false })
++      }
++    }
 +  }
-+  return JSON.stringify((children.get(null) ?? [])
-+    .map(root => encode(root, new Set()))
-+    .filter(root => root !== null)
-+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))
++  return hashText(
++    roots
++      .map(root => hashById.get(root.id) ?? '')
++      .sort()
++      .join('|')
++  )
 +}
 +
 +/** 当前可见的回复路径，用于区分“分支内容等价”和“用户选中的版本不同”。 */
