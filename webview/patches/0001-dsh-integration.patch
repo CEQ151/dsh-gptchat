@@ -1,8 +1,16 @@
 diff --git a/package.json b/package.json
-index 8f00736..b927153 100644
+index 8f00736..9842f38 100644
 --- a/package.json
 +++ b/package.json
-@@ -43,5 +43,10 @@
+@@ -13,6 +13,7 @@
+     "format": "oxfmt --write ."
+   },
+   "dependencies": {
++    "@floating-ui/dom": "^1.8.0",
+     "@types/katex": "^0.16.5",
+     "@types/mdast": "~4.0.3",
+     "@types/prismjs": "^1.26.1",
+@@ -43,5 +44,10 @@
      "oxfmt": "0.48.0",
      "oxlint": "1.63.0",
      "typescript": "7.0.2"
@@ -13,6 +21,54 @@ index 8f00736..b927153 100644
 +    ]
    }
  }
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index c2a83a0..8491252 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -8,6 +8,9 @@ importers:
+ 
+   .:
+     dependencies:
++      '@floating-ui/dom':
++        specifier: ^1.8.0
++        version: 1.8.0
+       '@types/katex':
+         specifier: ^0.16.5
+         version: 0.16.8
+@@ -129,6 +132,15 @@ packages:
+   '@emnapi/wasi-threads@1.2.1':
+     resolution: {integrity: sha512-uTII7OYF+/Mes/MrcIOYp5yOtSMLBWSIoLPpcgwipoiKbli6k322tcoFsxoIIxPDqW01SQGAgko4EzZi2BNv2w==}
+ 
++  '@floating-ui/core@1.8.0':
++    resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
++
++  '@floating-ui/dom@1.8.0':
++    resolution: {integrity: sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg==}
++
++  '@floating-ui/utils@0.2.12':
++    resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
++
+   '@iconify/types@2.0.0':
+     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
+ 
+@@ -1396,6 +1408,17 @@ snapshots:
+       tslib: 2.9.1
+     optional: true
+ 
++  '@floating-ui/core@1.8.0':
++    dependencies:
++      '@floating-ui/utils': 0.2.12
++
++  '@floating-ui/dom@1.8.0':
++    dependencies:
++      '@floating-ui/core': 1.8.0
++      '@floating-ui/utils': 0.2.12
++
++  '@floating-ui/utils@0.2.12': {}
++
+   '@iconify/types@2.0.0': {}
+ 
+   '@iconify/utils@2.3.0':
 diff --git a/rspack.config.ts b/rspack.config.ts
 index b236b4d..7c9788d 100644
 --- a/rspack.config.ts
@@ -3182,12 +3238,29 @@ index 0000000..b8e6065
 +}
 diff --git a/src/components/messages/UsageBreakdown.module.css b/src/components/messages/UsageBreakdown.module.css
 new file mode 100644
-index 0000000..ea9a05a
+index 0000000..bf66d09
 --- /dev/null
 +++ b/src/components/messages/UsageBreakdown.module.css
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,303 @@
 +.anchor {
 +  display: inline-flex;
++}
++
++/* 与官网一致：fixed 视口容器 + absolute 定位 wrapper，面板本身只负责排版。 */
++.floatingContainer {
++  position: fixed;
++  inset: 0;
++  z-index: 1000;
++  overflow: hidden;
++  pointer-events: none;
++}
++
++.floatingWrapper {
++  position: absolute;
++  top: 0;
++  left: 0;
++  width: max-content;
++  pointer-events: all;
 +}
 +
 +.triggerOpen {
@@ -3207,16 +3280,17 @@ index 0000000..ea9a05a
 +  --usage-label-value: #545557;
 +  --usage-badge-bg: #f1f3f5;
 +  --usage-ring-track: rgba(0, 0, 0, 0.16);
++  --usage-panel-height: var(--dsl-floating-available-height, calc(100vh - 16px));
 +
-+  position: fixed;
-+  z-index: 1000;
++  position: relative;
 +  box-sizing: border-box;
 +  display: flex;
 +  flex-direction: column;
 +  width: 349px;
 +  max-width: calc(100vw - 16px);
++  max-height: var(--usage-panel-height);
 +  overflow: hidden;
-+  padding-block: 20px;
++  padding-block: min(20px, calc(var(--usage-panel-height) / 10));
 +  border: 1px solid var(--dsw-alias-border-inverted);
 +  border-radius: 12px;
 +  background-color: var(--dsw-specific-menu);
@@ -3231,7 +3305,7 @@ index 0000000..ea9a05a
 +  outline: none;
 +}
 +
-+[data-ds-dark-theme] & {
++[data-ds-dark-theme] .panel {
 +  --usage-label-primary: var(--dsw-alias-label-primary);
 +  --usage-label-secondary: var(--dsw-alias-label-secondary);
 +  --usage-label-tertiary: var(--dsw-alias-label-tertiary);
@@ -3440,7 +3514,7 @@ index 0000000..ea9a05a
 +  margin: 0;
 +  color: var(--usage-label-value);
 +  font-variant-numeric: tabular-nums;
-+  line-height: 14px;
++  line-height: 15px;
 +  text-align: right;
 +}
 +
@@ -3473,16 +3547,17 @@ index 0000000..ea9a05a
 +}
 diff --git a/src/components/messages/UsageBreakdown.tsx b/src/components/messages/UsageBreakdown.tsx
 new file mode 100644
-index 0000000..b8e0936
+index 0000000..3ec1052
 --- /dev/null
 +++ b/src/components/messages/UsageBreakdown.tsx
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,310 @@
 +import clsx from 'clsx'
 +import {
 +  Fragment,
 +  useEffect,
 +  useId,
 +  useMemo,
++  useRef,
 +  useState,
 +  type CSSProperties,
 +  type KeyboardEvent,
@@ -3490,7 +3565,7 @@ index 0000000..b8e0936
 +} from 'react'
 +import { createPortal } from 'react-dom'
 +import { useTranslate } from '../../i18n/index.js'
-+import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
++import { useDismiss } from '../base/anchored.js'
 +import { IconButton } from '../base/IconButton.js'
 +import { IconUsageOutline16, IconUsageTitleOutline16 } from '../base/icons.js'
 +import { showToast } from '../base/toastState.js'
@@ -3504,6 +3579,7 @@ index 0000000..b8e0936
 +  type UsageBreakdownDetail,
 +  type UsageEstimateText,
 +} from '../../services/chat/usageBreakdown.js'
++import { useUsagePanelPosition } from './usagePanelPosition.js'
 +import styles from './UsageBreakdown.module.css'
 +
 +type Translate = ReturnType<typeof useTranslate>
@@ -3534,13 +3610,11 @@ index 0000000..b8e0936
 +  details,
 +  panelId,
 +  panelRef,
-+  style,
 +  onKeyDown,
 +}: {
 +  details: UsageBreakdownDetail
 +  panelId: string
 +  panelRef: MutableRefObject<HTMLDivElement | null>
-+  style: CSSProperties
 +  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
 +}) => {
 +  const t = useTranslate()
@@ -3557,7 +3631,6 @@ index 0000000..b8e0936
 +      aria-label={details.title ?? t('messageUsageTitle')}
 +      tabIndex={-1}
 +      className={styles.panel}
-+      style={style}
 +      onKeyDown={onKeyDown}
 +    >
 +      {heading || total ? (
@@ -3682,17 +3755,10 @@ index 0000000..b8e0936
 +  }, [raw, estimate, t])
 +  const visible = raw !== undefined || estimate !== null
 +
-+  const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
-+    open,
-+    {
-+      side: 'top',
-+      align: 'center',
-+      offset: 8,
-+      maxHeight: 1_000_000,
-+      minSpace: 120,
-+      measureKey: details,
-+    }
-+  )
++  const anchorRef = useRef<HTMLSpanElement>(null)
++  const panelRef = useRef<HTMLDivElement>(null)
++  const floatingRef = useRef<HTMLDivElement>(null)
++  const position = useUsagePanelPosition(open, anchorRef, floatingRef, details)
 +
 +  const focusTrigger = () =>
 +    anchorRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
@@ -3736,7 +3802,7 @@ index 0000000..b8e0936
 +        return
 +      }
 +      event.preventDefault()
-+      floatingRef.current?.focus({ preventScroll: true })
++      panelRef.current?.focus({ preventScroll: true })
 +    } else if (event.key === 'Escape') {
 +      event.preventDefault()
 +      event.stopPropagation()
@@ -3775,15 +3841,20 @@ index 0000000..b8e0936
 +      </span>
 +      {open && details !== null
 +        ? createPortal(
-+            <UsagePanel
-+              details={details}
-+              panelId={panelId}
-+              panelRef={floatingRef}
-+              style={{
-+                ...(position ?? { top: 0, left: 0, visibility: 'hidden' }),
-+              }}
-+              onKeyDown={onPanelKeyDown}
-+            />,
++            <div className={styles.floatingContainer}>
++              <div
++                ref={floatingRef}
++                className={styles.floatingWrapper}
++                style={position ?? { top: 0, left: 0, visibility: 'hidden' }}
++              >
++                <UsagePanel
++                  details={details}
++                  panelId={panelId}
++                  panelRef={panelRef}
++                  onKeyDown={onPanelKeyDown}
++                />
++              </div>
++            </div>,
 +            document.body
 +          )
 +        : null}
@@ -3854,6 +3925,92 @@ index 0b88d12..cfdaf43 100644
 +.ds-think-content .md-code-block-banner {
 +  position: static;
 +  z-index: auto;
++}
+diff --git a/src/components/messages/usagePanelPosition.ts b/src/components/messages/usagePanelPosition.ts
+new file mode 100644
+index 0000000..1db0832
+--- /dev/null
++++ b/src/components/messages/usagePanelPosition.ts
+@@ -0,0 +1,80 @@
++import {
++  autoUpdate,
++  computePosition,
++  flip,
++  offset,
++  shift,
++  size,
++} from '@floating-ui/dom'
++import { useCallback, useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react'
++
++/**
++ * 额度浮层的定位直接复用官网的 Floating UI 配置：
++ * placement top、offset 8、flip/shift/size 均 8px 内边距，size 把实际可用高度
++ * 写进 --dsl-floating-available-height，面板 CSS 再用它限制 max-height。
++ * 浮层放在 fixed 容器里的 absolute wrapper 上，和官网结构一致；这样
++ * documentElement 上的 CSS zoom 也能被 Floating UI 按 offsetParent 的缩放一起算进去。
++ */
++export const useUsagePanelPosition = <T extends HTMLElement, F extends HTMLElement>(
++  open: boolean,
++  anchorRef: RefObject<T | null>,
++  floatingRef: RefObject<F | null>,
++  measureKey: unknown
++): CSSProperties | null => {
++  const [position, setPosition] = useState<CSSProperties | null>(null)
++
++  const update = useCallback(() => {
++    const anchor = anchorRef.current
++    const floating = floatingRef.current
++    if (!anchor || !floating) {
++      return
++    }
++    void computePosition(anchor, floating, {
++      placement: 'top',
++      middleware: [
++        offset(8),
++        flip({ padding: 8 }),
++        shift({ padding: 8 }),
++        size({
++          padding: 8,
++          apply({ availableHeight, elements }) {
++            elements.floating.style.setProperty(
++              '--dsl-floating-available-height',
++              `${Math.max(0, availableHeight)}px`
++            )
++          },
++        }),
++      ],
++    }).then(({ x, y }) => {
++      setPosition({ left: `${x}px`, top: `${y}px` })
++    })
++  }, [anchorRef, floatingRef])
++
++  // 内容和宽度变化时在绘制前重新测量，避免先画旧位置再回弹。
++  useLayoutEffect(() => {
++    if (open) {
++      update()
++    }
++  }, [measureKey, open, update])
++
++  // 与官网相同的 autoUpdate：滚动、窗口缩放、触发元素或浮层尺寸变化时重排。
++  useLayoutEffect(() => {
++    if (!open) {
++      return
++    }
++    const anchor = anchorRef.current
++    const floating = floatingRef.current
++    if (!anchor || !floating) {
++      return
++    }
++    return autoUpdate(anchor, floating, update)
++  }, [anchorRef, floatingRef, open, update])
++
++  useLayoutEffect(() => {
++    if (!open) {
++      setPosition(null)
++    }
++  }, [open])
++
++  return position
 +}
 diff --git a/src/components/session/SessionView.tsx b/src/components/session/SessionView.tsx
 index ab83ba8..fd09ce9 100644
@@ -9842,10 +9999,10 @@ index 932ff04..6f0cced 100644
  })
 diff --git a/src/services/chat/usageBackfill.ts b/src/services/chat/usageBackfill.ts
 new file mode 100644
-index 0000000..9b31ced
+index 0000000..486861d
 --- /dev/null
 +++ b/src/services/chat/usageBackfill.ts
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,140 @@
 +/**
 + * 按需补收官网展示字段时的匹配规则。
 + *
@@ -9929,6 +10086,12 @@ index 0000000..9b31ced
 +      remoteById.set(message.id, message)
 +    }
 +  }
++  const localById = new Map<string, AssistantMessage>()
++  for (const message of local.messages) {
++    if (message.role === 'assistant') {
++      localById.set(message.id, message)
++    }
++  }
 +  const used = new Set<string>()
 +  const unmatched: Message[] = []
 +  for (const message of pendingMessages(local)) {
@@ -9952,7 +10115,20 @@ index 0000000..9b31ced
 +  // 都唯一对应时才补，重复短答或分支重生成宁可保持缺省。
 +  const localGroups = groupBy(unmatched, message => matchKey(local, message))
 +  const remoteGroups = groupBy(
-+    [...remoteById.values()].filter(message => !used.has(message.id)),
++    [...remoteById.values()].filter(message => {
++      if (used.has(message.id)) {
++        return false
++      }
++      const localMessage = localById.get(message.id)
++      if (localMessage === undefined) {
++        return true
++      }
++      // 同 ID 的回答已经能对应，或本地自己已有明细时，不能再借给别的回答。
++      return (
++        localMessage.usageBreakdown === undefined &&
++        matchKey(local, localMessage) !== matchKey(remote, message)
++      )
++    }),
 +    message => matchKey(remote, message)
 +  )
 +  for (const [key, locals] of localGroups) {

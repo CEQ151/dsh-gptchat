@@ -319,6 +319,21 @@ test('官网明细匹配只补能唯一对应的官方回答', () => {
     assistant('12', '10', '收到', { usageBreakdown: breakdown }),
   ])
   assert.equal(matchUsageBreakdowns(official, ambiguousRemote).size, 0)
+
+  // 两次同问同答：第一条缺明细、第二条已有明细，不能把第二条的明细借给第一条。
+  const repeatedPrompt = session([
+    user('1', null, '请只回答收到'),
+    assistant('2', '1', '收到'),
+    user('3', '2', '请只回答收到'),
+    assistant('4', '3', '收到', { usageBreakdown: breakdown }),
+  ])
+  const repeatedPromptRemote = session([
+    user('1', null, '请只回答收到'),
+    assistant('2', '1', '收到'),
+    user('3', '2', '请只回答收到'),
+    assistant('4', '3', '收到', { usageBreakdown: breakdown }),
+  ])
+  assert.equal(matchUsageBreakdowns(repeatedPrompt, repeatedPromptRemote).size, 0)
 })
 
 test('展示字段沿历史、存储、导出和同步链路保留，且不参与同步摘要', () => {
@@ -345,6 +360,11 @@ test('展示字段沿历史、存储、导出和同步链路保留，且不参�
     'updateSessionUsageBreakdowns',
     'src/vendor/fonts/Inter.css',
     "quote-cjk-patch', Inter",
+    '[data-ds-dark-theme] .panel',
+    '@floating-ui/dom',
+    'flip({ padding: 8 })',
+    '--dsl-floating-available-height',
+    'floatingContainer',
   ]
   for (const fragment of required) {
     assert.ok(patch.includes(fragment), `补丁缺少接线：${fragment}`)
