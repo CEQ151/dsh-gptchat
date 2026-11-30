@@ -228,6 +228,16 @@ test('没有可信用量或模型时不显示估算', () => {
   )
 })
 
+test('官网同步请求携带网页客户端版本', () => {
+  // usage_breakdown 按官网网页客户端版本开放；缺这个头时同步回来没有明细，
+  // 前端看起来就像功能没生效。这里守住宿主转发头。
+  const source = readFileSync(path.join(project, 'src', 'web-sync-store.js'), 'utf8')
+  assert.match(source, /const WEB_CLIENT_VERSION = '\d+\.\d+\.\d+'/)
+  assert.match(source, /'x-client-version': WEB_CLIENT_VERSION/)
+  assert.match(source, /'x-client-locale': webClientLocale\(\)/)
+  assert.match(source, /'x-client-timezone-offset':/)
+})
+
 test('展示字段沿历史、存储、导出和同步链路保留，且不参与同步摘要', () => {
   // 集成补丁是交付源码的来源；这里防止以后改前端时漏掉某一段接线。
   const patch = readFileSync(patchPath, 'utf8').replace(/\r\n/g, '\n')
