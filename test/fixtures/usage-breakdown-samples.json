@@ -1,0 +1,211 @@
+{
+  "samples": [
+    {
+      "name": "A-idle-3rows",
+      "at": "2026-11-28T03:00:00.000Z",
+      "period": "offPeak",
+      "usage": {
+        "input_tokens": 908,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2176,
+        "output_tokens": 76
+      },
+      "total": "0.00125552 元",
+      "footerProgress": 0.0030576644405241934,
+      "accessibleProgress": 0.31,
+      "breakdown": {
+        "title": "本轮消耗额度",
+        "description": "按「空闲时段」价格估算",
+        "badges": [{ "text": "免费", "style": "secondary" }],
+        "cost": [{ "value": "0.00125552 元" }],
+        "sections": [
+          {
+            "items": [
+              {
+                "title": "输入",
+                "subtitle": "缓存命中",
+                "unit_price": "0.02 元 / 百万 tokens",
+                "quantity": "2,176 tokens",
+                "cost": "0.00004352 元"
+              },
+              {
+                "title": "输入",
+                "subtitle": "缓存未命中",
+                "unit_price": "1 元 / 百万 tokens",
+                "quantity": "908 tokens",
+                "cost": "0.000908 元"
+              },
+              {
+                "title": "输出",
+                "unit_price": "4 元 / 百万 tokens",
+                "quantity": "76 tokens",
+                "cost": "0.000304 元"
+              }
+            ]
+          }
+        ],
+        "footer": { "text": "截止到本轮，上下文已占用 0%", "progress": 0.0030576644405241934 }
+      }
+    },
+    {
+      "name": "B-peak-2rows",
+      "at": "2026-11-30T02:00:00.000Z",
+      "period": "peak",
+      "usage": {
+        "input_tokens": 60,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 8
+      },
+      "total": "0.000184 元",
+      "footerProgress": 0.00006694178427419354,
+      "accessibleProgress": 0.01,
+      "breakdown": {
+        "title": "本轮消耗额度",
+        "description": "按「高峰时段」价格估算",
+        "badges": [{ "text": "免费", "style": "secondary" }],
+        "cost": [{ "value": "0.000184 元" }],
+        "sections": [
+          {
+            "items": [
+              {
+                "title": "输入",
+                "subtitle": "缓存未命中",
+                "unit_price": "2 元 / 百万 tokens",
+                "quantity": "60 tokens",
+                "cost": "0.00012 元"
+              },
+              {
+                "title": "输出",
+                "unit_price": "8 元 / 百万 tokens",
+                "quantity": "8 tokens",
+                "cost": "0.000064 元"
+              }
+            ]
+          }
+        ],
+        "footer": { "text": "截止到本轮，上下文已占用 0%", "progress": 0.00006694178427419354 }
+      }
+    },
+    {
+      "name": "C1-idle-2rows",
+      "at": "2026-11-28T03:00:00.000Z",
+      "period": "offPeak",
+      "usage": {
+        "input_tokens": 61,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 13
+      },
+      "total": "0.000113 元",
+      "footerProgress": 0.00007087953629032259,
+      "accessibleProgress": 0.01,
+      "breakdown": {
+        "title": "本轮消耗额度",
+        "description": "按「空闲时段」价格估算",
+        "badges": [{ "text": "免费", "style": "secondary" }],
+        "cost": [{ "value": "0.000113 元" }],
+        "sections": [
+          {
+            "items": [
+              {
+                "title": "输入",
+                "subtitle": "缓存未命中",
+                "unit_price": "1 元 / 百万 tokens",
+                "quantity": "61 tokens",
+                "cost": "0.000061 元"
+              },
+              {
+                "title": "输出",
+                "unit_price": "4 元 / 百万 tokens",
+                "quantity": "13 tokens",
+                "cost": "0.000052 元"
+              }
+            ]
+          }
+        ],
+        "footer": { "text": "截止到本轮，上下文已占用 0%", "progress": 0.00007087953629032259 }
+      }
+    },
+    {
+      "name": "C2-idle-2rows",
+      "at": "2026-11-28T03:00:00.000Z",
+      "period": "offPeak",
+      "usage": {
+        "input_tokens": 94,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 75
+      },
+      "total": "0.000394 元",
+      "footerProgress": 0.00015751008064516129,
+      "accessibleProgress": 0.02,
+      "breakdown": {
+        "title": "本轮消耗额度",
+        "description": "按「空闲时段」价格估算",
+        "badges": [{ "text": "免费", "style": "secondary" }],
+        "cost": [{ "value": "0.000394 元" }],
+        "sections": [
+          {
+            "items": [
+              {
+                "title": "输入",
+                "subtitle": "缓存未命中",
+                "unit_price": "1 元 / 百万 tokens",
+                "quantity": "94 tokens",
+                "cost": "0.000094 元"
+              },
+              {
+                "title": "输出",
+                "unit_price": "4 元 / 百万 tokens",
+                "quantity": "75 tokens",
+                "cost": "0.0003 元"
+              }
+            ]
+          }
+        ],
+        "footer": { "text": "截止到本轮，上下文已占用 0%", "progress": 0.00015751008064516129 }
+      }
+    },
+    {
+      "name": "C3-idle-2rows",
+      "at": "2026-11-28T03:00:00.000Z",
+      "period": "offPeak",
+      "usage": {
+        "input_tokens": 190,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 61
+      },
+      "total": "0.000434 元",
+      "footerProgress": 0.000244140625,
+      "accessibleProgress": 0.02,
+      "breakdown": {
+        "title": "本轮消耗额度",
+        "description": "按「空闲时段」价格估算",
+        "badges": [{ "text": "免费", "style": "secondary" }],
+        "cost": [{ "value": "0.000434 元" }],
+        "sections": [
+          {
+            "items": [
+              {
+                "title": "输入",
+                "subtitle": "缓存未命中",
+                "unit_price": "1 元 / 百万 tokens",
+                "quantity": "190 tokens",
+                "cost": "0.00019 元"
+              },
+              {
+                "title": "输出",
+                "unit_price": "4 元 / 百万 tokens",
+                "quantity": "61 tokens",
+                "cost": "0.000244 元"
+              }
+            ]
+          }
+        ],
+        "footer": { "text": "截止到本轮，上下文已占用 0%", "progress": 0.000244140625 }
+      }
+    }
+  ]
+}

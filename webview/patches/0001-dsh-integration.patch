@@ -203,6 +203,35 @@ index 68849f3..4ba255c 100644
    --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
    --dsw-alias-interactive-bg-hover-danger: rgba(242, 90, 90, 0.15);
    --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+diff --git a/src/components/base/IconButton.tsx b/src/components/base/IconButton.tsx
+index c6687e1..645159f 100644
+--- a/src/components/base/IconButton.tsx
++++ b/src/components/base/IconButton.tsx
+@@ -13,6 +13,7 @@ export const IconButton = ({
+   tone = 'tertiary',
+   tooltip,
+   tooltipPlacement,
++  tooltipDisabled,
+   className,
+   ...props
+ }: {
+@@ -21,6 +22,7 @@ export const IconButton = ({
+   tone?: 'tertiary' | 'primary'
+   tooltip?: string
+   tooltipPlacement?: TooltipPlacement
++  tooltipDisabled?: boolean
+ } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'>) => {
+   const button = (
+     <button
+@@ -33,7 +35,7 @@ export const IconButton = ({
+     </button>
+   )
+   return tooltip ? (
+-    <Tooltip content={tooltip} placement={tooltipPlacement}>
++    <Tooltip content={tooltip} placement={tooltipPlacement} disabled={tooltipDisabled}>
+       {button}
+     </Tooltip>
+   ) : (
 diff --git a/src/components/base/Menu.module.css b/src/components/base/Menu.module.css
 index b38cb19..f88bcfa 100644
 --- a/src/components/base/Menu.module.css
@@ -323,8 +352,34 @@ index 73f2a72..05c48ab 100644
          role="dialog"
          aria-modal="true"
          aria-labelledby={titleId}
+diff --git a/src/components/base/Tooltip.tsx b/src/components/base/Tooltip.tsx
+index 445133c..77c62d0 100644
+--- a/src/components/base/Tooltip.tsx
++++ b/src/components/base/Tooltip.tsx
+@@ -15,10 +15,12 @@ const ENTER_DELAY = 100
+ export const Tooltip = ({
+   content,
+   placement = 'top',
++  disabled = false,
+   children,
+ }: {
+   content: ReactNode
+   placement?: TooltipPlacement
++  disabled?: boolean
+   children: ReactNode
+ }) => {
+   const isMobile = useIsMobile()
+@@ -40,7 +42,7 @@ export const Tooltip = ({
+     return () => window.removeEventListener('scroll', onScroll, true)
+   }, [open, setOpen])
+ 
+-  const visible = open && !isMobile && Boolean(content)
++  const visible = open && !isMobile && Boolean(content) && !disabled
+ 
+   return (
+     <>
 diff --git a/src/components/base/anchored.ts b/src/components/base/anchored.ts
-index 7fbb107..af18578 100644
+index 7fbb107..58e6f2b 100644
 --- a/src/components/base/anchored.ts
 +++ b/src/components/base/anchored.ts
 @@ -129,6 +129,10 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
@@ -338,8 +393,66 @@ index 7fbb107..af18578 100644
      const spaceAbove = rect.top - offset - VIEWPORT_PADDING
      const spaceBelow = window.innerHeight - rect.bottom - offset - VIEWPORT_PADDING
  
+@@ -142,16 +146,24 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
+       return
+     }
+ 
+-    const resolved = resolveSide(spaceAbove, spaceBelow, side, minSpace)
++    let resolved = resolveSide(spaceAbove, spaceBelow, side, minSpace)
++    const naturalHeight = floating.scrollHeight + 2
++    // 优先侧放不下完整内容、另一侧更宽裕时翻面，避免短会话里浮层只剩一条缝。
++    const preferredSpace = resolved === 'top' ? spaceAbove : spaceBelow
++    const otherSpace = resolved === 'top' ? spaceBelow : spaceAbove
++    if (preferredSpace < naturalHeight && otherSpace > preferredSpace) {
++      resolved = resolved === 'top' ? 'bottom' : 'top'
++    }
+     const available = Math.max(0, resolved === 'top' ? spaceAbove : spaceBelow)
++    const width = floating.getBoundingClientRect().width
+     // 内容比可用空间小时按内容收口，避免浮层留出多余空白
+-    const height = Math.max(40, Math.min(maxHeight, available, floating.scrollHeight + 2))
++    const height = Math.max(40, Math.min(maxHeight, available, naturalHeight))
+     applyPosition({
+       top:
+         resolved === 'top'
+           ? Math.max(VIEWPORT_PADDING, rect.top - offset - height)
+           : rect.bottom + offset,
+-      right: Math.max(VIEWPORT_PADDING, window.innerWidth - rect.right),
++      left: alignLeft(rect, width, align, alignOffset),
+       maxHeight: height,
+     })
+   }, [align, alignOffset, applyPosition, floatingRef, getAnchor, maxHeight, minSpace, offset, side])
+@@ -204,10 +216,15 @@ export const useDismiss = (
+   open: boolean,
+   refs: RefObject<HTMLElement | null>[],
+   onDismiss: () => void,
+-  { captureEscape = false }: { captureEscape?: boolean } = {}
++  {
++    captureEscape = false,
++    onEscape,
++  }: { captureEscape?: boolean; onEscape?: () => void } = {}
+ ) => {
+   const onDismissRef = useRef(onDismiss)
+   onDismissRef.current = onDismiss
++  const onEscapeRef = useRef(onEscape)
++  onEscapeRef.current = onEscape
+   const refsRef = useRef(refs)
+   refsRef.current = refs
+ 
+@@ -229,7 +246,11 @@ export const useDismiss = (
+       if (captureEscape) {
+         event.stopPropagation()
+       }
+-      onDismissRef.current()
++      if (onEscapeRef.current) {
++        onEscapeRef.current()
++      } else {
++        onDismissRef.current()
++      }
+     }
+     document.addEventListener('pointerdown', onPointerDown)
+     document.addEventListener('keydown', onKeyDown, captureEscape)
 diff --git a/src/components/base/icons.tsx b/src/components/base/icons.tsx
-index f1726d4..16f12b3 100644
+index f1726d4..ec8d2f3 100644
 --- a/src/components/base/icons.tsx
 +++ b/src/components/base/icons.tsx
 @@ -313,6 +313,30 @@ export const IconThinkOutline16 = () => (
@@ -373,7 +486,7 @@ index f1726d4..16f12b3 100644
  export const IconTrashOutline16 = () => (
    <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
      <path
-@@ -543,3 +567,130 @@ export const IconToastError16 = () => (
+@@ -543,3 +567,172 @@ export const IconToastError16 = () => (
      />
    </svg>
  )
@@ -504,7 +617,48 @@ index f1726d4..16f12b3 100644
 +    />
 +  </svg>
 +)
-\ No newline at end of file
++export const IconUsageOutline16 = () => (
++  <svg
++    width={16}
++    height={16}
++    viewBox="-1.06773 -0.34044 14.8346 14.8346"
++    fill="none"
++    xmlns="http://www.w3.org/2000/svg"
++  >
++    <path
++      d="M11.9724 3.23113C11.9726 3.68022 11.7117 4.12142 11.216 4.51037C10.7202 4.89933 10.0071 5.22233 9.14833 5.44691C8.28953 5.67149 7.31531 5.78974 6.32361 5.78976C5.3319 5.78978 4.35765 5.67158 3.49881 5.44704C2.63952 5.22258 1.92591 4.89962 1.42975 4.51063C0.933583 4.12164 0.672363 3.68035 0.672363 3.23113C0.672363 2.78192 0.933583 2.34062 1.42975 1.95163C1.92591 1.56265 2.63952 1.23968 3.49881 1.01523C4.35765 0.790685 5.3319 0.672482 6.32361 0.672504C7.31531 0.672527 8.28953 0.790772 9.14833 1.01535C10.0071 1.23994 10.7202 1.56294 11.216 1.95189C11.7117 2.34085 11.9726 2.78204 11.9724 3.23113Z"
++      stroke="currentColor"
++      strokeWidth="1.34501"
++    />
++    <path d="M0.673828 3.2081V10.7223" stroke="currentColor" strokeWidth="1.34501" />
++    <path d="M11.9722 3.2081V10.7223" stroke="currentColor" strokeWidth="1.34501" />
++    <path
++      d="M0.673828 6.98382C0.673828 7.72882 1.26899 8.4433 2.32839 8.97009C3.38779 9.49688 4.82465 9.79282 6.32286 9.79282C7.82108 9.79282 9.25794 9.49688 10.3173 8.97009C11.3767 8.4433 11.9719 7.72882 11.9719 6.98382"
++      stroke="currentColor"
++      strokeWidth="1.34501"
++    />
++    <path
++      d="M0.673828 10.7222C0.673828 11.4974 1.26899 12.2409 2.32839 12.789C3.38779 13.3372 4.82465 13.6452 6.32286 13.6452C7.82108 13.6452 9.25794 13.3372 10.3173 12.789C11.3767 12.2409 11.9719 11.4974 11.9719 10.7222"
++      stroke="currentColor"
++      strokeWidth="1.34501"
++    />
++  </svg>
++)
++
++export const IconUsageTitleOutline16 = () => (
++  <svg
++    width={16}
++    height={16}
++    viewBox="0 0 16 16"
++    fill="none"
++    stroke="currentColor"
++    strokeWidth="1.35"
++    xmlns="http://www.w3.org/2000/svg"
++  >
++    <ellipse cx="8" cy="4.06" rx="5.67" ry="2.57" />
++    <path d="M2.33 4.06v7.52a5.67 2.93 0 0 0 11.34 0V4.06M2.33 7.82a5.67 2.82 0 0 0 11.34 0" />
++  </svg>
++)
 diff --git a/src/components/chatInput/ChatInput.module.css b/src/components/chatInput/ChatInput.module.css
 index c4594f8..92a3698 100644
 --- a/src/components/chatInput/ChatInput.module.css
@@ -2152,10 +2306,18 @@ index b620d69..884f1fa 100644
    position: relative;
    left: -6px;
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
-index cfeb9e0..0835728 100644
+index cfeb9e0..eabf7b1 100644
 --- a/src/components/messages/AssistantMessage.tsx
 +++ b/src/components/messages/AssistantMessage.tsx
-@@ -46,6 +46,8 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -16,6 +16,7 @@ import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js
+ import { ReadAloudButton } from './ReadAloudButton.js'
+ import { CopyButton } from './CopyButton.js'
+ import { ReplyArea } from './ReplyArea.js'
++import { UsageBreakdownButton } from './UsageBreakdown.js'
+ import { useReplyView } from './useReplyView.js'
+ import {
+   BranchSwitcher,
+@@ -46,6 +47,8 @@ export const AssistantMessage = memo(function AssistantMessage({
    const t = useTranslate()
    const view = useReplyView(message, streaming)
    const panelEntry = useSearchPanel((state) => state.entry)
@@ -2164,7 +2326,7 @@ index cfeb9e0..0835728 100644
    const notice = streaming ? null : describeReply(message)
    // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
    const refused = message.stopReason === 'refusal'
-@@ -57,7 +59,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -57,7 +60,7 @@ export const AssistantMessage = memo(function AssistantMessage({
    const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
    const summaryEntry = `${message.id}-summary`
    return (
@@ -2173,7 +2335,7 @@ index cfeb9e0..0835728 100644
        {refused ? null : (
          <ReplyArea
            message={message}
-@@ -138,25 +140,27 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -138,25 +141,28 @@ export const AssistantMessage = memo(function AssistantMessage({
            </span>
          </div>
        ) : null}
@@ -2213,12 +2375,13 @@ index cfeb9e0..0835728 100644
 +                  regenerateReply(sessionId, message.id)
 +                }}
 +              />
++              <UsageBreakdownButton message={message} />
 +            </div>
 +          )}
            {isLast && canContinueReply(message) ? (
              <Button
                variant="outlined"
-@@ -176,3 +180,4 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -176,3 +182,4 @@ export const AssistantMessage = memo(function AssistantMessage({
      </div>
    )
  })
@@ -2962,6 +3125,582 @@ index 0000000..b8e6065
 +    </div>
 +  )
 +}
+diff --git a/src/components/messages/UsageBreakdown.module.css b/src/components/messages/UsageBreakdown.module.css
+new file mode 100644
+index 0000000..b3c7368
+--- /dev/null
++++ b/src/components/messages/UsageBreakdown.module.css
+@@ -0,0 +1,252 @@
++.anchor {
++  display: inline-flex;
++}
++
++.triggerOpen {
++  background-color: var(--dsw-alias-interactive-bg-hover);
++}
++
++/* 349×411.8、圆角 12 来自官网实测；窄屏按视口收口。 */
++.panel {
++  position: fixed;
++  z-index: 1000;
++  box-sizing: border-box;
++  display: flex;
++  flex-direction: column;
++  width: 349px;
++  max-width: calc(100vw - 16px);
++  overflow: hidden;
++  padding-block: 20px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 12px;
++  background-color: var(--dsw-specific-menu);
++  box-shadow: var(--dsw-shadow-lv3);
++  color: var(--dsw-alias-label-primary);
++  font-size: 12px;
++  line-height: 18px;
++  overflow-wrap: anywhere;
++  outline: none;
++}
++
++.header {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) fit-content(50%);
++  align-items: start;
++  column-gap: 8px;
++  margin: 0 0 12px;
++  padding-bottom: 12px;
++  border-bottom: 1px solid var(--dsw-alias-border-l1);
++}
++
++.heading {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 4px;
++  min-width: 0;
++  font-size: 13px;
++  font-weight: 600;
++  line-height: 18px;
++}
++
++.headingText {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  min-width: 0;
++}
++
++.titleIcon {
++  display: inline-flex;
++  flex: none;
++  align-items: center;
++  justify-content: center;
++  width: 16px;
++  height: 16px;
++}
++
++.badge {
++  max-width: 100%;
++  height: auto;
++  padding: 0 4px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 6px;
++  background-color: var(--dsw-alias-interactive-bg-hover);
++  color: var(--dsw-alias-label-secondary);
++  font-size: 10px;
++  font-weight: 500;
++  line-height: 14px;
++  white-space: nowrap;
++}
++
++.badgePrimary {
++  border-color: var(--dsw-alias-button-ghost-active-border);
++}
++
++.total {
++  grid-column: 2;
++  grid-row: 1;
++  min-width: 0;
++  margin: 0;
++  font: 600 14px/20px var(--ds-font-family-code);
++  font-variant-numeric: tabular-nums;
++  text-align: right;
++}
++
++.currency {
++  font-variant-numeric: inherit;
++}
++
++.meta {
++  margin: 0;
++  padding-bottom: 16px;
++  border-bottom: 1px solid var(--dsw-alias-border-l1);
++  display: flow-root;
++}
++
++.costList {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
++  align-items: baseline;
++  gap: 4px 8px;
++  margin: 8px 0 0;
++}
++
++.costList dt,
++.costList dd {
++  margin: 0;
++}
++
++.description {
++  margin-top: 4px;
++  color: var(--dsw-alias-label-tertiary);
++  font-size: 11px;
++  font-weight: 600;
++  line-height: 16px;
++}
++
++.scroll {
++  flex: 1 1 auto;
++  min-height: 0;
++  padding: 0 24px;
++  overflow-y: auto;
++  overscroll-behavior-y: contain;
++  scrollbar-width: thin;
++  scrollbar-color: var(--dsw-alias-border-l3) transparent;
++}
++
++.scroll::-webkit-scrollbar {
++  width: 6px;
++}
++
++.scroll::-webkit-scrollbar-thumb {
++  border-radius: 3px;
++  background-color: var(--dsw-alias-border-l3);
++}
++
++.sections {
++  padding-bottom: 24px;
++}
++
++.sectionTitle {
++  margin-bottom: 24px;
++  padding-bottom: 12px;
++  border-bottom: 1px solid var(--dsw-alias-border-l1);
++  color: var(--dsw-alias-label-tertiary);
++  font-size: 11px;
++  font-weight: 600;
++  line-height: 16px;
++}
++
++.item {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
++}
++
++.itemTitle,
++.itemRows {
++  padding-bottom: 16px;
++}
++
++.item:last-child .itemTitle,
++.item:last-child .itemRows {
++  padding-bottom: 0;
++}
++
++.item + .item .itemTitle,
++.item + .item .itemRows {
++  padding-top: 16px;
++  border-top: 1px solid var(--dsw-alias-border-l1);
++}
++
++.section + .section > .item:first-child .itemTitle,
++.section + .section > .item:first-child .itemRows {
++  margin-top: 16px;
++  padding-top: 16px;
++  border-top: 1px solid var(--dsw-alias-border-l1);
++}
++
++.itemTitle {
++  font-size: 12px;
++  font-weight: 600;
++  line-height: 18px;
++}
++
++.itemTitle > span {
++  display: block;
++}
++
++.itemSubtitle {
++  color: var(--dsw-alias-label-secondary);
++  font-weight: 400;
++}
++
++.itemRows {
++  display: grid;
++  grid-template-columns: auto minmax(0, 1fr);
++  align-items: start;
++  gap: 6px 8px;
++  margin: 0;
++  color: var(--dsw-alias-label-secondary);
++  font-size: 12px;
++  line-height: 15px;
++}
++
++.itemRows dt {
++  color: var(--dsw-alias-label-secondary);
++}
++
++.itemRows dd {
++  margin: 0;
++  color: var(--dsw-alias-label-primary);
++  font-variant-numeric: tabular-nums;
++  line-height: 15px;
++  text-align: right;
++}
++
++.footer {
++  display: flex;
++  align-items: flex-start;
++  justify-content: center;
++  gap: 10px;
++  margin: 0;
++  padding-top: 16px;
++  color: var(--dsw-alias-label-tertiary);
++  font-size: 11px;
++  font-weight: 600;
++  line-height: 16px;
++}
++
++.footerDivider {
++  border-top: 1px solid var(--dsw-alias-border-l1);
++}
++
++.ring {
++  flex: none;
++  width: 14px;
++  height: 14px;
++  border-radius: 50%;
++  background: conic-gradient(currentColor var(--usage-progress), var(--dsw-alias-border-l2) 0);
++  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
++  mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
++}
+diff --git a/src/components/messages/UsageBreakdown.tsx b/src/components/messages/UsageBreakdown.tsx
+new file mode 100644
+index 0000000..6dddac7
+--- /dev/null
++++ b/src/components/messages/UsageBreakdown.tsx
+@@ -0,0 +1,312 @@
++import clsx from 'clsx'
++import {
++  Fragment,
++  useEffect,
++  useId,
++  useMemo,
++  useState,
++  type CSSProperties,
++  type KeyboardEvent,
++  type MutableRefObject,
++} from 'react'
++import { createPortal } from 'react-dom'
++import { useTranslate } from '../../i18n/index.js'
++import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
++import { IconButton } from '../base/IconButton.js'
++import { IconUsageOutline16, IconUsageTitleOutline16 } from '../base/icons.js'
++import { showToast } from '../base/toastState.js'
++import type { AssistantMessage } from '../../services/chat/types.js'
++import {
++  estimateToDetails,
++  estimateUsage,
++  normalizeUsageBreakdown,
++  type UsageBreakdownCost,
++  type UsageBreakdownDetail,
++  type UsageEstimateText,
++} from '../../services/chat/usageBreakdown.js'
++import styles from './UsageBreakdown.module.css'
++
++type Translate = ReturnType<typeof useTranslate>
++
++const CostValue = ({ cost }: { cost: UsageBreakdownCost }) => (
++  <>
++    {cost.value}
++    {cost.currency ? <span className={styles.currency}> {cost.currency}</span> : null}
++  </>
++)
++
++/** 本地回答的估算结果转成与官网相同的文案结构。 */
++const estimateText = (t: Translate): UsageEstimateText => ({
++  title: t('messageUsageTitle'),
++  peakDescription: t('messageUsageEstimatePeak'),
++  offPeakDescription: t('messageUsageEstimateOffPeak'),
++  input: t('messageUsageInput'),
++  output: t('messageUsageOutput'),
++  cacheHit: t('messageUsageCacheHit'),
++  cacheMiss: t('messageUsageCacheMiss'),
++  unitPrice: (price) => t('messageUsageUnitPriceValue', { price }),
++  quantity: (count) => t('messageUsageQuantityValue', { count }),
++  amount: (amount) => t('messageUsageAmountValue', { amount }),
++  contextUsage: (percent) => t('messageUsageContextUsage', { percent }),
++})
++
++const UsagePanel = ({
++  details,
++  panelId,
++  panelRef,
++  style,
++  onKeyDown,
++}: {
++  details: UsageBreakdownDetail
++  panelId: string
++  panelRef: MutableRefObject<HTMLDivElement | null>
++  style: CSSProperties
++  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
++}) => {
++  const t = useTranslate()
++  const heading = details.title !== null || details.badges.length > 0
++  const total = details.total
++  const meta = details.costs.length > 0 || details.description !== null
++  const sections = details.sections.length > 0
++  const footer = details.footer
++  return (
++    <div
++      ref={panelRef}
++      id={panelId}
++      role="region"
++      aria-label={details.title ?? t('messageUsageTitle')}
++      tabIndex={-1}
++      className={styles.panel}
++      style={style}
++      onKeyDown={onKeyDown}
++    >
++      <div className={styles.scroll}>
++        {heading || total ? (
++          <div className={styles.header}>
++            {heading ? (
++              <div className={styles.heading}>
++                {details.title ? (
++                  <span className={styles.headingText}>
++                    <span className={styles.titleIcon} aria-hidden="true">
++                      <IconUsageTitleOutline16 />
++                    </span>
++                    {details.title}
++                  </span>
++                ) : null}
++                {details.badges.map((badge, index) => (
++                  <span
++                    key={index}
++                    className={clsx(styles.badge, badge.style === 'primary' && styles.badgePrimary)}
++                  >
++                    {badge.text}
++                  </span>
++                ))}
++              </div>
++            ) : null}
++            {total ? (
++              <strong className={styles.total}>
++                <CostValue cost={total} />
++              </strong>
++            ) : null}
++          </div>
++        ) : null}
++        {meta ? (
++          <div className={styles.meta}>
++            {details.costs.length > 0 ? (
++              <dl className={styles.costList}>
++                {details.costs.map((cost, index) => (
++                  <Fragment key={index}>
++                    <dt>{cost.label ?? ''}</dt>
++                    <dd>
++                      <CostValue cost={cost} />
++                    </dd>
++                  </Fragment>
++                ))}
++              </dl>
++            ) : null}
++            {details.description ? (
++              <div className={styles.description}>{details.description}</div>
++            ) : null}
++          </div>
++        ) : null}
++        {sections ? (
++          <div className={styles.sections}>
++            {details.sections.map((section, sectionIndex) => (
++              <div key={sectionIndex} className={styles.section}>
++                {section.title ? <div className={styles.sectionTitle}>{section.title}</div> : null}
++                {section.items.map((item, itemIndex) => (
++                  <div key={itemIndex} className={styles.item}>
++                    <div className={styles.itemTitle}>
++                      <span>{item.title}</span>
++                      {item.subtitle ? (
++                        <span className={styles.itemSubtitle}>{item.subtitle}</span>
++                      ) : null}
++                    </div>
++                    <dl className={styles.itemRows}>
++                      {item.rows.map((row) => (
++                        <Fragment key={row.labelKey}>
++                          <dt>{t(row.labelKey)}</dt>
++                          <dd>{row.value}</dd>
++                        </Fragment>
++                      ))}
++                    </dl>
++                  </div>
++                ))}
++              </div>
++            ))}
++          </div>
++        ) : null}
++        {footer ? (
++          <div className={clsx(styles.footer, sections && styles.footerDivider)}>
++            {footer.progress !== null ? (
++              <span
++                className={styles.ring}
++                role="progressbar"
++                aria-label={footer.text}
++                aria-valuemin={0}
++                aria-valuemax={100}
++                aria-valuenow={footer.accessibleProgress ?? undefined}
++                style={{ '--usage-progress': `${footer.progress}%` } as CSSProperties}
++              />
++            ) : null}
++            <span>{footer.text}</span>
++          </div>
++        ) : null}
++      </div>
++    </div>
++  )
++}
++
++/**
++ * 回答操作行末尾的「本轮消耗额度」入口。
++ * 官网同步消息使用服务端明细；本地回答按官方价目表估算，两者复用同一个浮层。
++ */
++export const UsageBreakdownButton = ({ message }: { message: AssistantMessage }) => {
++  const t = useTranslate()
++  const [open, setOpen] = useState(false)
++  const panelId = useId()
++
++  const raw = message.usageBreakdown
++  const estimate = useMemo(
++    () =>
++      raw === undefined && message.status === 'done'
++        ? estimateUsage(message.usage, message.model, message.usageAt ?? message.createdAt)
++        : null,
++    [raw, message.status, message.usage, message.model, message.usageAt, message.createdAt]
++  )
++  const details = useMemo(() => {
++    if (raw !== undefined) {
++      return normalizeUsageBreakdown(raw)
++    }
++    return estimate === null ? null : estimateToDetails(estimate, estimateText(t))
++  }, [raw, estimate, t])
++  const visible = raw !== undefined || estimate !== null
++
++  const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
++    open,
++    {
++      side: 'top',
++      align: 'center',
++      offset: 8,
++      maxHeight: 1_000_000,
++      minSpace: 120,
++      measureKey: details,
++    }
++  )
++
++  const focusTrigger = () =>
++    anchorRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
++  const close = () => setOpen(false)
++  const closeWithFocus = () => {
++    setOpen(false)
++    focusTrigger()
++  }
++
++  useEffect(() => {
++    if (!visible) {
++      setOpen(false)
++    }
++  }, [visible])
++
++  // 打开期间点击外部关闭；Esc 关闭并把焦点还给触发按钮。
++  useDismiss(open, [anchorRef, floatingRef], close, { onEscape: closeWithFocus })
++
++  if (!visible) {
++    return null
++  }
++
++  const toggle = () => {
++    if (open) {
++      setOpen(false)
++      return
++    }
++    if (details !== null) {
++      setOpen(true)
++      return
++    }
++    showToast({ key: 'messageUsageLoadFailedToast' })
++  }
++
++  const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
++    if (!open) return
++    if (event.key === 'Tab') {
++      if (event.shiftKey) {
++        event.preventDefault()
++        closeWithFocus()
++        return
++      }
++      event.preventDefault()
++      floatingRef.current?.focus({ preventScroll: true })
++    } else if (event.key === 'Escape') {
++      event.preventDefault()
++      event.stopPropagation()
++      closeWithFocus()
++    }
++  }
++
++  const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
++    if (event.key === 'Escape') {
++      event.preventDefault()
++      event.stopPropagation()
++      closeWithFocus()
++      return
++    }
++    if (event.key === 'Tab') {
++      event.preventDefault()
++      closeWithFocus()
++    }
++  }
++
++  return (
++    <>
++      <span ref={anchorRef} className={styles.anchor}>
++        <IconButton
++          icon={<IconUsageOutline16 />}
++          tooltip={t('messageUsageTitle')}
++          tooltipPlacement="bottom"
++          tooltipDisabled={open}
++          aria-label={t('messageUsageTitle')}
++          aria-expanded={open}
++          aria-controls={open ? panelId : undefined}
++          className={clsx(open && styles.triggerOpen)}
++          onClick={toggle}
++          onKeyDown={onTriggerKeyDown}
++        />
++      </span>
++      {open && details !== null
++        ? createPortal(
++            <UsagePanel
++              details={details}
++              panelId={panelId}
++              panelRef={floatingRef}
++              style={{
++                ...(position ?? { top: 0, left: 0, visibility: 'hidden' }),
++              }}
++              onKeyDown={onPanelKeyDown}
++            />,
++            document.body
++          )
++        : null}
++    </>
++  )
++}
 diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
 index bad5dcc..158ead6 100644
 --- a/src/components/messages/UserMessage.module.css
@@ -3027,6 +3766,31 @@ index 0b88d12..cfdaf43 100644
 +  position: static;
 +  z-index: auto;
 +}
+diff --git a/src/components/session/SessionView.tsx b/src/components/session/SessionView.tsx
+index ab83ba8..fd09ce9 100644
+--- a/src/components/session/SessionView.tsx
++++ b/src/components/session/SessionView.tsx
+@@ -1,7 +1,9 @@
+ import clsx from 'clsx'
++import { useEffect } from 'react'
+ import { useIsMobile } from '../../app/viewport.js'
+ import { useTranslate } from '../../i18n/index.js'
+ import type { Session } from '../../services/chat/types.js'
++import { backfillSessionUsage } from '../../services/chat/webSync.js'
+ import { ChatInput } from '../chatInput/ChatInput.js'
+ import { MessageList } from '../messages/MessageList.js'
+ import { MobileHeader } from './MobileHeader.js'
+@@ -20,6 +22,10 @@ export const SessionView = ({
+   const t = useTranslate()
+   const isMobile = useIsMobile()
+   const title = session.title || t('untitledChat')
++  // 官网同步过的旧会话按需补收「本轮消耗额度」；不阻塞渲染，失败保持缺省。
++  useEffect(() => {
++    void backfillSessionUsage(session.id)
++  }, [session.id])
+   return (
+     <div className={styles.view}>
+       {isMobile ? (
 diff --git a/src/components/session/Welcome.module.css b/src/components/session/Welcome.module.css
 index c7f5d3d..10bf29d 100644
 --- a/src/components/session/Welcome.module.css
@@ -5474,7 +6238,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..d416399 100644
+index 2d49027..689491e 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -5,6 +5,10 @@ export const en = {
@@ -5612,13 +6376,33 @@ index 2d49027..d416399 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -179,3 +233,4 @@ export const en = {
+@@ -174,8 +228,24 @@ export const en = {
+   ttsStop: 'Stop reading',
+   ttsUnavailable: 'This answer cannot be read aloud right now',
+   ttsFailed: 'Failed to read aloud. Please try again later.',
++  messageUsageTitle: 'Usage cost',
++  messageUsageAmount: 'Amount',
++  messageUsageQuantity: 'Usage',
++  messageUsageUnitPrice: 'Unit price',
++  messageUsageLoadFailedToast: 'Failed to load message usage. Please try again.',
++  messageUsageEstimatePeak: 'Estimated with peak-hour pricing',
++  messageUsageEstimateOffPeak: 'Estimated with off-peak pricing',
++  messageUsageInput: 'Input',
++  messageUsageOutput: 'Output',
++  messageUsageCacheHit: 'Cache hit',
++  messageUsageCacheMiss: 'Cache miss',
++  messageUsageUnitPriceValue: '¥{price} / 1M tokens',
++  messageUsageQuantityValue: '{count} tokens',
++  messageUsageAmountValue: '¥{amount}',
++  messageUsageContextUsage: 'Context used up to this turn: {percent}%',
+   retry: 'Retry',
+   latestReminderLanguage: 'English',
    settingsLocaleZhCN: 'Simplified Chinese',
    settingsLocaleEnUS: 'English',
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..53afac2 100644
+index d99f058..b2f79f4 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -3,6 +3,10 @@ export const zh = {
@@ -5762,6 +6546,28 @@ index d99f058..53afac2 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
+@@ -165,6 +219,21 @@ export const zh = {
+   ttsStop: '停止朗读',
+   ttsUnavailable: '这条回答暂时无法朗读',
+   ttsFailed: '朗读失败，请稍后再试',
++  messageUsageTitle: '本轮消耗额度',
++  messageUsageAmount: '金额',
++  messageUsageQuantity: '用量',
++  messageUsageUnitPrice: '单价',
++  messageUsageLoadFailedToast: '本轮用量加载失败，请重试',
++  messageUsageEstimatePeak: '按「高峰时段」价格估算',
++  messageUsageEstimateOffPeak: '按「空闲时段」价格估算',
++  messageUsageInput: '输入',
++  messageUsageOutput: '输出',
++  messageUsageCacheHit: '缓存命中',
++  messageUsageCacheMiss: '缓存未命中',
++  messageUsageUnitPriceValue: '{price} 元 / 百万 tokens',
++  messageUsageQuantityValue: '{count} tokens',
++  messageUsageAmountValue: '{amount} 元',
++  messageUsageContextUsage: '截止到本轮，上下文已占用 {percent}%',
+   retry: '重试',
+   latestReminderLanguage: '中文',
+   settingsLocaleZhCN: '简体中文',
 diff --git a/src/index.html b/src/index.html
 index 91df5f9..0a812a9 100644
 --- a/src/index.html
@@ -7052,10 +7858,18 @@ index 0000000..029c031
 +export const useFileVersion = (): number =>
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/history/format.ts b/src/services/chat/history/format.ts
-index 4859abf..b4d31e4 100644
+index 4859abf..f2d3b8d 100644
 --- a/src/services/chat/history/format.ts
 +++ b/src/services/chat/history/format.ts
-@@ -53,6 +53,8 @@ export type ChatMessage = {
+@@ -5,6 +5,7 @@
+  * - 消息树按 id 排序和引用；
+  * - 可空字段用 null 表示；可选字段允许缺省。
+  */
++import type { UsageBreakdownRaw } from '../usageBreakdown.js'
+ 
+ /** 2026-11-11T02:33:23.270Z */
+ export type Iso8601Utc = string
+@@ -53,12 +54,16 @@ export type ChatMessage = {
    id: number
    /** null 表示该会话的第一条 */
    parent_id: number | null
@@ -7064,11 +7878,27 @@ index 4859abf..b4d31e4 100644
    role: ChatRole
    status: ChatMessageStatus
    thinking_enabled: boolean
+   search_enabled: boolean
+   /** 沿分支累计的上下文 token */
+   accumulated_token_usage: number
++  /** 官网历史下发的本轮消耗明细；官网 ZIP 暂时没有该字段，插件导出时原样保留。 */
++  usage_breakdown?: UsageBreakdownRaw
+   inserted_at: Iso8601Utc
+   /** 按发生顺序排列 */
+   fragments: Fragment[]
 diff --git a/src/services/chat/history/schema.ts b/src/services/chat/history/schema.ts
-index db0bbf1..7895683 100644
+index db0bbf1..e21c0da 100644
 --- a/src/services/chat/history/schema.ts
 +++ b/src/services/chat/history/schema.ts
-@@ -202,6 +202,7 @@ const message: Read<ChatMessage> = (value) => {
+@@ -8,6 +8,7 @@ import {
+   type SessionFile,
+   type SessionIndexEntry,
+ } from './format.js'
++import { isUsageBreakdownRaw } from '../usageBreakdown.js'
+ 
+ /**
+  * 按格式定义校验，返回只含已定义字段的新对象：容器与元数据严格校验，无法解析的内容片段丢弃。
+@@ -202,6 +203,7 @@ const message: Read<ChatMessage> = (value) => {
    return {
      id: count(item.id),
      parent_id: nullable(count)(item.parent_id),
@@ -7076,7 +7906,18 @@ index db0bbf1..7895683 100644
      role: oneOf('USER', 'ASSISTANT')(item.role),
      status: oneOf(
        'WIP',
-@@ -242,7 +243,8 @@ export const readSessionIndex: Read<SessionIndexEntry[]> = list((value) => {
+@@ -215,6 +217,10 @@ const message: Read<ChatMessage> = (value) => {
+     thinking_enabled: boolean(item.thinking_enabled),
+     search_enabled: boolean(item.search_enabled),
+     accumulated_token_usage: count(item.accumulated_token_usage),
++    // 展示字段：旧归档没有；结构不符合普通对象时忽略即可，不影响会话导入。
++    ...(isUsageBreakdownRaw(item.usage_breakdown)
++      ? { usage_breakdown: item.usage_breakdown }
++      : {}),
+     inserted_at: time(item.inserted_at),
+     fragments: list(fragment)(item.fragments).filter((item): item is Fragment => item !== null),
+   }
+@@ -242,7 +248,8 @@ export const readSessionIndex: Read<SessionIndexEntry[]> = list((value) => {
    return {
      id: sessionId(item.id),
      title: nullable(string)(item.title),
@@ -7086,7 +7927,7 @@ index db0bbf1..7895683 100644
      message_count: count(item.message_count),
      inserted_at: time(item.inserted_at),
      updated_at: time(item.updated_at),
-@@ -254,7 +256,8 @@ export const readSessionFile: Read<SessionFile> = (value) => {
+@@ -254,7 +261,8 @@ export const readSessionFile: Read<SessionFile> = (value) => {
    return {
      id: sessionId(item.id),
      title: nullable(string)(item.title),
@@ -7097,7 +7938,7 @@ index db0bbf1..7895683 100644
      inserted_at: time(item.inserted_at),
      updated_at: time(item.updated_at),
 diff --git a/src/services/chat/history/toArchive.ts b/src/services/chat/history/toArchive.ts
-index 92aa38a..50c77f6 100644
+index 92aa38a..af7c586 100644
 --- a/src/services/chat/history/toArchive.ts
 +++ b/src/services/chat/history/toArchive.ts
 @@ -241,6 +241,8 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
@@ -7109,7 +7950,18 @@ index 92aa38a..50c77f6 100644
      }
      const reply = message.role === 'assistant' ? message : firstReply.get(message.id)
      return {
-@@ -259,7 +261,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
+@@ -250,6 +252,10 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
+       thinking_enabled: reply?.thinking ?? false,
+       search_enabled: reply?.search ?? false,
+       accumulated_token_usage: message.role === 'user' ? 0 : contextTokens(message),
++      // 官网下发的展示字段原样带回归档，导出再导入仍对应同一条回答。
++      ...(message.role === 'assistant' && message.usageBreakdown !== undefined
++        ? { usage_breakdown: message.usageBreakdown }
++        : {}),
+       inserted_at: iso(message.createdAt),
+       fragments:
+         message.role === 'user' ? userFragments(message, exportImage) : assistantFragments(message),
+@@ -259,7 +265,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
    return {
      id: session.id,
      title: session.title || null,
@@ -7118,7 +7970,7 @@ index 92aa38a..50c77f6 100644
      // 格式要求非空；空会话没有消息可指向，写 0。
      current_message_id: current ? id(current) : 0,
      inserted_at: iso(session.createdAt),
-@@ -271,7 +273,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
+@@ -271,7 +277,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
  export const toIndexEntry = (file: SessionFile): SessionIndexEntry => ({
    id: file.id,
    title: file.title,
@@ -7128,7 +7980,7 @@ index 92aa38a..50c77f6 100644
    inserted_at: file.inserted_at,
    updated_at: file.updated_at,
 diff --git a/src/services/chat/history/toLocal.ts b/src/services/chat/history/toLocal.ts
-index f7aae72..740c3a8 100644
+index f7aae72..9c17efd 100644
 --- a/src/services/chat/history/toLocal.ts
 +++ b/src/services/chat/history/toLocal.ts
 @@ -31,6 +31,8 @@ const toFile = (file: FileEntry): FileAttachment => ({
@@ -7140,7 +7992,16 @@ index f7aae72..740c3a8 100644
    // 图片身份来自归档；原件随后从 ZIP 读取后补充具体 MIME。
    mimeType: '',
  })
-@@ -267,6 +269,36 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
+@@ -221,6 +223,8 @@ const toAssistant = (message: ChatMessage): AssistantMessage => {
+     search: message.search_enabled,
+     prefix: false,
+     status: replyStatus[message.status],
++    // 官网历史可能带本轮消耗明细；旧归档没有该字段。
++    ...(message.usage_breakdown === undefined ? {} : { usageBreakdown: message.usage_breakdown }),
+     // 拒绝回复丢弃模型正文和思考，保留模板提示与工具步骤。
+     ...(refused ? { stopReason: 'refusal' as const } : {}),
+     blocks: refused
+@@ -267,6 +271,36 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
      parent.selectedChildId = current.id
      current = parent
    }
@@ -7177,7 +8038,7 @@ index f7aae72..740c3a8 100644
    return { messages, rootMessageId: current.id }
  }
  
-@@ -278,6 +310,7 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
+@@ -278,6 +312,7 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
      title: file.title ?? '',
      createdAt: time(file.inserted_at),
      updatedAt: time(file.updated_at),
@@ -7185,6 +8046,20 @@ index f7aae72..740c3a8 100644
      ...buildTree(file),
    }
    const images = new Map<string, string>()
+diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
+index 85322eb..a4139f9 100644
+--- a/src/services/chat/reply.ts
++++ b/src/services/chat/reply.ts
+@@ -79,7 +79,8 @@ export const applyEvent = (
+     reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
+   switch (event.type) {
+     case 'message_start':
+-      return { ...next, usage: event.message.usage ?? next.usage }
++      // 计费时段以服务端开始处理请求的时间为准；续写会刷新为本次请求的时间。
++      return { ...next, usage: event.message.usage ?? next.usage, usageAt: now }
+     case 'content_block_start': {
+       blockIndexes.delete(event.index)
+       const block = toReplyBlock(event.content_block, now)
 diff --git a/src/services/chat/sessionGroups.ts b/src/services/chat/sessionGroups.ts
 index 8540bb1..6271eb2 100644
 --- a/src/services/chat/sessionGroups.ts
@@ -7203,7 +8078,7 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..6dc4c55 100644
+index 4e37a75..1e8ea21 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
 @@ -3,12 +3,23 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
@@ -7231,7 +8106,12 @@ index 4e37a75..6dc4c55 100644
    useUploads,
  } from '../attachments.js'
  import { useSettings } from '../settings.js'
-@@ -26,6 +37,7 @@ import {
+@@ -22,10 +33,12 @@ import {
+   prepareDraftMessage,
+ } from './drafts.js'
+ import { createLatestReminder } from './latestReminder.js'
++import type { UsageBreakdownRaw } from './usageBreakdown.js'
+ import {
    applyEvent,
    canContinueReply,
    getContextRounds,
@@ -7239,7 +8119,7 @@ index 4e37a75..6dc4c55 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -51,6 +63,15 @@ const SAFETY_CHECK = { level: 'high' } as const
+@@ -51,6 +64,15 @@ const SAFETY_CHECK = { level: 'high' } as const
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
  const FILE_RETRY_BASE_DELAY = 1000
@@ -7255,7 +8135,7 @@ index 4e37a75..6dc4c55 100644
  
  /** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
  const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-@@ -104,6 +125,23 @@ const getSession = (id: string) => {
+@@ -104,6 +126,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -7279,7 +8159,7 @@ index 4e37a75..6dc4c55 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +154,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +155,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -7294,7 +8174,7 @@ index 4e37a75..6dc4c55 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +232,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +233,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -7303,7 +8183,7 @@ index 4e37a75..6dc4c55 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -214,7 +260,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +261,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -7327,7 +8207,7 @@ index 4e37a75..6dc4c55 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -225,9 +286,14 @@ const persist = (sessionId: string) => {
+@@ -225,9 +287,14 @@ const persist = (sessionId: string) => {
    }
  }
  
@@ -7344,7 +8224,7 @@ index 4e37a75..6dc4c55 100644
    }
  }
  
-@@ -295,6 +361,250 @@ const settleInterrupted = (session: Session): Session => {
+@@ -295,6 +362,250 @@ const settleInterrupted = (session: Session): Session => {
    }
  }
  
@@ -7595,7 +8475,7 @@ index 4e37a75..6dc4c55 100644
  export const initChat = (): Promise<void> => {
    if (get().ready) {
      return Promise.resolve()
-@@ -306,6 +616,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +617,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -7603,7 +8483,7 @@ index 4e37a75..6dc4c55 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -423,6 +734,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +735,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -7611,7 +8491,7 @@ index 4e37a75..6dc4c55 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +775,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +776,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -7686,7 +8566,7 @@ index 4e37a75..6dc4c55 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +851,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +852,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -7796,7 +8676,7 @@ index 4e37a75..6dc4c55 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -561,6 +1030,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1031,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -7815,7 +8695,7 @@ index 4e37a75..6dc4c55 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1076,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1077,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -7824,7 +8704,7 @@ index 4e37a75..6dc4c55 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1085,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1086,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -7832,7 +8712,48 @@ index 4e37a75..6dc4c55 100644
      })),
      createdAt: now,
    }
-@@ -917,6 +1399,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -694,6 +1177,40 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+   persist(sessionId)
+ }
+ 
++/**
++ * 按需补收官网下发的展示字段。只补缺失项，不改会话时间、分支和正文，
++ * 也不触发重新渲染以外的副作用；同步摘要本身不包含这些字段。
++ */
++export const applyUsageBreakdowns = (
++  sessionId: string,
++  entries: ReadonlyMap<string, UsageBreakdownRaw>
++): void => {
++  if (entries.size === 0) {
++    return
++  }
++  const session = getSession(sessionId)
++  if (!session) {
++    return
++  }
++  let changed = false
++  const messages = session.messages.map((message) => {
++    if (message.role !== 'assistant' || message.usageBreakdown !== undefined) {
++      return message
++    }
++    const usageBreakdown = entries.get(message.id)
++    if (usageBreakdown === undefined) {
++      return message
++    }
++    changed = true
++    return { ...message, usageBreakdown }
++  })
++  if (!changed) {
++    return
++  }
++  updateSession(sessionId, (current) => ({ ...current, messages }))
++  persist(sessionId)
++}
++
+ /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
+ export const continueReply = (sessionId: string, messageId: string) => {
+   if (get().importingHistory || deletingSessions.has(sessionId)) {
+@@ -917,6 +1434,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -7864,7 +8785,7 @@ index 4e37a75..6dc4c55 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,10 +1486,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,10 +1521,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -7942,7 +8863,7 @@ index 4e37a75..6dc4c55 100644
   */
  const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
    const controller = new AbortController()
-@@ -998,6 +1572,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -998,6 +1607,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
      updateReply(sessionId, reply)
    }
    streamFlushes.set(sessionId, flush)
@@ -7951,7 +8872,7 @@ index 4e37a75..6dc4c55 100644
  
    try {
      for (let attempt = 0; ; attempt += 1) {
-@@ -1007,6 +1583,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1007,6 +1618,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        try {
          const prepared = await prepareFiles(sessionId, request, controller.signal)
          preparing = false
@@ -7959,7 +8880,7 @@ index 4e37a75..6dc4c55 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1028,10 +1605,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1028,10 +1640,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
              system: SYSTEM_PROMPT,
              messages,
              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
@@ -7978,7 +8899,7 @@ index 4e37a75..6dc4c55 100644
            controller.signal
          )
          const blockIndexes = new Map<number, number>()
-@@ -1057,12 +1638,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1057,12 +1673,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            }
          }
          reply = settleReply(reply, 'done', Date.now())
@@ -8015,7 +8936,7 @@ index 4e37a75..6dc4c55 100644
          if (preparing) {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'upload',
-@@ -1072,6 +1677,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +1712,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -8028,7 +8949,7 @@ index 4e37a75..6dc4c55 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1089,12 +1700,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1089,12 +1735,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            // 已收到 message_delta 的结束原因，只是缺了结尾的 message_stop
            reply = settleReply(reply, 'done', Date.now())
          } else if (error instanceof ApiError) {
@@ -8102,10 +9023,10 @@ index 4e37a75..6dc4c55 100644
              kind: 'protocol',
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
-index 0000000..7ef8c0c
+index 0000000..32f69f8
 --- /dev/null
 +++ b/src/services/chat/syncState.ts
-@@ -0,0 +1,471 @@
+@@ -0,0 +1,503 @@
 +import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 +import type { FileAttachment, Session } from './types.js'
 +import { loadSessionSummaries, type MergeDecision } from './db.js'
@@ -8368,6 +9289,19 @@ index 0000000..7ef8c0c
 +  ])
 +}
 +
++/** 任意官网账号来源下已知的远端会话 ID；用于判断某条本地会话是否值得按需补收。 */
++export const loadRemoteSessionIds = async (): Promise<Set<string>> => {
++  const db = await getSyncDB()
++  const [sessions, conflicts] = await Promise.all([
++    db.getAll('sessions'),
++    db.getAll('conflicts'),
++  ])
++  return new Set([
++    ...sessions.map(row => row.remoteId),
++    ...conflicts.map(row => row.remoteId),
++  ])
++}
++
 +/** 稳定 JSON：排序 key，忽略 undefined；用于内容指纹，不保存正文。 */
 +const canonical = (value: unknown): unknown => {
 +  if (Array.isArray(value)) return value.map(canonical)
@@ -8392,7 +9326,12 @@ index 0000000..7ef8c0c
 +  delete (clone as { updatedAt?: number }).updatedAt
 +  delete clone.importId
 +  for (const message of clone.messages) {
-+    if (message.role !== 'user') continue
++    if (message.role === 'assistant') {
++      // 展示字段会随官网数据补收/本地估算变化，不能影响同步基线摘要。
++      delete (message as { usageBreakdown?: unknown }).usageBreakdown
++      delete (message as { usageAt?: unknown }).usageAt
++      continue
++    }
 +    for (const file of message.files) {
 +      delete (file as { serverId?: unknown }).serverId
 +      delete (file as { mimeType?: unknown }).mimeType
@@ -8423,8 +9362,7 @@ index 0000000..7ef8c0c
 +  isImage: file.isImage,
 +})
 +
-+const contentMessageShape = (message: Session['messages'][number]): string => {
-+  if (message.role === 'user') {
++const contentMessageShape = (message: Session['messages'][number]): string => {  if (message.role === 'user') {
 +    return JSON.stringify(canonical({
 +      role: 'user',
 +      content: plainText(message.content),
@@ -8446,6 +9384,15 @@ index 0000000..7ef8c0c
 +      .join('')),
 +  }))
 +}
++
++/** 回填展示字段时只认可见内容相同的回答，避免把别的分支/别的回答的金额挂过来。 */
++export const sameReplyContent = (
++  local: Session['messages'][number],
++  remote: Session['messages'][number]
++): boolean =>
++  local.role === 'assistant' &&
++  remote.role === 'assistant' &&
++  contentMessageShape(local) === contentMessageShape(remote)
 +
 +const isLinear = (session: Session): boolean =>
 +  session.messages.every((message, index) =>
@@ -8540,7 +9487,13 @@ index 0000000..7ef8c0c
 +  if (value !== null && typeof value === 'object') {
 +    return Object.fromEntries(
 +      Object.entries(value as Record<string, unknown>)
-+        .filter(([key]) => key !== 'createdAt' && key !== 'updatedAt')
++        .filter(
++          ([key]) =>
++            key !== 'createdAt' &&
++            key !== 'updatedAt' &&
++            key !== 'usageBreakdown' &&
++            key !== 'usageAt'
++        )
 +        .map(([key, item]) => [key, withoutTimes(item)])
 +    )
 +  }
@@ -8578,10 +9531,18 @@ index 0000000..7ef8c0c
 +  return localDigest === remoteDigest ? 'adopt' : 'conflict'
 +}
 diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
-index 932ff04..f18cca1 100644
+index 932ff04..6f0cced 100644
 --- a/src/services/chat/types.ts
 +++ b/src/services/chat/types.ts
-@@ -23,8 +23,13 @@ export type FileAttachment = {
+@@ -8,6 +8,7 @@ import type {
+   StopReason,
+   TextCitation,
+ } from '../api/types.js'
++import type { UsageBreakdownRaw } from './usageBreakdown.js'
+ 
+ /**
+  * 消息附件。id 是本地标识（IndexedDB files 表的主键，原件按它存储，所有引用同一 id 的消息共用一份），
+@@ -23,8 +24,13 @@ export type FileAttachment = {
    size: number
    /** 附件类别；导入时沿用归档的 is_image，不由 MIME 识别结果决定。 */
    isImage: boolean
@@ -8595,7 +9556,7 @@ index 932ff04..f18cca1 100644
  }
  
  /** 本地消息的分支关系；字段缺省时按线性消息列表处理。 */
-@@ -40,6 +45,8 @@ export type UserMessage = MessageBranch & {
+@@ -40,6 +46,8 @@ export type UserMessage = MessageBranch & {
    content: string
    files: FileAttachment[]
    createdAt: number
@@ -8604,10 +9565,14 @@ index 932ff04..f18cca1 100644
  }
  
  /** 思考块：thinking_delta 累积，签名随 signature_delta 到达；历史轮次的思考服务端会丢弃，不回传 */
-@@ -94,6 +101,11 @@ export type AssistantMessage = MessageBranch & {
+@@ -94,6 +102,15 @@ export type AssistantMessage = MessageBranch & {
    stopDetails?: StopDetails
    /** 最近一次请求的用量，续写后更新 */
    usage?: MessageUsage
++  /** 本轮请求开始（message_start）的时间；本地估算按时段计价时使用。 */
++  usageAt?: number
++  /** 官网历史下发的本轮消耗明细；只用于展示，不参与请求和同步内容比较。 */
++  usageBreakdown?: UsageBreakdownRaw
 +  /**
 +   * 服务端判定对话上下文超长：只展示引导提示，不展示原始英文报错，也不提供复制、重新生成等重试操作。
 +   * 与 error 同时存在，导出时仍能说明失败原因。
@@ -8616,7 +9581,7 @@ index 932ff04..f18cca1 100644
    error?: {
      /** upload：发送前补传附件失败，请求没有发出 */
      kind: ApiErrorKind | 'upload'
-@@ -116,10 +128,14 @@ export type Session = {
+@@ -116,10 +133,14 @@ export type Session = {
    messages: Message[]
    /** undefined 表示线性消息列表；null 表示空会话。 */
    rootMessageId?: string | null
@@ -8632,21 +9597,455 @@ index 932ff04..f18cca1 100644
  
  /** 显式提取字段，避免将完整会话的消息带进列表。 */
  export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
-@@ -127,4 +143,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
+@@ -127,4 +148,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
    title: session.title,
    createdAt: session.createdAt,
    updatedAt: session.updatedAt,
 +  ...(session.pinned === true ? { pinned: true } : {}),
  })
+diff --git a/src/services/chat/usageBreakdown.ts b/src/services/chat/usageBreakdown.ts
+new file mode 100644
+index 0000000..5882c80
+--- /dev/null
++++ b/src/services/chat/usageBreakdown.ts
+@@ -0,0 +1,427 @@
++/**
++ * 回答操作行的「本轮消耗额度」。
++ *
++ * 官网同步消息直接使用服务端返回的 usage_breakdown；插件本地生成的回答没有这份
++ * 服务端明细，只能按官方价目表和请求时段估算。本模块只做纯计算和规范化，不碰 UI。
++ */
++
++/** 官网 history_messages 里的展示对象；字段和取值由服务端决定，原样保存。 */
++export type UsageBreakdownRaw = Record<string, unknown>
++
++export type UsageBreakdownLabelKey =
++  | 'messageUsageUnitPrice'
++  | 'messageUsageQuantity'
++  | 'messageUsageAmount'
++
++export type UsageBreakdownCost = {
++  value: string
++  /** 服务端单独下发币种时才显示；多数情况下 value 已带「元」 */
++  currency?: string | null
++  label?: string | null
++}
++
++export type UsageBreakdownDetail = {
++  title: string | null
++  description: string | null
++  total: UsageBreakdownCost | null
++  costs: UsageBreakdownCost[]
++  badges: { text: string; style: 'primary' | 'secondary' }[]
++  footer: {
++    text: string
++    progress: number | null
++    accessibleProgress: number | null
++  } | null
++  sections: {
++    title: string | null
++    items: {
++      title: string
++      subtitle: string | null
++      rows: { labelKey: UsageBreakdownLabelKey; value: string }[]
++    }[]
++  }[]
++}
++
++export const isUsageBreakdownRaw = (value: unknown): value is UsageBreakdownRaw =>
++  typeof value === 'object' && value !== null && !Array.isArray(value)
++
++const isRecord = (value: unknown): value is Record<string, unknown> =>
++  typeof value === 'object' && value !== null && !Array.isArray(value)
++
++const nonEmptyText = (value: unknown): value is string =>
++  typeof value === 'string' && value.trim() !== ''
++
++/** 官方 sL：非空文本保留，其余按缺省处理。 */
++const textOrNull = (value: unknown): string | null => (nonEmptyText(value) ? value : null)
++
++/** 对象字段存在时必须是字符串（null/缺省允许）。 */
++const hasOptionalTextFields = (value: unknown, keys: readonly string[]): boolean =>
++  isRecord(value) && keys.every(key => value[key] == null || typeof value[key] === 'string')
++
++const optionalList = (value: unknown, read: (item: unknown) => boolean): boolean =>
++  value == null || (Array.isArray(value) && value.every(item => item == null || read(item)))
++
++const readItem = (value: unknown): UsageBreakdownDetail['sections'][number]['items'][number] | null => {
++  if (!isRecord(value) || !nonEmptyText(value.title) || !nonEmptyText(value.quantity)) {
++    return null
++  }
++  // history_messages 用 snake_case 的 unit_price；官网组件内部的映射结果叫 unitPrice。
++  const unitPrice = nonEmptyText(value.unit_price)
++    ? value.unit_price
++    : nonEmptyText(value.unitPrice)
++      ? value.unitPrice
++      : null
++  const rows: UsageBreakdownDetail['sections'][number]['items'][number]['rows'] = []
++  if (unitPrice !== null) {
++    rows.push({ labelKey: 'messageUsageUnitPrice', value: unitPrice })
++  }
++  rows.push({ labelKey: 'messageUsageQuantity', value: value.quantity })
++  if (nonEmptyText(value.cost)) {
++    rows.push({ labelKey: 'messageUsageAmount', value: value.cost })
++  }
++  return {
++    title: value.title,
++    subtitle: textOrNull(value.subtitle),
++    rows,
++  }
++}
++
++/**
++ * 对齐官网 sF/sP：只接受结构合法的明细；单个项不合法时丢弃该项，
++ * 整体结构不合法时返回 null（官网点击后提示加载失败）。
++ */
++export const normalizeUsageBreakdown = (raw: unknown): UsageBreakdownDetail | null => {
++  if (!isRecord(raw)) {
++    return null
++  }
++  if (!hasOptionalTextFields(raw, ['title', 'description'])) {
++    return null
++  }
++  const costs = raw.cost
++  const badges = raw.badges
++  const footer = raw.footer
++  const sections = raw.sections
++  if (
++    !optionalList(costs, item =>
++      hasOptionalTextFields(item, ['label', 'value', 'currency'])
++    ) ||
++    !optionalList(badges, item => hasOptionalTextFields(item, ['text', 'style'])) ||
++    (footer != null && !hasOptionalTextFields(footer, ['text'])) ||
++    !optionalList(
++      sections,
++      section =>
++        hasOptionalTextFields(section, ['title']) &&
++        optionalList(
++          (section as Record<string, unknown>).items,
++          item =>
++            hasOptionalTextFields(item, [
++              'title',
++              'subtitle',
++              'unit_price',
++              'unitPrice',
++              'quantity',
++              'cost',
++            ])
++        )
++    )
++  ) {
++    return null
++  }
++
++  const costItems: UsageBreakdownCost[] = (Array.isArray(costs) ? costs : []).flatMap(
++    (item: unknown) => {
++      if (!isRecord(item) || !nonEmptyText(item.value)) {
++        return []
++      }
++      return [
++        {
++          value: item.value as string,
++          currency: textOrNull(item.currency),
++          label: textOrNull(item.label),
++        },
++      ]
++    }
++  )
++  const onlyCost = costItems.length === 1 ? costItems[0] : undefined
++  const total = onlyCost && onlyCost.label === null ? onlyCost : null
++  const rawProgress = isRecord(footer) ? footer.progress : null
++  const progress =
++    typeof rawProgress !== 'number' ||
++    !Number.isFinite(rawProgress) ||
++    rawProgress < 0 ||
++    rawProgress > 100
++      ? null
++      : rawProgress <= 1
++        ? rawProgress * 100
++        : rawProgress
++
++  return {
++    title: nonEmptyText(raw.title) ? raw.title.trim() : null,
++    description: textOrNull(raw.description),
++    total,
++    costs: total === null ? costItems : [],
++    badges: (Array.isArray(badges) ? badges : []).flatMap((item: unknown) => {
++      if (!isRecord(item) || !nonEmptyText(item.text)) {
++        return []
++      }
++      return [
++        {
++          text: item.text,
++          style: item.style === 'primary' ? ('primary' as const) : ('secondary' as const),
++        },
++      ]
++    }),
++    footer:
++      isRecord(footer) && nonEmptyText(footer.text)
++        ? {
++            text: footer.text,
++            progress,
++            accessibleProgress: progress === null ? null : Number(progress.toFixed(2)),
++          }
++        : null,
++    sections: (Array.isArray(sections) ? sections : []).flatMap((section: unknown) => {
++      if (!isRecord(section) || !Array.isArray(section.items)) {
++        return []
++      }
++      const items = section.items
++        .map(readItem)
++        .filter(
++          (item): item is UsageBreakdownDetail['sections'][number]['items'][number] =>
++            item !== null
++        )
++      return items.length > 0 ? [{ title: textOrNull(section.title), items }] : []
++    }),
++  }
++}
++
++/* ----------------------------------------------------------------------------------
++ * 本地估算：官方 API 只返回 token 用量，不返回计费档位和金额。
++ * 价格与时段规则见官方定价页（2026-11-30 核对）：
++ *   https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
++ * 高峰：北京时间周一至周五（不含中国法定节假日）9:00-12:00、14:00-18:00；
++ * 其余时段含周末和法定节假日全天为空闲；空闲价是高峰价的一半。
++ * 节假日来自国务院办公厅通知，每年更新一次；未收录年份按周一至周五高峰处理。
++ * -------------------------------------------------------------------------------- */
++
++type Rate = [idleCents: number, peakCents: number]
++
++/** 每百万 tokens 的人民币价格（单位：分）。 */
++const MODEL_RATES: Record<string, { hit: Rate; miss: Rate; output: Rate }> = {
++  'deepseek-flash': { hit: [2, 4], miss: [100, 200], output: [400, 800] },
++  'deepseek-v4-pro': { hit: [15, 30], miss: [450, 900], output: [1350, 2700] },
++}
++
++/**
++ * 中国法定节假日（北京时间）。周末本来就按空闲计费，调休上班的周末也按空闲，
++ * 因此周末不需要单独处理。
++ * 来源：国务院办公厅 2026、2027 年部分节假日安排通知。
++ */
++const HOLIDAY_RANGES: readonly (readonly [string, string])[] = [
++  // 2026
++  ['2026-01-01', '2026-01-03'],
++  ['2026-02-15', '2026-02-23'],
++  ['2026-04-04', '2026-04-06'],
++  ['2026-05-01', '2026-05-05'],
++  ['2026-06-19', '2026-06-21'],
++  ['2026-09-25', '2026-09-27'],
++  ['2026-10-01', '2026-10-07'],
++  // 2027
++  ['2027-01-01', '2027-01-03'],
++  ['2027-02-05', '2027-02-13'],
++  ['2027-04-03', '2027-04-05'],
++  ['2027-05-01', '2027-05-05'],
++  ['2027-06-09', '2027-06-09'],
++  ['2027-09-15', '2027-09-15'],
++  ['2027-10-01', '2027-10-07'],
++]
++
++const HOLIDAYS = new Set<string>()
++for (const [start, end] of HOLIDAY_RANGES) {
++  const day = new Date(`${start}T00:00:00Z`)
++  const last = new Date(`${end}T00:00:00Z`)
++  while (day.getTime() <= last.getTime()) {
++    HOLIDAYS.add(day.toISOString().slice(0, 10))
++    day.setUTCDate(day.getUTCDate() + 1)
++  }
++}
++
++/** 北京时间固定 UTC+8，没有夏令时。 */
++const BEIJING_OFFSET = 8 * 60 * 60 * 1000
++
++/** 请求是否落在高峰时段（用于本地估算的时段描述和单价）。 */
++export const isPeakPricing = (at: number): boolean => {
++  if (!Number.isFinite(at)) {
++    return false
++  }
++  const beijing = new Date(at + BEIJING_OFFSET)
++  const weekday = beijing.getUTCDay()
++  if (weekday === 0 || weekday === 6) {
++    return false
++  }
++  const day = beijing.toISOString().slice(0, 10)
++  if (HOLIDAYS.has(day)) {
++    return false
++  }
++  const hour = beijing.getUTCHours()
++  return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18)
++}
++
++export type UsageTokens = {
++  input_tokens: number
++  cache_creation_input_tokens?: number
++  cache_read_input_tokens: number
++  output_tokens: number
++}
++
++export type UsageEstimateRow = {
++  kind: 'cacheHit' | 'cacheMiss' | 'output'
++  tokens: number
++  unitPriceCents: number
++  /** 金额以 1e-8 元为单位保存，避免浮点尾差。 */
++  amount8: bigint
++}
++
++export type UsageEstimate = {
++  period: 'peak' | 'offPeak'
++  rows: UsageEstimateRow[]
++  total8: bigint
++  /** 本轮结束时上下文占用的 token 数：输入（含缓存）加输出。 */
++  contextTokens: number
++}
++
++/**
++ * 官网文档写明的模型上下文长度。官网服务端另有自己的累计统计（实测分母
++ * 1,015,808，没有官方说明），本地只能用文档值和 API 返回的 token 数估算。
++ */
++const CONTEXT_WINDOW = 1_048_576
++
++const tokenCount = (value: unknown): number =>
++  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
++
++/** 本地回答按官方价目表估算；模型未知或没有有效用量时返回 null。 */
++export const estimateUsage = (
++  usage: UsageTokens | undefined,
++  model: string | null,
++  at: number
++): UsageEstimate | null => {
++  if (usage === undefined) {
++    return null
++  }
++  const id = (model ?? 'deepseek-flash').toLowerCase()
++  const normalized =
++    id === 'deepseek-v4-flash' || id === 'deepseek-v4-flash-vision-exp'
++      ? 'deepseek-flash'
++      : id
++  const rates = MODEL_RATES[normalized]
++  if (rates === undefined) {
++    return null
++  }
++  const peak = isPeakPricing(at)
++  const pick = (rate: Rate) => rate[peak ? 1 : 0]
++
++  const hit = tokenCount(usage.cache_read_input_tokens)
++  const miss = tokenCount(usage.input_tokens) + tokenCount(usage.cache_creation_input_tokens)
++  const output = tokenCount(usage.output_tokens)
++  const rows: UsageEstimateRow[] = []
++  const add = (kind: UsageEstimateRow['kind'], tokens: number, cents: number) => {
++    if (tokens === 0) {
++      return
++    }
++    rows.push({ kind, tokens, unitPriceCents: cents, amount8: BigInt(tokens) * BigInt(cents) })
++  }
++  add('cacheHit', hit, pick(rates.hit))
++  add('cacheMiss', miss, pick(rates.miss))
++  add('output', output, pick(rates.output))
++  if (rows.length === 0) {
++    return null
++  }
++  return {
++    period: peak ? 'peak' : 'offPeak',
++    rows,
++    total8: rows.reduce((sum, row) => sum + row.amount8, 0n),
++    contextTokens: hit + miss + output,
++  }
++}
++
++/** 100 万 tokens 的单价：分数 → 去掉末尾 0 的元字符串。 */
++export const formatUnitPrice = (cents: number): string => {
++  const integer = Math.floor(cents / 100)
++  const fraction = String(cents % 100).padStart(2, '0').replace(/0+$/u, '')
++  return fraction === '' ? String(integer) : `${integer}.${fraction}`
++}
++
++/** 金额以 1e-8 元为单位，最多 8 位小数并去掉末尾 0。 */
++export const formatYuan = (amount8: bigint): string => {
++  const integer = amount8 / 100_000_000n
++  const fraction = (amount8 % 100_000_000n)
++    .toString()
++    .padStart(8, '0')
++    .replace(/0+$/u, '')
++  return fraction === '' ? integer.toString() : `${integer}.${fraction}`
++}
++
++/** 官方用量文案使用千位分隔符。 */
++export const formatTokenCount = (tokens: number): string =>
++  String(tokens).replace(/\B(?=(\d{3})+(?!\d))/gu, ',')
++
++export type UsageEstimateText = {
++  title: string
++  peakDescription: string
++  offPeakDescription: string
++  input: string
++  output: string
++  cacheHit: string
++  cacheMiss: string
++  unitPrice: (value: string) => string
++  quantity: (value: string) => string
++  amount: (value: string) => string
++  /** 参数是四舍五入后的整数百分比，例如「截止到本轮，上下文已占用 0%」。 */
++  contextUsage: (percent: number) => string
++}
++
++/**
++ * 本地估算结果转成与官网相同的展示结构。
++ * 官网服务端才有的「免费」标记没有权威数据，这里不生成。
++ * 上下文环用官方文档的上下文长度和本轮 API 用量估算，与官网服务端的累计统计
++ * 口径略有差异，因此显示的仍是估算值。
++ */
++export const estimateToDetails = (
++  estimate: UsageEstimate,
++  text: UsageEstimateText
++): UsageBreakdownDetail => {
++  const items: UsageBreakdownDetail['sections'][number]['items'] = estimate.rows.map(row => {
++    const unitPrice = text.unitPrice(formatUnitPrice(row.unitPriceCents))
++    const quantity = text.quantity(formatTokenCount(row.tokens))
++    const amount = text.amount(formatYuan(row.amount8))
++    return {
++      title: row.kind === 'output' ? text.output : text.input,
++      subtitle:
++        row.kind === 'cacheHit'
++          ? text.cacheHit
++          : row.kind === 'cacheMiss'
++            ? text.cacheMiss
++            : null,
++      rows: [
++        { labelKey: 'messageUsageUnitPrice', value: unitPrice },
++        { labelKey: 'messageUsageQuantity', value: quantity },
++        { labelKey: 'messageUsageAmount', value: amount },
++      ],
++    }
++  })
++  const progress = Math.min(
++    100,
++    Math.max(0, (estimate.contextTokens / CONTEXT_WINDOW) * 100)
++  )
++  return {
++    title: text.title,
++    description: estimate.period === 'peak' ? text.peakDescription : text.offPeakDescription,
++    total: { value: text.amount(formatYuan(estimate.total8)), currency: null, label: null },
++    costs: [],
++    badges: [],
++    footer: {
++      text: text.contextUsage(Math.round(progress)),
++      progress,
++      accessibleProgress: Number(progress.toFixed(2)),
++    },
++    sections: [{ title: null, items }],
++  }
++}
 diff --git a/src/services/chat/webHistory.ts b/src/services/chat/webHistory.ts
 new file mode 100644
-index 0000000..10fbcc5
+index 0000000..6110c20
 --- /dev/null
 +++ b/src/services/chat/webHistory.ts
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,133 @@
 +import type { ChatMessage, FileEntry, Fragment, SessionFile } from './history/format.js'
 +import { toLocalSession } from './history/toLocal.js'
 +import type { Session } from './types.js'
++import { isUsageBreakdownRaw } from './usageBreakdown.js'
 +
 +/** 官网 history_messages 的最小结构；只声明转换需要的字段。 */
 +export type WebHistory = {
@@ -8666,6 +10065,8 @@ index 0000000..10fbcc5
 +    thinking_enabled?: boolean
 +    search_enabled?: boolean
 +    accumulated_token_usage?: number
++    /** 较新的回答带本轮消耗明细；旧回答没有该字段。 */
++    usage_breakdown?: unknown
 +    inserted_at: string | number
 +    fragments: Array<Record<string, unknown>>
 +  }>
@@ -8755,6 +10156,9 @@ index 0000000..10fbcc5
 +    thinking_enabled: message.thinking_enabled === true,
 +    search_enabled: message.search_enabled === true,
 +    accumulated_token_usage: Number(message.accumulated_token_usage ?? 0),
++    ...(message.role === 'ASSISTANT' && isUsageBreakdownRaw(message.usage_breakdown)
++      ? { usage_breakdown: message.usage_breakdown }
++      : {}),
 +    inserted_at: iso(message.inserted_at),
 +    fragments: message.fragments.map(normalizeFragment),
 +  }))
@@ -8773,16 +10177,18 @@ index 0000000..10fbcc5
 +}
 diff --git a/src/services/chat/webSync.ts b/src/services/chat/webSync.ts
 new file mode 100644
-index 0000000..66c1300
+index 0000000..e33bbf4
 --- /dev/null
 +++ b/src/services/chat/webSync.ts
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,281 @@
 +import { historyAttachments, historyToSession, type WebAttachment } from './webHistory.js'
 +import { loadAllSessions, loadFile, saveFiles } from './db.js'
-+import { loadKnownRemoteIds } from './syncState.js'
++import { loadKnownRemoteIds, loadRemoteSessionIds, sameReplyContent } from './syncState.js'
 +import { bumpFileVersion } from './fileVersion.js'
 +import { mergeHistory, mergeWebSessions, loadRemoteSeen, recoverSyncJournalLocked, repairInvalidWebTimes } from './backup.js'
-+import { useChatStore } from './store.js'
++import { applyUsageBreakdowns, useChatStore } from './store.js'
++import type { AssistantMessage } from './types.js'
++import type { UsageBreakdownRaw } from './usageBreakdown.js'
 +
 +const API = '/webchat/api/web-sync/action'
 +const LAST_AUTO_SYNC = 'chat-demo:web-sync-at'
@@ -8895,6 +10301,69 @@ index 0000000..66c1300
 +    }
 +  }
 +  return downloaded
++}
++
++/** 同一次页面生命周期内只尝试补收一次；失败也不打扰用户。 */
++let usageBackfillChain: Promise<void> = Promise.resolve()
++const usageBackfillAttempted = new Set<string>()
++
++const backfillSessionUsageLocked = async (sessionId: string): Promise<void> => {
++  if (usageBackfillAttempted.has(sessionId)) return
++  if (!autoSyncEnabled()) return
++  const session = useChatStore.getState().sessionCache[sessionId]
++  if (!session) return
++  const missing = session.messages.filter(
++    (message): message is AssistantMessage =>
++      message.role === 'assistant' &&
++      message.usageBreakdown === undefined &&
++      message.status !== 'error'
++  )
++  if (missing.length === 0) return
++  usageBackfillAttempted.add(sessionId)
++  try {
++    // 只对确实关联过官网的会话补收，纯本地会话没有远端消息可读。
++    if (!(await loadRemoteSessionIds()).has(sessionId)) return
++    const history = await call('history', { id: sessionId })
++    if (!history?.ok || !history?.result?.ok) return
++    const remote = historyToSession(history.result.history)
++    const remoteById = new Map<string, AssistantMessage>()
++    for (const message of remote.messages) {
++      if (message.role === 'assistant' && message.usageBreakdown !== undefined) {
++        remoteById.set(message.id, message)
++      }
++    }
++    const remoteList = [...remoteById.values()]
++    if (remoteList.length === 0) return
++    const entries = new Map<string, UsageBreakdownRaw>()
++    for (const local of missing) {
++      const byId = remoteById.get(local.id)
++      if (byId !== undefined && sameReplyContent(local, byId)) {
++        if (byId.usageBreakdown !== undefined) {
++          entries.set(local.id, byId.usageBreakdown)
++        }
++        continue
++      }
++      // ZIP 首次同步与 history_messages 的消息编号可能来自不同排序；
++      // 只有内容唯一对应时才补，重复内容宁可保持缺省。
++      const matches = remoteList.filter(candidate => sameReplyContent(local, candidate))
++      if (matches.length === 1 && matches[0].usageBreakdown !== undefined) {
++        entries.set(local.id, matches[0].usageBreakdown)
++      }
++    }
++    applyUsageBreakdowns(sessionId, entries)
++  } catch {
++    // 补收是增强项：失败保持缺省，不弹提示。
++  }
++}
++
++/**
++ * 打开官网同步过的会话时，按需补收旧同步记录里缺少的本轮消耗明细。
++ * 不改变同步基线；这些字段不参与摘要比较。
++ */
++export const backfillSessionUsage = (sessionId: string): Promise<void> => {
++  const task = usageBackfillChain.then(() => backfillSessionUsageLocked(sessionId))
++  usageBackfillChain = task.catch(() => undefined)
++  return task
 +}
 +
 +/**

@@ -96,6 +96,7 @@ The official chat-demo is only the skeleton of the web chat: the UI is there, bu
 - Long text paste to attachment: plain text over 2000 characters becomes an attachment card, restorable in one click, with undo/redo
 - Voice input and read-aloud: the web version's recording, transcription, and playback paths
 - Reading long answers: sticky code-block toolbar, back-to-latest button, Mermaid chart zoom
+- Usage cost: expand the coin-stack button under an answer to see the turn's token usage and cost; synced answers show the server's breakdown, while answers generated in the plugin are estimated with the official price table
 - Dark mode, formulas, charts, and other UI details aligned with the official styles
 
 No repackaging, and no "optimizing" of the prompt for you — the model receives exactly what the web version sends.

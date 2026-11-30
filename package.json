@@ -50,7 +50,7 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --experimental-strip-types --test test/*.test.js",
     "build:webview": "pwsh scripts/build-webview.ps1"
   },
   "engines": {
