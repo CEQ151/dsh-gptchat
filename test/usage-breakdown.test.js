@@ -8,9 +8,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // 前端纯逻辑以 TypeScript 保存在 vendor 里；CI 没有 vendor，从集成补丁还原后直接
 // 用 Node 的类型擦除加载，保证测试跑的是真实交付源码，而不是复制出来的实现。
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const moduleFile = 'src/services/chat/usageBreakdown.ts'
+const usageModuleFile = 'src/services/chat/usageBreakdown.ts'
+const backfillModuleFile = 'src/services/chat/usageBackfill.ts'
 const patchPath = path.join(project, 'webview', 'patches', '0001-dsh-integration.patch')
-const vendorFile = path.join(project, 'webview', 'vendor', 'chat-demo', moduleFile)
 
 function sourceFromPatch(file) {
   const lines = readFileSync(patchPath, 'utf8').replace(/\r\n/g, '\n').split('\n')
@@ -33,14 +33,15 @@ function sourceFromPatch(file) {
 }
 
 let tempDir
-function usageModuleUrl() {
+function frontendModuleUrl(file) {
+  const vendorFile = path.join(project, 'webview', 'vendor', 'chat-demo', file)
   if (existsSync(vendorFile)) {
     return pathToFileURL(vendorFile).href
   }
   tempDir ??= mkdtempSync(path.join(tmpdir(), 'chat-in-dsh-usage-'))
-  const file = path.join(tempDir, 'usageBreakdown.ts')
-  writeFileSync(file, sourceFromPatch(moduleFile), 'utf8')
-  return pathToFileURL(file).href
+  const target = path.join(tempDir, path.basename(file))
+  writeFileSync(target, sourceFromPatch(file), 'utf8')
+  return pathToFileURL(target).href
 }
 
 test.after(() => {
@@ -57,7 +58,9 @@ const {
   formatYuan,
   isPeakPricing,
   normalizeUsageBreakdown,
-} = await import(usageModuleUrl())
+} = await import(frontendModuleUrl(usageModuleFile))
+
+const { matchUsageBreakdowns } = await import(frontendModuleUrl(backfillModuleFile))
 
 const samples = JSON.parse(
   readFileSync(path.join(project, 'test', 'fixtures', 'usage-breakdown-samples.json'), 'utf8')
@@ -238,6 +241,86 @@ test('官网同步请求携带网页客户端版本', () => {
   assert.match(source, /'x-client-timezone-offset':/)
 })
 
+test('官网明细匹配只补能唯一对应的官方回答', () => {
+  const breakdown = { title: '本轮消耗额度', cost: [{ value: '0.000312 元' }] }
+  const user = (id, parentId, content) => ({
+    id,
+    role: 'user',
+    parentId,
+    content,
+    files: [],
+    createdAt: 0,
+  })
+  const assistant = (id, parentId, text, extra = {}) => ({
+    id,
+    role: 'assistant',
+    parentId,
+    createdAt: 0,
+    model: 'deepseek-flash',
+    prefix: false,
+    status: 'done',
+    blocks: [{ type: 'text', text }],
+    ...extra,
+  })
+  const session = messages => ({
+    id: 'session',
+    title: '',
+    createdAt: 0,
+    updatedAt: 0,
+    rootMessageId: messages[0]?.id,
+    messages,
+  })
+
+  const official = session([user('1', null, '你好'), assistant('2', '1', '收到')])
+  const remote = session([
+    user('10', null, '你好'),
+    assistant('11', '10', '收到', { usageBreakdown: breakdown }),
+  ])
+  assert.equal(matchUsageBreakdowns(official, remote).get('2'), breakdown)
+
+  // ID 和正文都能对上时也要带回官网明细，而不是本地回答自己的空字段。
+  const sameIdRemote = session([
+    user('1', null, '你好'),
+    assistant('2', '1', '收到', { usageBreakdown: breakdown }),
+  ])
+  assert.equal(matchUsageBreakdowns(official, sameIdRemote).get('2'), breakdown)
+
+  // 本地生成、带 API 用量的回答不能被官网同文回答覆盖。
+  const localGenerated = session([
+    user('1', null, '你好'),
+    assistant('2', '1', '收到', { usage: { input_tokens: 1, output_tokens: 1 }, usageAt: 1 }),
+  ])
+  assert.equal(matchUsageBreakdowns(localGenerated, remote).size, 0)
+
+  // 两条相同短答只有一条官网明细时，不能把同一份明细分配给两条。
+  const duplicateText = session([
+    user('1', null, '问一'),
+    assistant('2', '1', '收到'),
+    user('3', '2', '问二'),
+    assistant('4', '3', '收到'),
+  ])
+  const duplicateRemote = session([
+    user('10', null, '问一'),
+    assistant('11', '10', '收到', { usageBreakdown: breakdown }),
+  ])
+  assert.deepEqual([...matchUsageBreakdowns(duplicateText, duplicateRemote).keys()], ['2'])
+
+  // 父级提问不同时，同文回答也不能互相补收。
+  const differentParent = session([
+    user('1', null, '另一个问题'),
+    assistant('2', '1', '收到'),
+  ])
+  assert.equal(matchUsageBreakdowns(differentParent, remote).size, 0)
+
+  // 远端同文回答不止一条时保持缺省，避免猜错。
+  const ambiguousRemote = session([
+    user('10', null, '你好'),
+    assistant('11', '10', '收到', { usageBreakdown: breakdown }),
+    assistant('12', '10', '收到', { usageBreakdown: breakdown }),
+  ])
+  assert.equal(matchUsageBreakdowns(official, ambiguousRemote).size, 0)
+})
+
 test('展示字段沿历史、存储、导出和同步链路保留，且不参与同步摘要', () => {
   // 集成补丁是交付源码的来源；这里防止以后改前端时漏掉某一段接线。
   const patch = readFileSync(patchPath, 'utf8').replace(/\r\n/g, '\n')
@@ -248,13 +331,26 @@ test('展示字段沿历史、存储、导出和同步链路保留，且不参�
     '...(message.role === \'assistant\' && message.usageBreakdown !== undefined',
     '...(isUsageBreakdownRaw(item.usage_breakdown)',
     'delete (message as { usageBreakdown?: unknown }).usageBreakdown',
+    'export const matchUsageBreakdowns',
+    'export const updateSessionUsageBreakdowns',
+    'await applyUsageBreakdowns(sessionId, entries)',
+    'db.updateSessionUsageBreakdowns(sessionId, entries)',
     'export const backfillSessionUsage',
     'backfillSessionUsage(session.id)',
     '<UsageBreakdownButton message={message} />',
-    'applyUsageBreakdowns(sessionId, entries)',
+    'usage?: MessageUsage',
+    'usage_at?: Iso8601Utc',
+    'message.model !== null ? { model: message.model }',
+    'message.usageAt !== undefined',
+    'updateSessionUsageBreakdowns',
+    'src/vendor/fonts/Inter.css',
+    "quote-cjk-patch', Inter",
   ]
   for (const fragment of required) {
     assert.ok(patch.includes(fragment), `补丁缺少接线：${fragment}`)
   }
+  const buildScript = readFileSync(path.join(project, 'scripts', 'build-webview.ps1'), 'utf8')
+  assert.match(buildScript, /INTER-LICENSE\.txt/)
+  assert.ok(existsSync(path.join(project, 'webview', 'licenses', 'INTER-LICENSE.txt')))
 })
 
