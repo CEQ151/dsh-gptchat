@@ -3238,10 +3238,10 @@ index 0000000..b8e6065
 +}
 diff --git a/src/components/messages/UsageBreakdown.module.css b/src/components/messages/UsageBreakdown.module.css
 new file mode 100644
-index 0000000..bf66d09
+index 0000000..fbdfc1f
 --- /dev/null
 +++ b/src/components/messages/UsageBreakdown.module.css
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,306 @@
 +.anchor {
 +  display: inline-flex;
 +}
@@ -3253,6 +3253,7 @@ index 0000000..bf66d09
 +  z-index: 1000;
 +  overflow: hidden;
 +  pointer-events: none;
++  container-type: inline-size;
 +}
 +
 +.floatingWrapper {
@@ -3288,6 +3289,8 @@ index 0000000..bf66d09
 +  flex-direction: column;
 +  width: 349px;
 +  max-width: calc(100vw - 16px);
++  /* 根元素再叠加 CSS zoom 时 100vw 不会跟着可视宽度收；用外层容器的实际宽度兜底。 */
++  max-width: calc(100cqw - 16px);
 +  max-height: var(--usage-panel-height);
 +  overflow: hidden;
 +  padding-block: min(20px, calc(var(--usage-panel-height) / 10));
@@ -3928,10 +3931,10 @@ index 0b88d12..cfdaf43 100644
 +}
 diff --git a/src/components/messages/usagePanelPosition.ts b/src/components/messages/usagePanelPosition.ts
 new file mode 100644
-index 0000000..1db0832
+index 0000000..f9e3421
 --- /dev/null
 +++ b/src/components/messages/usagePanelPosition.ts
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,109 @@
 +import {
 +  autoUpdate,
 +  computePosition,
@@ -3940,7 +3943,7 @@ index 0000000..1db0832
 +  shift,
 +  size,
 +} from '@floating-ui/dom'
-+import { useCallback, useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react'
++import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 +
 +/**
 + * 额度浮层的定位直接复用官网的 Floating UI 配置：
@@ -3956,6 +3959,7 @@ index 0000000..1db0832
 +  measureKey: unknown
 +): CSSProperties | null => {
 +  const [position, setPosition] = useState<CSSProperties | null>(null)
++  const request = useRef(0)
 +
 +  const update = useCallback(() => {
 +    const anchor = anchorRef.current
@@ -3963,6 +3967,7 @@ index 0000000..1db0832
 +    if (!anchor || !floating) {
 +      return
 +    }
++    const requestId = ++request.current
 +    void computePosition(anchor, floating, {
 +      placement: 'top',
 +      middleware: [
@@ -3980,9 +3985,36 @@ index 0000000..1db0832
 +        }),
 +      ],
 +    }).then(({ x, y }) => {
++      if (requestId !== request.current) {
++        return
++      }
++      // zoom 切换时 React 还来不及提交新坐标，先直接写 DOM，避免浮层先画在旧位置。
++      floating.style.left = `${x}px`
++      floating.style.top = `${y}px`
++      floating.style.visibility = ''
 +      setPosition({ left: `${x}px`, top: `${y}px` })
 +    })
 +  }, [anchorRef, floatingRef])
++
++  // 打开期间跟踪渲染时无法预知的位置来源：浮层或触发元素尺寸变化、窗口尺寸变化、
++  // 任意滚动容器滚动，以及宿主调整面板缩放的 CSS zoom 变化。
++  useLayoutEffect(() => {
++    if (!open) {
++      return
++    }
++    const updateNow = () => update()
++    window.addEventListener('chat-in-dsh:zoom', updateNow)
++    // 宿主页面或直接刷新时也会改 documentElement.style.zoom；给没有宿主事件的场景兜底。
++    const observer = new MutationObserver(updateNow)
++    observer.observe(document.documentElement, {
++      attributes: true,
++      attributeFilter: ['style'],
++    })
++    return () => {
++      window.removeEventListener('chat-in-dsh:zoom', updateNow)
++      observer.disconnect()
++    }
++  }, [open, update])
 +
 +  // 内容和宽度变化时在绘制前重新测量，避免先画旧位置再回弹。
 +  useLayoutEffect(() => {

@@ -38,6 +38,8 @@
 - 打开已同步但缺少明细的旧会话时，会按需读一次官网历史，只补内容能唯一对应的回答；补收在一个 IndexedDB 读写事务里读取最新会话并只补缺失项，不会把其他面板已删除或改名的旧缓存写回来，也不更新会话时间和基线。
 - 浮层字体使用官网同款 Inter 子集（regular/medium/semibold，随 `webview/dist` 分发，许可证在 `webview/dist/licenses/INTER-LICENSE.txt`）；中文继续落到系统字体。字号、字重、行高和浅色文字色按官网浮层的计算样式取值。
 - 浮层定位复用官网的 Floating UI 配置：`placement: top`、`offset(8)`、`flip/shift/size` 均 8px padding；`size` 把可用高度写进 `--dsl-floating-available-height`，面板再用它限制 `max-height`。DOM 结构也和官网一致：`position: fixed` 视口容器 + `position: absolute` wrapper，因此 DSH 面板的 CSS zoom（`html.style.zoom`）由 Floating UI 按 offsetParent 的缩放一起计算，80%/125% 下浮层仍贴着触发按钮并留在视口内。依赖固定在 `@floating-ui/dom`。
+- 宿主改完 `html.style.zoom` 会立即向 iframe 派发 `chat-in-dsh:zoom`；浮层收到后重新计算，并先把坐标直接写到 wrapper 的 DOM 上再同步 React 状态，避免缩放瞬间先画旧位置。没有宿主事件时用 `documentElement` 的 style MutationObserver 兜底。
+- 浮层外层容器声明 `container-type: inline-size`，面板宽度上限用 `100cqw - 16px`；根元素再叠加 CSS zoom 时 `100vw` 不再等于可见宽度，窄面板放大后靠容器查询宽度守住右边缘。
 
 ## 长文档链路
 
