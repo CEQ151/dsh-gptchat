@@ -116,11 +116,25 @@ export async function clearWebToken(home) {
   await removeArchives(home)
 }
 
+/**
+ * 官网网页客户端的版本号。本轮消耗明细按客户端版本逐步开放；官网主包
+ * main.b2127178f0.js 的 appVersion 为 2.10.0（2026-11-30 核对），不带这个头时
+ * history_messages 不返回 usage_breakdown。官网升级后需要同步更新这里。
+ */
+const WEB_CLIENT_VERSION = '2.10.0'
+
+/** 官网请求头使用 zh_CN / en_US 两种语言标记。 */
+const webClientLocale = () =>
+  Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('zh') ? 'zh_CN' : 'en_US'
+
 const headers = token => ({
   authorization: `Bearer ${token}`,
   accept: 'application/json',
   'x-client-platform': 'web',
   'x-client-bundle-id': 'com.deepseek.chat',
+  'x-client-version': WEB_CLIENT_VERSION,
+  'x-client-locale': webClientLocale(),
+  'x-client-timezone-offset': String(-new Date().getTimezoneOffset() * 60),
 })
 
 async function call(token, pathname) {

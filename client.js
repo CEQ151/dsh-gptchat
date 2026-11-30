@@ -231,6 +231,13 @@ window.__ModuleLoader__.load({
             const percent = PANEL_ZOOM_LEVELS[zoomIndex]
             doc.documentElement.style.zoom = percent === 100 ? '' : `${percent}%`
             writePanelZoom(percent)
+            // 浮层用 CSS zoom 的 offsetParent 自己换算坐标；改完 zoom 立即通知重新测量，
+            // 避免面板先画在旧位置再跳过去。
+            try {
+              doc.defaultView?.dispatchEvent(new Event('chat-in-dsh:zoom'))
+            } catch (_error) {
+              // 通知失败不影响缩放本身。
+            }
             if (withBubble) showBubble()
           }
           const setZoomIndex = (next) => {

@@ -27,6 +27,20 @@
    - 100MB 级上传必须流式转发，不能整包读内存
 4. TTS/ASR 都经宿主 `/webchat/v1/tools/*` 转发，浏览器不接触凭据。
 
+## 本轮消耗额度
+
+- 回答操作行末尾的按钮与浮层按官网 chat 前端实现复刻：标题、徽标、金额、单价/用量/金额行、上下文进度环都来自同一份展示数据。
+- **官网同步的回答**：`history_messages` 的 `usage_breakdown` 由宿主原样转交，前端只在 `webHistory` 里保留这个可选字段；展示时按官网规则校验，结构不合法时点击提示加载失败。该字段按网页客户端版本开放，同步请求因此带上与官网一致的 `x-client-version`（当前 2.10.0）、`x-client-locale` 和 `x-client-timezone-offset`；官网升级后要同步更新版本号。
+- **插件本地生成的回答**：API 只返回 token 用量和 `service_tier`，没有计费档位和金额。前端按官方价目表（Flash/Pro，空闲价为高峰价一半）和请求开始时间估算；高峰时段为北京时间周一至周五 9:00–12:00、14:00–18:00，排除中国法定节假日，周末（含调休上班）全天空闲。节假日来自国务院办公厅 2026、2027 年通知，按年更新。
+- 本地估算没有服务端「免费」标记，因此不显示；上下文环用官方文档的 1M 上下文长度和本轮 API 用量估算，和官网服务端的累计口径存在小幅差异。自定义 `baseURL` 指向非官方网关时，实际价格可能不同，估算仍按官方价目表。
+- 展示字段只用于展示：同步摘要会剔除 `usageBreakdown` 和 `usageAt`；旧 ZIP 没有该字段，导出时原样带回归档。
+- 插件自己导出的 ZIP 额外保留本地回答的 `usage`、`model` 和 `usage_at`，重新导入后仍能按原来的模型、时段和 token 数显示估算；旧 ZIP 没有这些字段时照常导入。
+- 打开已同步但缺少明细的旧会话时，会按需读一次官网历史，只补内容能唯一对应的回答；补收在一个 IndexedDB 读写事务里读取最新会话并只补缺失项，不会把其他面板已删除或改名的旧缓存写回来，也不更新会话时间和基线。
+- 浮层字体使用官网同款 Inter 子集（regular/medium/semibold，随 `webview/dist` 分发，许可证在 `webview/dist/licenses/INTER-LICENSE.txt`）；中文继续落到系统字体。字号、字重、行高和浅色文字色按官网浮层的计算样式取值。
+- 浮层定位复用官网的 Floating UI 配置：`placement: top`、`offset(8)`、`flip/shift/size` 均 8px padding；`size` 把可用高度写进 `--dsl-floating-available-height`，面板再用它限制 `max-height`。DOM 结构也和官网一致：`position: fixed` 视口容器 + `position: absolute` wrapper，因此 DSH 面板的 CSS zoom（`html.style.zoom`）由 Floating UI 按 offsetParent 的缩放一起计算，80%/125% 下浮层仍贴着触发按钮并留在视口内。依赖固定在 `@floating-ui/dom`。
+- 宿主改完 `html.style.zoom` 会立即向 iframe 派发 `chat-in-dsh:zoom`；浮层收到后重新计算，并先把坐标直接写到 wrapper 的 DOM 上再同步 React 状态，避免缩放瞬间先画旧位置。没有宿主事件时用 `documentElement` 的 style MutationObserver 兜底。
+- 浮层外层容器声明 `container-type: inline-size`，面板宽度上限用 `100cqw - 16px`；根元素再叠加 CSS zoom 时 `100vw` 不再等于可见宽度，窄面板放大后靠容器查询宽度守住右边缘。
+
 ## 长文档链路
 
 - 官方 API 的扩展模式（请求里带 `safety_check`、`tools`、`title` 任一）限制输入 32k tokens。

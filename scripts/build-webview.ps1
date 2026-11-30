@@ -30,5 +30,10 @@ try {
 
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 Copy-Item -Path (Join-Path $vendor 'dist') -Destination (Split-Path $dist -Parent) -Recurse -Force
+$interLicense = Join-Path $root 'webview\licenses\INTER-LICENSE.txt'
+if (Test-Path $interLicense) {
+  New-Item -ItemType Directory -Force -Path (Join-Path $dist 'licenses') | Out-Null
+  Copy-Item $interLicense (Join-Path $dist 'licenses\INTER-LICENSE.txt') -Force
+}
 Write-Host "已同步到 $dist"
 
