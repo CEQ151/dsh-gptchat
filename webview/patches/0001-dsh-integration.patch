@@ -2311,6 +2311,488 @@ index 0000000..4f26aac
 +    dragging,
 +  }
 +}
+diff --git a/src/components/markdown/CodeBlock.tsx b/src/components/markdown/CodeBlock.tsx
+index f1a0a59..f02e06f 100644
+--- a/src/components/markdown/CodeBlock.tsx
++++ b/src/components/markdown/CodeBlock.tsx
+@@ -1,5 +1,5 @@
+ import { useTranslate } from '../../i18n/index.js'
+-import { memo, useEffect, useMemo, useReducer, useState } from 'react'
++import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+ import Prism from 'prismjs'
+ import {
+   getHighlightLang,
+@@ -10,6 +10,10 @@ import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
+ import { showToast } from '../base/toastState.js'
+ import { copyText } from '../../utils/clipboard.js'
+ import { MermaidDiagram } from './MermaidDiagram.js'
++import { GenerativeUiWidget } from './GenerativeUiWidget.js'
++import { classifyGenerativeUiBlock } from '../../services/markdown/generativeUiRunner.js'
++import { refineGenerativeUiBlock } from '../../services/chat/store.js'
++import { useWidgetMessageContext } from './widgetContext.js'
+ import styles from './CodeBlock.module.css'
+ 
+ /** 代码块标题栏：左侧语言名，右侧复制 */
+@@ -17,26 +21,38 @@ const CodeInfoRow = ({
+   code,
+   infostring,
+   showDiagram,
++  previewLabel,
++  switchAriaLabel,
++  refining,
+   onToggleDiagram,
++  onReloadPreview,
++  onDownloadSvg,
++  onRefine,
+ }: {
+   code: string
+   infostring: string
+   showDiagram: boolean
++  previewLabel?: string
++  switchAriaLabel?: string
++  refining?: boolean
+   onToggleDiagram?: () => void
++  onReloadPreview?: () => void
++  onDownloadSvg?: () => void
++  onRefine?: () => void
+ }) => {
+   const t = useTranslate()
+   const [copied, setCopied] = useState(false)
+   return (
+     <div className={styles.container}>
+       {onToggleDiagram ? (
+-        <div className="md-code-block-switch" aria-label={t('mermaidSwitchLabel')}>
++        <div className="md-code-block-switch" aria-label={switchAriaLabel ?? t('mermaidSwitchLabel')}>
+           <button
+             type="button"
+             className={styles.button}
+             aria-pressed={showDiagram}
+             onClick={() => !showDiagram && onToggleDiagram()}
+           >
+-            {t('mermaidDiagram')}
++            {previewLabel ?? t('mermaidDiagram')}
+           </button>
+           <button
+             type="button"
+@@ -50,21 +66,43 @@ const CodeInfoRow = ({
+       ) : (
+         <span className={styles.name}>{infostring}</span>
+       )}
+-      <button
+-        type="button"
+-        className={styles.button}
+-        onClick={async () => {
+-          if (!(await copyText(code))) {
+-            showToast({ key: 'copyFailed' })
+-            return
+-          }
+-          setCopied(true)
+-          setTimeout(() => setCopied(false), 1500)
+-        }}
+-      >
+-        {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
+-        <span>{t(copied ? 'copied' : 'copy')}</span>
+-      </button>
++      <div className="md-code-block-actions">
++        {onRefine ? (
++          <button
++            type="button"
++            className={styles.button}
++            disabled={refining}
++            onClick={onRefine}
++          >
++            <span>{t(refining ? 'genUiRefining' : 'genUiRefine')}</span>
++          </button>
++        ) : null}
++        {onDownloadSvg ? (
++          <button type="button" className={styles.button} onClick={onDownloadSvg}>
++            <span>{t('genUiDownloadSvg')}</span>
++          </button>
++        ) : null}
++        {onReloadPreview && showDiagram ? (
++          <button type="button" className={styles.button} onClick={onReloadPreview}>
++            <span>{t('genUiReset')}</span>
++          </button>
++        ) : null}
++        <button
++          type="button"
++          className={styles.button}
++          onClick={async () => {
++            if (!(await copyText(code))) {
++              showToast({ key: 'copyFailed' })
++              return
++            }
++            setCopied(true)
++            setTimeout(() => setCopied(false), 1500)
++          }}
++        >
++          {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
++          <span>{t(copied ? 'copied' : 'copy')}</span>
++        </button>
++      </div>
+     </div>
+   )
+ }
+@@ -79,8 +117,23 @@ export const CodeBlock = memo(function CodeBlock({
+   infostring: string
+   loading?: boolean
+ }) {
++  const t = useTranslate()
+   const isMermaid = infostring.toLowerCase() === 'mermaid'
+-  const [showDiagram, setShowDiagram] = useState(true)
++  const genUi = useMemo(
++    () => (isMermaid ? null : classifyGenerativeUiBlock(infostring, code)),
++    [isMermaid, infostring, code]
++  )
++  const userToggledRef = useRef(false)
++  const msgCtx = useWidgetMessageContext()
++  const [showDiagram, setShowDiagram] = useState(() => (isMermaid ? true : genUi ? genUi.defaultPreview : false))
++  const [reloadKey, setReloadKey] = useState(0)
++  const [refining, setRefining] = useState(false)
++  // 流式输出 html 代码块时，一旦检测到是自包含交互组件且用户未手动切换，自动切到交互视图
++  useEffect(() => {
++    if (!userToggledRef.current && genUi?.defaultPreview && !showDiagram) {
++      setShowDiagram(true)
++    }
++  }, [genUi?.defaultPreview, showDiagram])
+   // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
+   const rerender = useReducer((n: number) => n + 1, 0)[1]
+   const lang = getHighlightLang(infostring)
+@@ -103,6 +156,53 @@ export const CodeBlock = memo(function CodeBlock({
+     const name = lang !== null && loaded ? lang : 'plaintext'
+     return Prism.highlight(code, Prism.languages[name], name)
+   }, [code, lang, loaded])
++  const hasVisualToggle = isMermaid || genUi !== null
++  const previewLabel = isMermaid
++    ? t('mermaidDiagram')
++    : genUi?.kind === 'svg'
++      ? t('genUiSvgPreview')
++      : t('genUiPreview')
++  const switchAriaLabel = isMermaid ? t('mermaidSwitchLabel') : t('genUiSwitchLabel')
++  const handleDownloadSvg =
++    genUi?.kind === 'svg' && !loading
++      ? () => {
++          const blob = new Blob([code], { type: 'image/svg+xml;charset=utf-8' })
++          const url = URL.createObjectURL(blob)
++          const link = document.createElement('a')
++          link.href = url
++          link.download = 'diagram.svg'
++          document.body.appendChild(link)
++          link.click()
++          link.remove()
++          setTimeout(() => URL.revokeObjectURL(url), 1000)
++        }
++      : undefined
++  const handleRefine =
++    genUi && msgCtx && !loading
++      ? async () => {
++          if (refining) return
++          setRefining(true)
++          try {
++            const ok = await refineGenerativeUiBlock(
++              msgCtx.sessionId,
++              msgCtx.messageId,
++              code,
++              genUi.kind
++            )
++            if (ok) {
++              setShowDiagram(true)
++              setReloadKey((k) => k + 1)
++              showToast({ key: 'genUiRefineDone' })
++            } else {
++              showToast({ key: 'genUiRefineFailed', type: 'error' })
++            }
++          } catch {
++            showToast({ key: 'genUiRefineFailed', type: 'error' })
++          } finally {
++            setRefining(false)
++          }
++        }
++      : undefined
+   return (
+     <div className="md-code-block">
+       <div className="md-code-block-banner">
+@@ -110,11 +210,32 @@ export const CodeBlock = memo(function CodeBlock({
+           code={code}
+           infostring={infostring}
+           showDiagram={showDiagram}
+-          onToggleDiagram={isMermaid ? () => setShowDiagram((show) => !show) : undefined}
++          previewLabel={previewLabel}
++          switchAriaLabel={switchAriaLabel}
++          refining={refining}
++          onToggleDiagram={
++            hasVisualToggle
++              ? () => {
++                  userToggledRef.current = true
++                  setShowDiagram((show) => !show)
++                }
++              : undefined
++          }
++          onReloadPreview={genUi && genUi.kind !== 'svg' && !loading ? () => setReloadKey((k) => k + 1) : undefined}
++          onDownloadSvg={handleDownloadSvg}
++          onRefine={handleRefine}
+         />
+       </div>
+       {isMermaid && showDiagram ? (
+         <MermaidDiagram code={code} loading={loading} />
++      ) : genUi && showDiagram ? (
++        <GenerativeUiWidget
++          code={code}
++          kind={genUi.kind}
++          loading={loading}
++          reloadKey={reloadKey}
++          onShowCode={() => setShowDiagram(false)}
++        />
+       ) : (
+         <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
+       )}
+diff --git a/src/components/markdown/GenerativeUiWidget.tsx b/src/components/markdown/GenerativeUiWidget.tsx
+new file mode 100644
+index 0000000..9c024f6
+--- /dev/null
++++ b/src/components/markdown/GenerativeUiWidget.tsx
+@@ -0,0 +1,241 @@
++import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
++import { useTheme } from '../../app/theme.js'
++import { useTranslate } from '../../i18n/index.js'
++import {
++  GENERATIVE_UI_SANDBOX,
++  buildRunnerDocument,
++  buildSvgDataUri,
++  clampWidgetHeight,
++  estimateWidgetPlaceholderHeight,
++  extractStreamingSvg,
++  parseSvgAspectRatio,
++  type GenerativeUiKind,
++} from '../../services/markdown/generativeUiRunner.js'
++import { useWidgetMessageContext } from './widgetContext.js'
++
++const memoryViewState = new Map<string, Record<string, unknown>>()
++
++const hashString = (input: string): string => {
++  let h = 2166136261
++  for (let i = 0; i < input.length; i += 1) {
++    h ^= input.charCodeAt(i)
++    h = Math.imul(h, 16777619)
++  }
++  return (h >>> 0).toString(36)
++}
++
++const loadViewState = (key: string): Record<string, unknown> | null => {
++  const mem = memoryViewState.get(key)
++  if (mem) return mem
++  try {
++    const raw = sessionStorage.getItem(key)
++    if (!raw) return null
++    const parsed = JSON.parse(raw)
++    if (parsed && typeof parsed === 'object') {
++      memoryViewState.set(key, parsed as Record<string, unknown>)
++      return parsed as Record<string, unknown>
++    }
++  } catch {
++    // 忽略无痕或存储受限
++  }
++  return null
++}
++
++const saveViewState = (key: string, state: Record<string, unknown>) => {
++  memoryViewState.set(key, state)
++  try {
++    sessionStorage.setItem(key, JSON.stringify(state))
++  } catch {
++    // 忽略无痕或存储受限
++  }
++}
++
++/**
++ * Generative UI 渲染组件（对齐 ChatGPT DIL v2 双路径架构）：
++ * - 纯 `svg`：序列化为 Data URI + `<img decoding="async">` + `aspect-ratio` 锁定，
++ *   天然隔离脚本、零 iframe 割裂、流式「一笔一画」60fps 零布局抖动；
++ * - 交互 `ui` / `html`：运行于 `sandbox="allow-scripts"`（无 `allow-same-origin`）隔离 iframe，
++ *   支持主题无刷新同步、流式高度预估及 `view_state` 参数会话记忆。
++ */
++export const GenerativeUiWidget = memo(function GenerativeUiWidget({
++  code,
++  kind,
++  loading,
++  reloadKey = 0,
++  onShowCode,
++}: {
++  code: string
++  kind: GenerativeUiKind
++  loading: boolean
++  reloadKey?: number
++  onShowCode?: () => void
++}) {
++  const t = useTranslate()
++  const dark = useTheme() === 'dark'
++  const widgetId = useId()
++  const msgCtx = useWidgetMessageContext()
++  const iframeRef = useRef<HTMLIFrameElement | null>(null)
++  const initialDarkRef = useRef(dark)
++  const [height, setHeight] = useState(() => estimateWidgetPlaceholderHeight(code))
++  const [runtimeError, setRuntimeError] = useState<string | null>(null)
++
++  const trimmed = code.trim()
++  const isSvg = kind === 'svg'
++
++  // ---- 路径 A：纯 SVG -> 原生 <img src="data:image/svg+xml"> + aspect-ratio ----
++  const streamingSvg = useMemo(
++    () => (isSvg ? extractStreamingSvg(trimmed) : null),
++    [isSvg, trimmed]
++  )
++  const svgAspect = useMemo(
++    () => (streamingSvg ? parseSvgAspectRatio(streamingSvg) : null),
++    [streamingSvg]
++  )
++  const svgDataUri = useMemo(
++    () => (streamingSvg ? buildSvgDataUri(streamingSvg, dark) : null),
++    [streamingSvg, dark]
++  )
++
++  // ---- 路径 B：交互 UI / HTML -> 隔离沙箱 iframe + view_state ----
++  const stateKey = useMemo(() => {
++    if (isSvg || !trimmed) return ''
++    const scope = msgCtx ? `${msgCtx.sessionId}:${msgCtx.messageId}` : 'ephemeral'
++    return `dsui:view-state:${scope}:${hashString(trimmed)}`
++  }, [isSvg, msgCtx, trimmed])
++
++  const ready = isSvg ? svgDataUri !== null : Boolean(trimmed) && !loading
++
++  const srcDoc = useMemo(() => {
++    if (isSvg || !ready) return ''
++    initialDarkRef.current = dark
++    // 点「重置」(reloadKey > 0) 时丢弃旧缓存状态，恢复默认参数
++    const restored = reloadKey === 0 && stateKey ? loadViewState(stateKey) : null
++    if (reloadKey > 0 && stateKey) {
++      memoryViewState.delete(stateKey)
++      try {
++        sessionStorage.removeItem(stateKey)
++      } catch {
++        // 忽略
++      }
++    }
++    return buildRunnerDocument({
++      code: trimmed,
++      kind,
++      dark: initialDarkRef.current,
++      widgetId,
++      initialState: restored,
++    })
++    // 刻意不依赖 dark：主题切换走 postMessage 保持交互状态
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [isSvg, ready, trimmed, kind, widgetId, reloadKey, stateKey])
++
++  useEffect(() => {
++    setRuntimeError(null)
++  }, [srcDoc])
++
++  useEffect(() => {
++    if (isSvg || !ready) return
++    const win = iframeRef.current?.contentWindow
++    if (!win) return
++    try {
++      win.postMessage({ type: 'dsui:theme', id: widgetId, dark }, '*')
++    } catch {
++      // 忽略尚未完成挂载的帧
++    }
++  }, [isSvg, dark, widgetId, ready])
++
++  useEffect(() => {
++    if (isSvg || !ready) return
++    const handleMessage = (event: MessageEvent) => {
++      if (event.source !== iframeRef.current?.contentWindow) return
++      const data = event.data as Record<string, unknown> | null
++      if (!data || typeof data !== 'object' || data.id !== widgetId) return
++      if (data.type === 'dsui:resize') {
++        const nextHeight = clampWidgetHeight(data.height)
++        if (nextHeight !== null) {
++          setHeight(nextHeight)
++        }
++      } else if (data.type === 'dsui:state') {
++        if (stateKey && data.state && typeof data.state === 'object') {
++          saveViewState(stateKey, data.state as Record<string, unknown>)
++        }
++      } else if (data.type === 'dsui:error') {
++        const msg =
++          typeof data.message === 'string' && data.message.trim()
++            ? data.message.trim()
++            : t('genUiRenderFail')
++        setRuntimeError(msg)
++      }
++    }
++    window.addEventListener('message', handleMessage)
++    return () => window.removeEventListener('message', handleMessage)
++  }, [isSvg, ready, widgetId, stateKey, t])
++
++  if (!trimmed) {
++    return (
++      <div className="md-genui-status" role="status">
++        {loading ? t('genUiLoading') : t('genUiEmpty')}
++      </div>
++    )
++  }
++
++  if (isSvg) {
++    if (!svgDataUri) {
++      return (
++        <div className="md-genui-status" role="status">
++          <span>{t('genUiLoading')}</span>
++        </div>
++      )
++    }
++    return (
++      <div className="md-genui-svg-wrap">
++        <img
++          className="md-genui-svg-img"
++          src={svgDataUri}
++          alt={t('genUiSvgTitle')}
++          decoding="async"
++          style={
++            svgAspect
++              ? { aspectRatio: `${svgAspect.width} / ${svgAspect.height}` }
++              : undefined
++          }
++        />
++      </div>
++    )
++  }
++
++  if (!ready) {
++    const lineCount = trimmed.split(/\r?\n/u).length
++    const estHeight = estimateWidgetPlaceholderHeight(trimmed)
++    return (
++      <div className="md-genui-status" role="status" style={{ minHeight: `${estHeight}px` }}>
++        <span>{t('genUiLoading')}</span>
++        <span className="md-genui-meta">{lineCount} lines</span>
++      </div>
++    )
++  }
++
++  return (
++    <div className="md-genui-container">
++      <iframe
++        key={`${widgetId}:${reloadKey}`}
++        ref={iframeRef}
++        className="md-genui-frame"
++        title={t('genUiTitle')}
++        sandbox={GENERATIVE_UI_SANDBOX}
++        srcDoc={srcDoc}
++        style={{ height: `${height}px` }}
++      />
++      {runtimeError ? (
++        <div className="md-genui-error" role="alert">
++          <span className="md-genui-error-text">{runtimeError}</span>
++          {onShowCode ? (
++            <button type="button" className="md-genui-error-btn" onClick={onShowCode}>
++              {t('mermaidCode')}
++            </button>
++          ) : null}
++        </div>
++      ) : null}
++    </div>
++  )
++})
 diff --git a/src/components/markdown/MermaidDiagram.tsx b/src/components/markdown/MermaidDiagram.tsx
 index 72e86c9..e979c2d 100644
 --- a/src/components/markdown/MermaidDiagram.tsx
@@ -2346,7 +2828,7 @@ index 72e86c9..e979c2d 100644
 +  )
  })
 diff --git a/src/components/markdown/markdown.css b/src/components/markdown/markdown.css
-index 7b90b33..0cea017 100644
+index 7b90b33..f416326 100644
 --- a/src/components/markdown/markdown.css
 +++ b/src/components/markdown/markdown.css
 @@ -326,6 +326,9 @@
@@ -2359,7 +2841,7 @@ index 7b90b33..0cea017 100644
    background: var(--dsl-code-block-banner-background-color);
    display: flex;
    justify-content: space-between;
-@@ -378,3 +381,41 @@
+@@ -378,3 +381,128 @@
    color: var(--dsw-alias-label-secondary);
    font-size: 14px;
  }
@@ -2401,7 +2883,110 @@ index 7b90b33..0cea017 100644
 +  color: var(--dsw-alias-label-primary);
 +  border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
 +}
++
++.md-code-block-actions {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++}
++
++.md-genui-container {
++  display: flex;
++  flex-direction: column;
++  width: 100%;
++  background: var(--dsw-alias-bg-base);
++}
++
++.md-genui-svg-wrap {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  width: 100%;
++  padding: 16px;
++  background: var(--dsw-alias-bg-base);
++}
++
++.md-genui-svg-img {
++  display: block;
++  width: 100%;
++  max-width: 100%;
++  height: auto;
++}
++
++.md-genui-frame {
++  display: block;
++  width: 100%;
++  min-height: 120px;
++  border: 0;
++  background: transparent;
++}
++
++.md-genui-status {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  gap: 8px;
++  min-height: 140px;
++  padding: 16px;
++  color: var(--dsw-alias-label-secondary);
++  font-size: 14px;
++}
++
++.md-genui-meta {
++  font-family: var(--ds-font-family-code);
++  font-size: 12px;
++  opacity: 0.75;
++}
++
++.md-genui-error {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  padding: 8px 12px;
++  border-top: 1px solid var(--dsw-alias-border-l2);
++  background: var(--dsw-alias-bg-layer-2);
++  color: var(--dsw-static-red-600);
++  font-size: 12px;
++}
++
++body[data-ds-dark-theme] .md-genui-error {
++  color: var(--dsw-static-red-400);
++}
++
++.md-genui-error-text {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.md-genui-error-btn {
++  flex-shrink: 0;
++  padding: 2px 8px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 6px;
++  background: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  cursor: pointer;
++}
 \ No newline at end of file
+diff --git a/src/components/markdown/widgetContext.ts b/src/components/markdown/widgetContext.ts
+new file mode 100644
+index 0000000..8eac4e5
+--- /dev/null
++++ b/src/components/markdown/widgetContext.ts
+@@ -0,0 +1,10 @@
++import { createContext, useContext } from 'react'
++
++export type WidgetMessageContextValue = {
++  sessionId: string
++  messageId: string
++} | null
++
++export const WidgetMessageContext = createContext<WidgetMessageContextValue>(null)
++
++export const useWidgetMessageContext = () => useContext(WidgetMessageContext)
 diff --git a/src/components/messages/AssistantMessage.module.css b/src/components/messages/AssistantMessage.module.css
 index b620d69..884f1fa 100644
 --- a/src/components/messages/AssistantMessage.module.css
@@ -2417,10 +3002,24 @@ index b620d69..884f1fa 100644
    position: relative;
    left: -6px;
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
-index cfeb9e0..eabf7b1 100644
+index cfeb9e0..8ef750d 100644
 --- a/src/components/messages/AssistantMessage.tsx
 +++ b/src/components/messages/AssistantMessage.tsx
-@@ -16,6 +16,7 @@ import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js
+@@ -1,6 +1,6 @@
+ import { useTranslate } from '../../i18n/index.js'
+ import clsx from 'clsx'
+-import { memo } from 'react'
++import { memo, useMemo } from 'react'
+ import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
+ import { describeReply } from '../../services/chat/describe.js'
+ import { canContinueReply } from '../../services/chat/reply.js'
+@@ -11,11 +11,13 @@ import { openSettings } from '../settings/settingsDialogState.js'
+ import { IconButton } from '../base/IconButton.js'
+ import { Button } from '../base/Button.js'
+ import { Markdown } from '../markdown/Markdown.js'
++import { WidgetMessageContext } from '../markdown/widgetContext.js'
+ import { SiteThumbnails } from '../search/SiteLogo.js'
+ import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
  import { ReadAloudButton } from './ReadAloudButton.js'
  import { CopyButton } from './CopyButton.js'
  import { ReplyArea } from './ReplyArea.js'
@@ -2428,7 +3027,7 @@ index cfeb9e0..eabf7b1 100644
  import { useReplyView } from './useReplyView.js'
  import {
    BranchSwitcher,
-@@ -46,6 +47,8 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -46,6 +48,8 @@ export const AssistantMessage = memo(function AssistantMessage({
    const t = useTranslate()
    const view = useReplyView(message, streaming)
    const panelEntry = useSearchPanel((state) => state.entry)
@@ -2437,16 +3036,46 @@ index cfeb9e0..eabf7b1 100644
    const notice = streaming ? null : describeReply(message)
    // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
    const refused = message.stopReason === 'refusal'
-@@ -57,7 +60,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -56,8 +60,12 @@ export const AssistantMessage = memo(function AssistantMessage({
+   const copyText = responseText || notice?.text
    const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
    const summaryEntry = `${message.id}-summary`
++  const widgetCtx = useMemo(
++    () => ({ sessionId, messageId: message.id }),
++    [sessionId, message.id]
++  )
    return (
 -    <div className={styles.message}>
 +    <div className={styles.message} data-message-id={message.id}>
        {refused ? null : (
          <ReplyArea
            message={message}
-@@ -138,25 +141,28 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -67,14 +75,16 @@ export const AssistantMessage = memo(function AssistantMessage({
+         />
+       )}
+       {answer ? (
+-        <Markdown
+-          className="ds-assistant-message-main-content"
+-          content={answer.markdown}
+-          loading={streaming}
+-          cacheKey={message.id}
+-          disableLink={false}
+-          sources={view.sources}
+-        />
++        <WidgetMessageContext.Provider value={widgetCtx}>
++          <Markdown
++            className="ds-assistant-message-main-content"
++            content={answer.markdown}
++            loading={streaming}
++            cacheKey={message.id}
++            disableLink={false}
++            sources={view.sources}
++          />
++        </WidgetMessageContext.Provider>
+       ) : null}
+       {waiting ? (
+         <div className={styles.waiting}>
+@@ -138,25 +148,28 @@ export const AssistantMessage = memo(function AssistantMessage({
            </span>
          </div>
        ) : null}
@@ -2492,7 +3121,7 @@ index cfeb9e0..eabf7b1 100644
            {isLast && canContinueReply(message) ? (
              <Button
                variant="outlined"
-@@ -176,3 +182,4 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -176,3 +189,4 @@ export const AssistantMessage = memo(function AssistantMessage({
      </div>
    )
  })
@@ -4514,7 +5143,7 @@ index 0ca43d6..e60d3cc 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..2162e26 100644
+index 8032733..0f7c55d 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -4534,7 +5163,7 @@ index 8032733..2162e26 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +17,23 @@ import {
+@@ -15,9 +17,28 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -4556,11 +5185,16 @@ index 8032733..2162e26 100644
 +  saveCustomInstructions,
 +  type CustomInstructionsConfig,
 +} from '../../services/chat/customInstructions.js'
++import {
++  loadGenerativeUi,
++  saveGenerativeUi,
++  type GenerativeUiConfig,
++} from '../../services/chat/generativeUi.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +49,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +54,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -4568,7 +5202,7 @@ index 8032733..2162e26 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +69,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +74,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -4576,7 +5210,7 @@ index 8032733..2162e26 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +78,8 @@ const SettingsContent = ({
+@@ -62,11 +83,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -4588,7 +5222,7 @@ index 8032733..2162e26 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +92,8 @@ const SettingsContent = ({
+@@ -79,7 +97,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -4598,7 +5232,7 @@ index 8032733..2162e26 100644
              closeSettings()
            }
          }}
-@@ -107,9 +121,10 @@ const SettingsContent = ({
+@@ -107,9 +126,10 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -4610,7 +5244,7 @@ index 8032733..2162e26 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +142,6 @@ const SettingsContent = ({
+@@ -127,7 +147,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -4618,7 +5252,7 @@ index 8032733..2162e26 100644
              </>
            )}
          </div>
-@@ -138,6 +152,686 @@ const SettingsContent = ({
+@@ -138,6 +157,713 @@ const SettingsContent = ({
    )
  }
  
@@ -4993,6 +5627,7 @@ index 8032733..2162e26 100644
 +        }
 +      />
 +      <CustomInstructionsSetting />
++      <GenerativeUiSetting />
 +      {conflicts.length > 0 ? (
 +        <SettingCell
 +          label={`待处理冲突（${conflicts.length}）`}
@@ -5122,6 +5757,32 @@ index 8032733..2162e26 100644
 +    </span>
 +  </button>
 +)
++
++/** 实验性功能：Generative UI 开关（仅本地 localStorage 保存）。 */
++const GenerativeUiSetting = () => {
++  const [config, setConfig] = useState<GenerativeUiConfig>(() => loadGenerativeUi())
++  const toggleEnabled = (nextEnabled: boolean) => {
++    setConfig(saveGenerativeUi({ enabled: nextEnabled }))
++  }
++  return (
++    <SettingCell
++      label="Generative UI（交互式视图）"
++      description={
++        config.enabled
++          ? '已开启 · 模型可按需生成可调参矢量图与交互演示（沙箱隔离运行）'
++          : '已关闭 · 仅保留已生成视图的渲染能力，不再向模型注入绘图指令'
++      }
++      status={null}
++      action={
++        <CompactSwitch
++          checked={config.enabled}
++          label="启用 Generative UI"
++          onToggle={toggleEnabled}
++        />
++      }
++    />
++  )
++}
 +
 +/** 实验性功能：自定义指令开关与编辑弹窗（仅本地 localStorage 保存）。 */
 +const CustomInstructionsSetting = () => {
@@ -5305,7 +5966,7 @@ index 8032733..2162e26 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1112,7 @@ const SettingCell = ({
+@@ -418,7 +1144,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -5314,7 +5975,7 @@ index 8032733..2162e26 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1136,17 @@ const SettingCell = ({
+@@ -442,7 +1168,17 @@ const SettingCell = ({
    )
  }
  
@@ -5333,7 +5994,7 @@ index 8032733..2162e26 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1160,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1192,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -5351,7 +6012,7 @@ index 8032733..2162e26 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1181,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1213,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -5362,7 +6023,7 @@ index 8032733..2162e26 100644
      confirm,
    }
  }
-@@ -608,3 +1308,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1340,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -6946,7 +7607,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..689491e 100644
+index 2d49027..b96085d 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -5,6 +5,10 @@ export const en = {
@@ -6998,7 +7659,7 @@ index 2d49027..689491e 100644
    copy: 'Copy',
    copied: 'Copied',
    copyFailed: 'Copy failed. Please long-press or select the text to copy.',
-@@ -42,6 +63,10 @@ export const en = {
+@@ -42,12 +63,30 @@ export const en = {
    previousVersion: 'Previous version',
    nextVersion: 'Next version',
    searchResult: 'Search results',
@@ -7009,7 +7670,27 @@ index 2d49027..689491e 100644
    mermaidDiagram: 'Diagram',
    mermaidCode: 'Code',
    mermaidEmpty: 'This diagram is empty.',
-@@ -69,11 +94,30 @@ export const en = {
+   mermaidLoading: 'Rendering diagram...',
+   mermaidRenderFail: 'Mermaid rendering failed.',
+   mermaidSwitchLabel: 'Toggle between Mermaid diagram and code',
++  genUiPreview: 'Preview',
++  genUiSvgPreview: 'Vector',
++  genUiSwitchLabel: 'Toggle between interactive preview and code',
++  genUiReset: 'Reset',
++  genUiDownloadSvg: 'Export SVG',
++  genUiRefine: '✨ Refine',
++  genUiRefining: 'Refining...',
++  genUiRefineDone: 'Visual refined',
++  genUiRefineFailed: 'Refinement failed, please try again',
++  genUiTitle: 'Interactive widget',
++  genUiSvgTitle: 'Vector preview',
++  genUiEmpty: 'Widget content is empty.',
++  genUiLoading: 'Building interactive view...',
++  genUiRenderFail: 'Interactive view encountered a runtime error.',
+   toolSearchIntro: 'Searching for',
+   messageSearching: 'Searching...',
+   imageSearching: 'Searching by image...',
+@@ -69,11 +108,30 @@ export const en = {
    toolFindFailTooltip: 'No related content found',
    readingLink: 'Reading',
    commonNetworkErrorToast: 'Network Error. Please check your network status.',
@@ -7040,7 +7721,7 @@ index 2d49027..689491e 100644
    unknownError: 'Unknown error',
    replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
    messageThinkDuration: 'Thought for {count} second',
-@@ -99,6 +143,7 @@ export const en = {
+@@ -99,6 +157,7 @@ export const en = {
    settingsLocationRegion: 'Select country or region',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
@@ -7048,7 +7729,7 @@ index 2d49027..689491e 100644
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
    avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
    avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
-@@ -119,8 +164,10 @@ export const en = {
+@@ -119,8 +178,10 @@ export const en = {
      'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
    historyImportedOne: 'Imported 1 chat',
    historyImported: 'Imported {count} chats',
@@ -7061,7 +7742,7 @@ index 2d49027..689491e 100644
    historyExportFailed: 'Export failed: {message}',
    exportAllLabel: 'Export all chats',
    historyExportDescription:
-@@ -147,6 +194,9 @@ export const en = {
+@@ -147,6 +208,9 @@ export const en = {
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
@@ -7071,7 +7752,7 @@ index 2d49027..689491e 100644
    uploadFileStatusUploading: 'Uploading...',
    uploadServerBusy: 'Server busy',
    uploadParseFailed: 'Parsing failed',
-@@ -154,7 +204,11 @@ export const en = {
+@@ -154,7 +218,11 @@ export const en = {
    uploadStorageLimit: 'Uploaded file storage limit reached ({limit} GB). ',
    uploadDeleteFiles: 'Delete files',
    dragFileToUpload: 'Drop files here to upload',
@@ -7084,7 +7765,7 @@ index 2d49027..689491e 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -174,8 +228,24 @@ export const en = {
+@@ -174,8 +242,24 @@ export const en = {
    ttsStop: 'Stop reading',
    ttsUnavailable: 'This answer cannot be read aloud right now',
    ttsFailed: 'Failed to read aloud. Please try again later.',
@@ -7110,7 +7791,7 @@ index 2d49027..689491e 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..b2f79f4 100644
+index d99f058..8943175 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -3,6 +3,10 @@ export const zh = {
@@ -7161,7 +7842,7 @@ index d99f058..b2f79f4 100644
    copy: '复制',
    copied: '已复制',
    copyFailed: '复制失败，请长按或选中文本后复制',
-@@ -38,6 +59,10 @@ export const zh = {
+@@ -38,12 +59,30 @@ export const zh = {
    previousVersion: '上一个版本',
    nextVersion: '下一个版本',
    searchResult: '搜索结果',
@@ -7172,7 +7853,27 @@ index d99f058..b2f79f4 100644
    mermaidDiagram: '图表',
    mermaidCode: '代码',
    mermaidEmpty: '图表为空',
-@@ -66,9 +91,28 @@ export const zh = {
+   mermaidLoading: '图表生成中...',
+   mermaidRenderFail: '渲染失败',
+   mermaidSwitchLabel: 'Mermaid 图表与代码切换',
++  genUiPreview: '交互视图',
++  genUiSvgPreview: '矢量图',
++  genUiSwitchLabel: '交互视图与代码切换',
++  genUiReset: '重置',
++  genUiDownloadSvg: '导出 SVG',
++  genUiRefine: '✨ 精修',
++  genUiRefining: '深度精修中...',
++  genUiRefineDone: '已完成深度精修',
++  genUiRefineFailed: '精修失败，请重试',
++  genUiTitle: '交互式视图',
++  genUiSvgTitle: '矢量图形预览',
++  genUiEmpty: '视图内容为空',
++  genUiLoading: '交互视图构建中...',
++  genUiRenderFail: '交互视图运行出错',
+   toolSearchIntro: '搜索',
+   messageSearching: '搜索中...',
+   imageSearching: '图像搜索中...',
+@@ -66,9 +105,28 @@ export const zh = {
    readingLink: '正在阅读',
    commonNetworkErrorToast: '网络异常，请检查你的网络状况',
    replyInvalidApiKey: 'API Key 无效或已被删除，请更换后重试',
@@ -7201,7 +7902,7 @@ index d99f058..b2f79f4 100644
    unknownError: '未知错误',
    replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
    messageThinkDuration: '已思考（用时 {count} 秒）',
-@@ -94,6 +138,7 @@ export const zh = {
+@@ -94,6 +152,7 @@ export const zh = {
    settingsLocationRegion: '请选择国家或地区',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
@@ -7209,7 +7910,7 @@ index d99f058..b2f79f4 100644
    avatarMenuSettingsDialogThemeItemLabel: '主题',
    avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
    avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
-@@ -112,8 +157,10 @@ export const zh = {
+@@ -112,8 +171,10 @@ export const zh = {
    historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
    historyImportedOne: '已导入 1 个对话',
    historyImported: '已导入 {count} 个对话',
@@ -7222,7 +7923,7 @@ index d99f058..b2f79f4 100644
    historyExportFailed: '导出失败：{message}',
    exportAllLabel: '导出所有历史对话',
    historyExportDescription:
-@@ -130,7 +177,7 @@ export const zh = {
+@@ -130,7 +191,7 @@ export const zh = {
      '上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。',
    uploadFileStatusFailed: '上传失败',
    uploadRetry: '{message}，点击重试',
@@ -7231,7 +7932,7 @@ index d99f058..b2f79f4 100644
    deactivatedThinkTooltip: '先思考后回答，解决推理问题',
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
-@@ -139,6 +186,9 @@ export const zh = {
+@@ -139,6 +200,9 @@ export const zh = {
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
@@ -7241,7 +7942,7 @@ index d99f058..b2f79f4 100644
    uploadFileStatusUploading: '上传中...',
    uploadServerBusy: '服务器繁忙',
    uploadParseFailed: '解析失败',
-@@ -146,7 +196,11 @@ export const zh = {
+@@ -146,7 +210,11 @@ export const zh = {
    uploadStorageLimit: '已上传文件占用空间达到上限（{limit}GB），可 ',
    uploadDeleteFiles: '删除文件',
    dragFileToUpload: '文件拖动到此处即可上传',
@@ -7254,7 +7955,7 @@ index d99f058..b2f79f4 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
-@@ -165,6 +219,21 @@ export const zh = {
+@@ -165,6 +233,21 @@ export const zh = {
    ttsStop: '停止朗读',
    ttsUnavailable: '这条回答暂时无法朗读',
    ttsFailed: '朗读失败，请稍后再试',
@@ -8800,6 +9501,201 @@ index 0000000..029c031
 +
 +export const useFileVersion = (): number =>
 +  useSyncExternalStore(subscribe, () => version, () => version)
+diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
+new file mode 100644
+index 0000000..35f8971
+--- /dev/null
++++ b/src/services/chat/generativeUi.ts
+@@ -0,0 +1,189 @@
++/**
++ * 实验性功能：Generative UI（生成式交互界面与矢量图）。
++ * - ```svg：白板风格矢量示意图，支持流式「一笔一画」实时渲染；
++ * - ```ui：交互式可调参组件，内置 window.DSUI.plot / controls / readout；
++ * - 支持对任意已生成视图发起一键深度思考精修（in-place 替换）。
++ * 配置仅保存在浏览器 localStorage，不修改 IndexedDB 结构。
++ */
++
++export const GENERATIVE_UI_KEY = 'chat-demo:generative-ui'
++
++export type GenerativeUiConfig = {
++  enabled: boolean
++}
++
++export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
++
++export const DEFAULT_GENERATIVE_UI: GenerativeUiConfig = {
++  enabled: true,
++}
++
++const defaultStorage = (): StorageLike | undefined => {
++  try {
++    return typeof localStorage === 'undefined' ? undefined : localStorage
++  } catch {
++    return undefined
++  }
++}
++
++export const normalizeGenerativeUi = (raw: unknown): GenerativeUiConfig => {
++  if (raw === null || typeof raw !== 'object') {
++    return { ...DEFAULT_GENERATIVE_UI }
++  }
++  const obj = raw as Record<string, unknown>
++  return {
++    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_GENERATIVE_UI.enabled,
++  }
++}
++
++export const loadGenerativeUi = (
++  storage: StorageLike | undefined = defaultStorage()
++): GenerativeUiConfig => {
++  try {
++    const raw = storage?.getItem(GENERATIVE_UI_KEY)
++    if (!raw) return { ...DEFAULT_GENERATIVE_UI }
++    return normalizeGenerativeUi(JSON.parse(raw))
++  } catch {
++    return { ...DEFAULT_GENERATIVE_UI }
++  }
++}
++
++export const saveGenerativeUi = (
++  patch: Partial<GenerativeUiConfig>,
++  storage: StorageLike | undefined = defaultStorage()
++): GenerativeUiConfig => {
++  const prev = loadGenerativeUi(storage)
++  const next = normalizeGenerativeUi({ ...prev, ...patch })
++  try {
++    storage?.setItem(GENERATIVE_UI_KEY, JSON.stringify(next))
++  } catch {
++    // 无痕或存储受限时忽略持久化失败
++  }
++  return next
++}
++
++export const GENERATIVE_UI_SYSTEM_PROMPT = [
++  '【内嵌矢量图与交互组件（Generative UI）能力】',
++  '先判是否需要画图：纯文字定义、简单算术、常规代码问答不要画图；仅当存在「空间几何/受力/场线」「≥3 步流程或递归」「参数变化引起曲线或状态联动」时才出图。',
++  '',
++  '【严格四路分流】',
++  '1. 纯拓扑流程图 / 时序图 / 状态机 → ```mermaid（最快不重叠）。',
++  '2. 静态物理/电路/几何/矢量示意图 → 直接输出 ```svg（前端按一笔一画实时流式渲染）。',
++  '3. 函数曲线 / 波形 / 参数仿真 → ```ui 调用内置 DSUI.controls + DSUI.plot + DSUI.readout。',
++  '4. 算法分步 / 递归树 / 暂态过程 → ```ui 调用内置 DSUI.controls(type:"stepper") + DSUI.diagram(layout:"tree"|"flow-h"|"flow-v" 或 col/row)。',
++  '',
++  '【```svg 340px 黄金画布规范（大方、醒目、一笔一画）】',
++  '- 统一视口宽度 viewBox="0 0 340 H"（桌面端会自动等比放大约 1.8x，主体占满 75%+，四周留 18px 边距）。',
++  '- 在 340 宽下：坐标轴/骨架用 stroke="currentColor" stroke-opacity=".55" stroke-width="1.6"；主矢量/重点路径用 stroke="var(--ui-accent)"（或 var(--ui-amber)/var(--ui-danger)/var(--ui-teal)）stroke-width="2.4" 配 <defs><marker> 实心箭头；辅助虚线 stroke-dasharray="4 3"；节点填色用 fill="var(--ui-accent)" fill-opacity=".13"。',
++  '- 文字使用 fill="currentColor"（或 var(--ui-accent)），主符号 font-size="13"~15 加粗，辅助标签 10.5~12，绝不硬编码纯黑/纯白底色；单图不超过 3 种主色。',
++  '- 按白板作图顺序输出：<defs> → 坐标轴/导线/骨架 → 虚线辅助线 → 主矢量与夹角弧 → 文字标签（10–24 个元素）。',
++  '',
++  '【```ui 交互组件规范（内置 DSUI v2 引擎，15–30 行极速完成）】',
++  '沙箱已内置 .ui-card/.ui-stage/.ui-readout/.ui-panel 样式与 window.DSUI（语义色：accent, teal, success, amber, danger, purple, muted），**不要手写 CSS、不要手写 Canvas 坐标轴/滑块样板、不要用 ```html、禁止外网/CDN**：',
++  '- DSUI.plot(sel, { x:[min,max], y:[min,max], xPiTicks?:bool, xLabel?, yLabel?, curves:[{fn:x=>y, color?, width?, dashed?, fill?, label?} | {y:c, dashed?, label?} | {parametric:t=>[x,y], t:[0,6.28]}], points:[{x,y,color?,label?,dashedToAxes?}], vectors:[{from:[x1,y1],to:[x2,y2],color?,label?}] })',
++  '- DSUI.controls(sel, { key:{label, min, max, step, value, unit?, marks?:[{value,label}]} | {type:"stepper", steps:["步骤1","步骤2"...]} | {type:"select", options, value} | {type:"toggle", value} }, s => { ... }, { reset?:true, play?:"key" })',
++  '- DSUI.readout(sel, [{ eq:"y = A\\cdot\\sin(\\omega x + \\varphi)" }, { label:"T", value:"6.28" }])（自动美化上下标、希腊字母与 \\frac{a}{b} 分式）',
++  '- DSUI.diagram(sel, { layout?:"flow-h"|"flow-v"|"tree", title?, nodes:[{id, label, sub?, color?, col?, row?, x?, y?, shape?:"rect"|"pill"|"circle"|"diamond"}], edges:[{from,to,label?,color?,dashed?,curve?}], vectors:[...], shapes:[...] })（缺省 x/y 自动居中布局并自动裁剪画布高度）',
++].join('\n')
++
++export const appendGenerativeUiPrompt = (
++  baseSystem: string | undefined,
++  config: GenerativeUiConfig
++): string | undefined => {
++  if (!config.enabled) {
++    return baseSystem
++  }
++  return baseSystem
++    ? `${baseSystem}\n\n${GENERATIVE_UI_SYSTEM_PROMPT}`
++    : GENERATIVE_UI_SYSTEM_PROMPT
++}
++
++export const resolveGenerativeUiPrompt = (
++  baseSystem: string | undefined,
++  storage: StorageLike | undefined = defaultStorage()
++): string | undefined => appendGenerativeUiPrompt(baseSystem, loadGenerativeUi(storage))
++
++/** 构建「一键深度精修」提示词：仅针对当前这张图做物理/数学核查与高质量重绘。 */
++export const buildRefineWidgetPrompt = ({
++  kind,
++  code,
++  question,
++  answerContext,
++}: {
++  kind: 'ui' | 'svg' | 'html'
++  code: string
++  question?: string
++  answerContext?: string
++}): string => {
++  const targetLang = kind === 'svg' ? 'svg' : 'ui'
++  const contextSnippet = answerContext ? answerContext.slice(0, 1200) : ''
++  const parts = [
++    '请作为物理/数学与可视化专家，对下面这张已生成的图进行**深度核查与高质量重绘**。',
++    '',
++    '必须重点检查并修正：',
++    '1. **科学/物理/数学严格正确**：检查矢量方向、右手定则/叉乘方向（如垂直于平面需用透视三维平面或 ⊙/⊗ 符号明确标出）、公式符号、夹角与几何关系，修正任何概念错误。',
++    '2. **构图大方清晰（340px 黄金画布白板风格）**：若是 SVG 请使用紧凑 viewBox="0 0 340 H"（字体 11–14px、主矢量 2.4px、currentColor + fill-opacity=".13"），主体占画面 75%+、不留大片死白；补全缺失的关键元素（如弯曲导线、参考平面、夹角弧线、直角符号、坐标轴等）。',
++    '3. **零重叠与深浅主题兼容**：字号醒目（主符号 18–22px，注释 14–16px），文字全部放在线条外侧空白处；配色使用 var(--ui-text) / var(--ui-text-muted) / var(--ui-accent) / var(--ui-amber) / var(--ui-danger) / var(--ui-success) / var(--ui-surface)，不要硬编码纯黑纯白；禁止外网 CDN。',
++    `4. **输出格式**：只输出一个完整的 \`\`\`${targetLang} 代码块，不要输出额外解释文字。`,
++  ]
++  if (question) {
++    parts.push('', `【用户原始问题】\n${question.slice(0, 600)}`)
++  }
++  if (contextSnippet) {
++    parts.push('', `【回答正文节选】\n${contextSnippet}`)
++  }
++  parts.push('', `【待精修的当前代码】\n\`\`\`${targetLang}\n${code}\n\`\`\``)
++  return parts.join('\n')
++}
++
++/** 从精修回复中提取新的代码块内容。 */
++export const extractRefinedCodeBlock = (
++  responseText: string,
++  fallbackKind: 'ui' | 'svg' | 'html'
++): { lang: string; code: string } | null => {
++  if (!responseText) return null
++  const fenceRe = /```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```/gu
++  let match: RegExpExecArray | null
++  let firstAny: { lang: string; code: string } | null = null
++  while ((match = fenceRe.exec(responseText)) !== null) {
++    const lang = (match[1] || '').trim().toLowerCase()
++    const body = match[2].trim()
++    if (!body) continue
++    if (!firstAny) firstAny = { lang: lang || (fallbackKind === 'svg' ? 'svg' : 'ui'), code: body }
++    if (lang === 'svg' || lang === 'ui' || lang === 'genui' || lang === 'widget' || lang === 'html') {
++      return { lang, code: body }
++    }
++  }
++  if (firstAny) return firstAny
++  // 兜底：若模型忘记写围栏但直接输出了 <svg>...</svg>
++  const svgMatch = /<svg\b[\s\S]*<\/svg\s*>/iu.exec(responseText)
++  if (svgMatch) {
++    return { lang: 'svg', code: svgMatch[0].trim() }
++  }
++  return null
++}
++
++/** 在 Markdown 正文中定位并原地替换指定代码块，不改动周围正文。 */
++export const replaceCodeBlockInMarkdown = (
++  markdown: string,
++  oldCode: string,
++  newCode: string,
++  newLang?: string
++): string | null => {
++  const normalizedTarget = oldCode.replace(/\r\n/gu, '\n').trim()
++  if (!normalizedTarget) return null
++  const fenceRe = /(^|\r?\n)([ \t]*```)([a-zA-Z0-9_-]*)([^\r\n]*\r?\n)([\s\S]*?)(\r?\n[ \t]*```(?=[ \t]*(?:\r?\n|$)))/gu
++  let replaced = false
++  const updated = markdown.replace(
++    fenceRe,
++    (full, lead, openFence, lang, restHeader, body, closeFence) => {
++      if (replaced) return full
++      const normalizedBody = String(body).replace(/\r\n/gu, '\n').trim()
++      if (normalizedBody !== normalizedTarget) return full
++      replaced = true
++      const nextLang = newLang ?? lang
++      return `${lead}${openFence}${nextLang}${restHeader}${newCode.trim()}${closeFence}`
++    }
++  )
++  return replaced ? updated : null
++}
 diff --git a/src/services/chat/history/format.ts b/src/services/chat/history/format.ts
 index 4859abf..7ac1d4a 100644
 --- a/src/services/chat/history/format.ts
@@ -9102,10 +9998,10 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..6e8a4f5 100644
+index 4e37a75..ce1127e 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -3,16 +3,28 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+@@ -3,16 +3,35 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
  import { createId } from '../../utils/id.js'
  import { ApiError, streamMessage } from '../api/client.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
@@ -9132,10 +10028,17 @@ index 4e37a75..6e8a4f5 100644
  import { useSettings } from '../settings.js'
  import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 +import { resolveSystemPrompt } from './customInstructions.js'
++import {
++  appendGenerativeUiPrompt,
++  buildRefineWidgetPrompt,
++  extractRefinedCodeBlock,
++  replaceCodeBlockInMarkdown,
++  resolveGenerativeUiPrompt,
++} from './generativeUi.js'
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,10 +34,12 @@ import {
+@@ -22,10 +41,12 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -9148,7 +10051,7 @@ index 4e37a75..6e8a4f5 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -51,6 +65,15 @@ const SAFETY_CHECK = { level: 'high' } as const
+@@ -51,6 +72,15 @@ const SAFETY_CHECK = { level: 'high' } as const
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
  const FILE_RETRY_BASE_DELAY = 1000
@@ -9164,7 +10067,7 @@ index 4e37a75..6e8a4f5 100644
  
  /** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
  const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-@@ -104,6 +127,23 @@ const getSession = (id: string) => {
+@@ -104,6 +134,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -9188,7 +10091,7 @@ index 4e37a75..6e8a4f5 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +156,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +163,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -9203,7 +10106,7 @@ index 4e37a75..6e8a4f5 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +234,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +241,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -9212,7 +10115,7 @@ index 4e37a75..6e8a4f5 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -214,7 +262,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +269,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -9236,7 +10139,7 @@ index 4e37a75..6e8a4f5 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -225,9 +288,14 @@ const persist = (sessionId: string) => {
+@@ -225,9 +295,14 @@ const persist = (sessionId: string) => {
    }
  }
  
@@ -9253,7 +10156,7 @@ index 4e37a75..6e8a4f5 100644
    }
  }
  
-@@ -295,6 +363,250 @@ const settleInterrupted = (session: Session): Session => {
+@@ -295,6 +370,250 @@ const settleInterrupted = (session: Session): Session => {
    }
  }
  
@@ -9504,7 +10407,7 @@ index 4e37a75..6e8a4f5 100644
  export const initChat = (): Promise<void> => {
    if (get().ready) {
      return Promise.resolve()
-@@ -306,6 +618,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +625,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -9512,7 +10415,7 @@ index 4e37a75..6e8a4f5 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -423,6 +736,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +743,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -9520,7 +10423,7 @@ index 4e37a75..6e8a4f5 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +777,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +784,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -9595,7 +10498,7 @@ index 4e37a75..6e8a4f5 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +853,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +860,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -9705,7 +10608,7 @@ index 4e37a75..6e8a4f5 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -561,6 +1032,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1039,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -9724,7 +10627,7 @@ index 4e37a75..6e8a4f5 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1078,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1085,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -9733,7 +10636,7 @@ index 4e37a75..6e8a4f5 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1087,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1094,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -9741,7 +10644,7 @@ index 4e37a75..6e8a4f5 100644
      })),
      createdAt: now,
    }
-@@ -694,6 +1178,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1185,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -9786,7 +10689,7 @@ index 4e37a75..6e8a4f5 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -917,6 +1439,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1446,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -9818,7 +10721,7 @@ index 4e37a75..6e8a4f5 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,10 +1526,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,10 +1533,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -9896,7 +10799,7 @@ index 4e37a75..6e8a4f5 100644
   */
  const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
    const controller = new AbortController()
-@@ -998,6 +1612,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -998,6 +1619,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
      updateReply(sessionId, reply)
    }
    streamFlushes.set(sessionId, flush)
@@ -9905,7 +10808,7 @@ index 4e37a75..6e8a4f5 100644
  
    try {
      for (let attempt = 0; ; attempt += 1) {
-@@ -1007,6 +1623,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1007,6 +1630,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        try {
          const prepared = await prepareFiles(sessionId, request, controller.signal)
          preparing = false
@@ -9913,7 +10816,7 @@ index 4e37a75..6e8a4f5 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1021,17 +1638,22 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1021,17 +1645,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            initial.thinking ?? false,
            latestReminder
          )
@@ -9923,7 +10826,9 @@ index 4e37a75..6e8a4f5 100644
            {
              model: initial.model ?? MODEL,
 -            system: SYSTEM_PROMPT,
-+            system: resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt),
++            system: resolveGenerativeUiPrompt(
++              resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt)
++            ),
              messages,
              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
 -            safety_check: SAFETY_CHECK,
@@ -9941,7 +10846,7 @@ index 4e37a75..6e8a4f5 100644
            controller.signal
          )
          const blockIndexes = new Map<number, number>()
-@@ -1057,12 +1679,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1057,12 +1688,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            }
          }
          reply = settleReply(reply, 'done', Date.now())
@@ -9978,7 +10883,7 @@ index 4e37a75..6e8a4f5 100644
          if (preparing) {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'upload',
-@@ -1072,6 +1718,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +1727,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -9991,7 +10896,7 @@ index 4e37a75..6e8a4f5 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1089,12 +1741,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1089,12 +1750,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            // 已收到 message_delta 的结束原因，只是缺了结尾的 message_stop
            reply = settleReply(reply, 'done', Date.now())
          } else if (error instanceof ApiError) {
@@ -10063,6 +10968,80 @@ index 4e37a75..6e8a4f5 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
+@@ -1117,3 +1831,73 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+     persist(sessionId)
+   }
+ }
++
++/**
++ * 对单张 Generative UI 视图发起一键「深度思考精修」：
++ * 单独开启 thinking 核查物理/数学正确性与构图并原地替换该代码块，不打扰主对话模式。
++ */
++export const refineGenerativeUiBlock = async (
++  sessionId: string,
++  messageId: string,
++  oldCode: string,
++  kind: 'ui' | 'svg' | 'html',
++  signal?: AbortSignal
++): Promise<boolean> => {
++  const session = getSession(sessionId)
++  if (!session) return false
++  const target = session.messages.find(
++    (m): m is AssistantMessage => m.id === messageId && m.role === 'assistant'
++  )
++  if (!target) return false
++  const parent = target.parentId
++    ? session.messages.find((m) => m.id === target.parentId && m.role === 'user')
++    : undefined
++  const question = parent && parent.role === 'user' ? parent.content : undefined
++  const answerContext = getReplyText(target)
++  const prompt = buildRefineWidgetPrompt({ kind, code: oldCode, question, answerContext })
++
++  const events = streamMessage(
++    useSettings.getState().apiKey ?? '',
++    {
++      model: target.model ?? MODEL,
++      system: appendGenerativeUiPrompt(SYSTEM_PROMPT, { enabled: true }),
++      messages: [{ role: 'user', content: prompt }],
++      thinking: { type: 'enabled' },
++    } as CreateMessageRequest,
++    signal ?? new AbortController().signal
++  )
++
++  let output = ''
++  for await (const event of events) {
++    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
++      output += event.delta.text
++    }
++  }
++
++  const extracted = extractRefinedCodeBlock(output, kind)
++  if (!extracted) return false
++
++  // 重新从最新会话中定位并原地替换对应文本块里的代码围栏
++  const latestSession = getSession(sessionId)
++  const latestTarget = latestSession?.messages.find(
++    (m): m is AssistantMessage => m.id === messageId && m.role === 'assistant'
++  )
++  if (!latestTarget) return false
++
++  let didReplace = false
++  const nextBlocks = latestTarget.blocks.map((block) => {
++    if (didReplace || block.type !== 'text') return block
++    const replaced = replaceCodeBlockInMarkdown(block.text, oldCode, extracted.code, extracted.lang)
++    if (replaced !== null) {
++      didReplace = true
++      return { ...block, text: replaced }
++    }
++    return block
++  })
++  if (!didReplace) return false
++
++  updateReply(sessionId, { ...latestTarget, blocks: nextBlocks })
++  updateSession(sessionId, (s) => ({ ...s, updatedAt: Date.now() }))
++  persist(sessionId)
++  return true
++}
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
 index 0000000..32f69f8
@@ -11628,6 +12607,2102 @@ index 0000000..51983a4
 +/** 自动同步入口：所有网络抓取与合并都在共享串行锁内完成。 */
 +export const autoSyncWebSessions = (): Promise<{ changed: boolean; counts?: Counts }> =>
 +  runWebSyncExclusive(autoSyncCore)
+diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
+new file mode 100644
+index 0000000..7f6640a
+--- /dev/null
++++ b/src/services/markdown/generativeUiRunner.ts
+@@ -0,0 +1,2090 @@
++/**
++ * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
++ *
++ * 架构对齐 ChatGPT DIL v2 核心工程机制：
++ * 1. 纯 SVG 走 `<img src="data:image/svg+xml;charset=utf-8,...">` + `aspect-ratio` 锁定，
++ *    零 iframe、零脚本执行风险、流式一笔一画 60fps 零布局抖动；
++ * 2. 交互组件运行于 `sandbox="allow-scripts"`（无 `allow-same-origin`）+ `connect-src 'none'` 隔离沙箱；
++ * 3. 内置 DSUI v2 微引擎：`DSUI.plot`、`DSUI.controls`（含 stepper 与 marks）、
++ *    `DSUI.readout`（轻量数学排版）、`DSUI.diagram`（自动布局 + Auto-Fit），
++ *    每个图形项独立 `try/catch` 容错边界（`__dilSafe` 风格），并支持 `view_state` 状态持久化。
++ */
++
++export type GenerativeUiKind = 'ui' | 'svg' | 'html'
++
++export type GenerativeUiBlockSpec = {
++  kind: GenerativeUiKind
++  defaultPreview: boolean
++}
++
++export const GENERATIVE_UI_SANDBOX = 'allow-scripts'
++
++export const GENERATIVE_UI_CSP = [
++  "default-src 'none'",
++  "script-src 'unsafe-inline'",
++  "style-src 'unsafe-inline'",
++  'img-src data: blob:',
++  'font-src data:',
++  "connect-src 'none'",
++  "form-action 'none'",
++  "base-uri 'none'",
++].join('; ')
++
++const UI_LANGS = new Set(['ui', 'genui', 'widget', 'interactive', 'interactive-svg'])
++
++/** 判断一段 html 代码是否像自包含的交互组件/可视化页面（而非简短 HTML 教学片段）。 */
++export const looksLikeInteractiveHtml = (code: string): boolean => {
++  if (!code) return false
++  const hasScript = /<script\b/iu.test(code)
++  const hasVisualOrControl = /<(?:canvas|svg|input|select|button)\b/iu.test(code)
++  const isDoc = /^\s*(?:<!doctype\s+html\b|<html\b)/iu.test(code)
++  if (hasScript && (hasVisualOrControl || isDoc)) return true
++  if (isDoc && hasVisualOrControl && /<style\b/iu.test(code)) return true
++  return false
++}
++
++/** 识别代码块是否支持 Generative UI 渲染。 */
++export const classifyGenerativeUiBlock = (
++  infostring: string,
++  code = ''
++): GenerativeUiBlockSpec | null => {
++  const lang = infostring.trim().split(/\s+/u)[0]?.toLowerCase() ?? ''
++  if (!lang) return null
++  if (UI_LANGS.has(lang)) {
++    return { kind: 'ui', defaultPreview: true }
++  }
++  if (lang === 'svg') {
++    return { kind: 'svg', defaultPreview: true }
++  }
++  if (lang === 'html') {
++    return { kind: 'html', defaultPreview: looksLikeInteractiveHtml(code) }
++  }
++  return null
++}
++
++const VOID_SVG_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link'])
++
++/**
++ * 从流式输出中的半截 SVG 文本里提取可安全渲染的完整 SVG 片段：
++ * - 去掉末尾尚未闭合的半截标签（如 `<line x1="10`）；
++ * - 按标签栈补齐所有未闭合父标签（含 `</svg>`），实现零报错、一笔一画实时流式渲染。
++ */
++export const extractStreamingSvg = (raw: string): string | null => {
++  if (!raw) return null
++  const startMatch = /<svg\b[^>]*>/iu.exec(raw)
++  if (!startMatch) return null
++  const fromSvg = raw.slice(startMatch.index)
++  const closedMatch = /<\/svg\s*>/iu.exec(fromSvg)
++  if (closedMatch) {
++    return fromSvg.slice(0, closedMatch.index + closedMatch[0].length)
++  }
++
++  const lastGt = fromSvg.lastIndexOf('>')
++  if (lastGt < startMatch[0].length - 1) return null
++  let slice = fromSvg.slice(0, lastGt + 1)
++
++  const openStyle = slice.search(/<style\b[^>]*>(?![\s\S]*<\/style\s*>)/iu)
++  if (openStyle >= 0) {
++    slice = slice.slice(0, openStyle)
++  }
++
++  const stack: string[] = []
++  const tagRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w:-]*)(?:\s[^<>]*?)?(\/?)>/gu
++  let match: RegExpExecArray | null
++  while ((match = tagRe.exec(slice)) !== null) {
++    if (match[0].startsWith('<!--')) continue
++    const isClose = match[1] === '/'
++    const name = match[2]
++    const isSelfClose = match[3] === '/' || VOID_SVG_TAGS.has(name.toLowerCase())
++    if (isSelfClose) continue
++    if (!isClose) {
++      stack.push(name)
++    } else {
++      const lower = name.toLowerCase()
++      for (let i = stack.length - 1; i >= 0; i -= 1) {
++        if (stack[i].toLowerCase() === lower) {
++          stack.length = i
++          break
++        }
++      }
++    }
++  }
++
++  if (stack.length === 0) return slice
++  let suffix = ''
++  for (let i = stack.length - 1; i >= 0; i -= 1) {
++    suffix += `</${stack[i]}>`
++  }
++  return slice + suffix
++}
++
++/** 从 `<svg viewBox="minX minY w h">` 或 `width/height` 提取宽高比，用于首帧锁死 aspect-ratio 防抖动。 */
++export const parseSvgAspectRatio = (svg: string): { width: number; height: number } | null => {
++  const openTag = /<svg\b[^>]*>/iu.exec(svg)?.[0]
++  if (!openTag) return null
++  const vb = /viewBox\s*=\s*["']\s*([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)\s*["']/iu.exec(
++    openTag
++  )
++  if (vb) {
++    const w = Number(vb[3])
++    const h = Number(vb[4])
++    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
++      return { width: w, height: h }
++    }
++  }
++  const wm = /\bwidth\s*=\s*["']\s*(\d*\.?\d+)(?:px)?\s*["']/iu.exec(openTag)
++  const hm = /\bheight\s*=\s*["']\s*(\d*\.?\d+)(?:px)?\s*["']/iu.exec(openTag)
++  if (wm && hm) {
++    const w = Number(wm[1])
++    const h = Number(hm[1])
++    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
++      return { width: w, height: h }
++    }
++  }
++  return null
++}
++
++/**
++ * 将 SVG 序列化为可直接挂在 `<img src="data:image/svg+xml;charset=utf-8,...">` 的安全 Data URI：
++ * - 补齐 xmlns，剥离 `<script>` 与内联事件属性；
++ * - 注入当前明暗主题的 `color`（使 `currentColor` 生效）与 `--ui-*` 变量及文字防压线描边光晕。
++ */
++export const buildSvgDataUri = (svg: string, dark: boolean): string => {
++  const sanitized = svg
++    .replace(/<script\b[\s\S]*?<\/script\s*>/giu, '')
++    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/giu, '')
++
++  const vars = dark
++    ? [
++        '--ui-bg:#1b1b1c',
++        '--ui-stage-bg:#15161a',
++        '--ui-surface:#252629',
++        '--ui-border:rgba(255,255,255,0.14)',
++        '--ui-text:#f3f4f6',
++        '--ui-text-muted:#9ca3af',
++        '--ui-accent:#679efe',
++        '--ui-accent-soft:rgba(103,158,254,0.16)',
++        '--ui-teal:#2dd4bf',
++        '--ui-success:#4ed17e',
++        '--ui-amber:#fbbf24',
++        '--ui-danger:#f87171',
++        '--ui-purple:#a78bfa',
++      ].join(';')
++    : [
++        '--ui-bg:#ffffff',
++        '--ui-stage-bg:#fafbfc',
++        '--ui-surface:#f5f7fa',
++        '--ui-border:rgba(15,23,42,0.14)',
++        '--ui-text:#181a1f',
++        '--ui-text-muted:#61666b',
++        '--ui-accent:#3964fe',
++        '--ui-accent-soft:rgba(57,100,254,0.12)',
++        '--ui-teal:#0d9488',
++        '--ui-success:#16a34a',
++        '--ui-amber:#d97706',
++        '--ui-danger:#dc2626',
++        '--ui-purple:#7c3aed',
++      ].join(';')
++
++  const textColor = dark ? '#f3f4f6' : '#181a1f'
++  const haloColor = dark ? '#1b1b1c' : '#ffffff'
++  const themeStyle =
++    `<style>` +
++    `svg{${vars};color:${textColor};font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}` +
++    `text{paint-order:stroke fill;stroke:${haloColor};stroke-width:3px;stroke-linejoin:round;}` +
++    `</style>`
++
++  const withXmlns = sanitized.replace(/<svg\b([^>]*)>/iu, (full, attrs: string) => {
++    const hasXmlns = /\bxmlns\s*=/iu.test(attrs)
++    const open = hasXmlns ? full : `<svg xmlns="http://www.w3.org/2000/svg"${attrs}>`
++    return `${open}${themeStyle}`
++  })
++
++  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withXmlns)}`
++}
++
++/** 在流式阶段根据代码内容预估占位高度，减少完成挂载时的高度跳动。 */
++export const estimateWidgetPlaceholderHeight = (code: string): number => {
++  const hasPlot = /DSUI\.plot\s*\(/u.test(code)
++  const hasControls = /DSUI\.controls\s*\(/u.test(code)
++  const hasDiagram = /DSUI\.diagram\s*\(/u.test(code)
++  if (hasPlot && hasControls) return 460
++  if (hasDiagram && hasControls) return 420
++  if (hasPlot) return 320
++  if (hasDiagram) return 300
++  return 160
++}
++
++/** 防止序列化到内联 <script> 的 JSON 提前闭合 script 标签。 */
++const safeJsonForInlineScript = (value: unknown): string =>
++  JSON.stringify(value).replace(/</gu, '\\u003c').replace(/>/gu, '\\u003e')
++
++export const DSUI_COMPONENT_CSS = `
++.ui-card {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  width: 100%;
++}
++.ui-head {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++}
++.ui-title {
++  margin: 0;
++  font-size: 15px;
++  font-weight: 600;
++  color: var(--ui-text);
++  letter-spacing: 0.01em;
++}
++.ui-sub {
++  margin: 0;
++  font-size: 12.5px;
++  color: var(--ui-text-muted);
++}
++.ui-stage {
++  width: 100%;
++  border-radius: 12px;
++  border: 1px solid var(--ui-border);
++  background: var(--ui-stage-bg);
++  overflow: hidden;
++}
++.ui-stage canvas {
++  display: block;
++  width: 100%;
++}
++.ui-stage svg {
++  display: block;
++  width: 100%;
++  height: auto;
++}
++.ui-readout {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px 16px;
++  padding: 10px 14px;
++  border-radius: 10px;
++  border: 1px solid var(--ui-border);
++  background: var(--ui-surface);
++  font-family: var(--ui-mono);
++  font-size: 13px;
++  color: var(--ui-text-muted);
++}
++.ui-readout .ui-eq {
++  color: var(--ui-accent);
++  font-family: 'Cambria Math', 'STIX Two Math', Georgia, var(--ui-font);
++  font-weight: 500;
++  font-size: 15px;
++  letter-spacing: 0.01em;
++}
++.ui-readout b {
++  color: var(--ui-text);
++  font-weight: 600;
++}
++.ui-math var {
++  font-style: italic;
++}
++.ui-math sup, .ui-math sub {
++  font-size: 0.72em;
++  line-height: 0;
++}
++.ui-frac {
++  display: inline-flex;
++  flex-direction: column;
++  align-items: center;
++  vertical-align: middle;
++  margin: 0 2px;
++  font-size: 0.84em;
++  line-height: 1.1;
++}
++.ui-frac-num {
++  padding: 0 3px 1px;
++  border-bottom: 1px solid currentColor;
++}
++.ui-frac-den {
++  padding: 1px 3px 0;
++}
++.ui-panel {
++  display: flex;
++  flex-direction: column;
++  gap: 11px;
++  padding: 14px 16px;
++  border-radius: 12px;
++  border: 1px solid var(--ui-border);
++  background: var(--ui-surface);
++}
++.ui-ctrl {
++  display: grid;
++  grid-template-columns: minmax(82px, auto) 1fr minmax(62px, auto);
++  align-items: center;
++  gap: 12px;
++  font-size: 13px;
++}
++.ui-ctrl-name {
++  color: var(--ui-text-muted);
++  white-space: nowrap;
++}
++.ui-ctrl-val {
++  font-family: var(--ui-mono);
++  font-size: 12.5px;
++  font-weight: 600;
++  color: var(--ui-accent);
++  text-align: right;
++  white-space: nowrap;
++}
++.ui-slider-wrap {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  width: 100%;
++}
++.ui-marks {
++  position: relative;
++  height: 14px;
++  font-size: 10.5px;
++  color: var(--ui-text-muted);
++}
++.ui-mark {
++  position: absolute;
++  transform: translateX(-50%);
++  white-space: nowrap;
++}
++.ui-ctrl input[type="range"] {
++  -webkit-appearance: none;
++  appearance: none;
++  width: 100%;
++  height: 4px;
++  border-radius: 999px;
++  background: var(--ui-border);
++  outline: none;
++}
++.ui-ctrl input[type="range"]::-webkit-slider-thumb {
++  -webkit-appearance: none;
++  width: 15px;
++  height: 15px;
++  border-radius: 50%;
++  background: var(--ui-accent);
++  border: 2px solid var(--ui-bg);
++  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
++  cursor: pointer;
++}
++.ui-ctrl input[type="range"]::-moz-range-thumb {
++  width: 13px;
++  height: 13px;
++  border-radius: 50%;
++  background: var(--ui-accent);
++  border: 2px solid var(--ui-bg);
++  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
++  cursor: pointer;
++}
++.ui-stepper {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++.ui-stepper-bar {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 10px;
++}
++.ui-stepper-dots {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  flex-wrap: wrap;
++  justify-content: center;
++}
++.ui-stepper-dot {
++  width: 8px;
++  height: 8px;
++  border-radius: 999px;
++  padding: 0;
++  border: none;
++  background: var(--ui-border);
++  cursor: pointer;
++  transition: width 0.15s ease, background-color 0.15s ease;
++}
++.ui-stepper-dot[data-active="true"] {
++  width: 20px;
++  background: var(--ui-accent);
++}
++.ui-stepper-desc {
++  font-size: 13px;
++  color: var(--ui-text);
++  padding: 6px 10px;
++  border-radius: 8px;
++  background: var(--ui-bg);
++  border: 1px solid var(--ui-border);
++}
++.ui-btns {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  padding-top: 2px;
++}
++.ui-btn {
++  display: inline-flex;
++  align-items: center;
++  gap: 5px;
++  padding: 6px 12px;
++  border-radius: 8px;
++  border: 1px solid var(--ui-border);
++  background: var(--ui-bg);
++  color: var(--ui-text);
++  font-size: 12.5px;
++  font-weight: 500;
++  cursor: pointer;
++}
++.ui-btn:hover:not(:disabled) {
++  background: var(--ui-surface-hover);
++}
++.ui-btn:disabled {
++  opacity: 0.45;
++  cursor: default;
++}
++.ui-btn-primary {
++  background: var(--ui-accent-soft);
++  border-color: var(--ui-accent);
++  color: var(--ui-accent);
++}
++.ui-grid-2 {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
++  gap: 12px;
++}
++`
++
++export const DSUI_RUNTIME_SCRIPT = `
++(function(){
++  if (!window.DSUI) return;
++  var DSUI = window.DSUI;
++
++  // __dilSafe 风格单子项容错边界：单个曲线/节点/标注出错时跳过，绝不崩整张图
++  function safeRun(fn, fallback) {
++    try { return fn(); } catch (e) { return fallback; }
++  }
++
++  var PALETTE = {
++    light: {
++      bg: '#ffffff',
++      stage: '#fafbfc',
++      surface: '#f5f7fa',
++      grid: 'rgba(15, 23, 42, 0.07)',
++      axis: 'rgba(15, 23, 42, 0.36)',
++      border: 'rgba(15, 23, 42, 0.14)',
++      text: '#181a1f',
++      muted: '#61666b',
++      accent: '#3964fe',
++      accentSoft: 'rgba(57, 100, 254, 0.12)',
++      blue: '#3964fe',
++      teal: '#0d9488',
++      cyan: '#0891b2',
++      success: '#16a34a',
++      green: '#16a34a',
++      amber: '#d97706',
++      orange: '#ea580c',
++      danger: '#dc2626',
++      red: '#dc2626',
++      purple: '#7c3aed',
++      violet: '#7c3aed'
++    },
++    dark: {
++      bg: '#1b1b1c',
++      stage: '#15161a',
++      surface: '#24262b',
++      grid: 'rgba(255, 255, 255, 0.07)',
++      axis: 'rgba(255, 255, 255, 0.34)',
++      border: 'rgba(255, 255, 255, 0.14)',
++      text: '#f3f4f6',
++      muted: '#9ca3af',
++      accent: '#679efe',
++      accentSoft: 'rgba(103, 158, 254, 0.16)',
++      blue: '#679efe',
++      teal: '#2dd4bf',
++      cyan: '#38bdf8',
++      success: '#4ed17e',
++      green: '#4ed17e',
++      amber: '#fbbf24',
++      orange: '#fb923c',
++      danger: '#f87171',
++      red: '#f87171',
++      purple: '#a78bfa',
++      violet: '#a78bfa'
++    }
++  };
++
++  function theme() {
++    return DSUI.isDark() ? PALETTE.dark : PALETTE.light;
++  }
++
++  function resolveColor(c, fallback) {
++    var t = theme();
++    if (!c) return fallback ? resolveColor(fallback) : t.accent;
++    if (Object.prototype.hasOwnProperty.call(t, c)) return t[c];
++    return c;
++  }
++
++  function resolveTint(c) {
++    var dark = DSUI.isDark();
++    var map = {
++      accent: dark ? 'rgba(103,158,254,0.16)' : 'rgba(57,100,254,0.09)',
++      blue: dark ? 'rgba(103,158,254,0.16)' : 'rgba(57,100,254,0.09)',
++      teal: dark ? 'rgba(45,212,191,0.15)' : 'rgba(13,148,136,0.09)',
++      cyan: dark ? 'rgba(56,189,248,0.15)' : 'rgba(8,145,178,0.09)',
++      success: dark ? 'rgba(78,209,126,0.15)' : 'rgba(22,163,74,0.09)',
++      green: dark ? 'rgba(78,209,126,0.15)' : 'rgba(22,163,74,0.09)',
++      amber: dark ? 'rgba(251,191,36,0.16)' : 'rgba(217,119,6,0.10)',
++      orange: dark ? 'rgba(251,146,60,0.16)' : 'rgba(234,88,12,0.10)',
++      danger: dark ? 'rgba(248,113,113,0.16)' : 'rgba(220,38,38,0.09)',
++      red: dark ? 'rgba(248,113,113,0.16)' : 'rgba(220,38,38,0.09)',
++      purple: dark ? 'rgba(167,139,250,0.16)' : 'rgba(124,58,237,0.09)',
++      violet: dark ? 'rgba(167,139,250,0.16)' : 'rgba(124,58,237,0.09)'
++    };
++    if (c && Object.prototype.hasOwnProperty.call(map, c)) return map[c];
++    return theme().surface;
++  }
++
++  function resolveEl(target) {
++    if (!target) return document.getElementById('dsui-root') || document.body;
++    if (typeof target === 'string') {
++      return document.querySelector(target) || document.getElementById(target.replace(/^#/, ''));
++    }
++    return target;
++  }
++
++  function inferDigits(step, explicit) {
++    if (typeof explicit === 'number' && isFinite(explicit)) return explicit;
++    if (typeof step !== 'number' || !isFinite(step) || step <= 0) return 2;
++    var s = String(step);
++    var dot = s.indexOf('.');
++    return dot < 0 ? 0 : Math.min(4, s.length - dot - 1);
++  }
++
++  function formatNum(v, digits) {
++    if (typeof v !== 'number' || !isFinite(v)) return String(v);
++    var fixed = v.toFixed(digits);
++    return fixed === '-0' || fixed === '-0.0' || fixed === '-0.00' ? fixed.slice(1) : fixed;
++  }
++
++  function niceStep(range, targetTicks) {
++    var rough = range / Math.max(2, targetTicks || 6);
++    var pow = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
++    var norm = rough / pow;
++    var mult = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
++    return mult * pow;
++  }
++
++  function formatPiLabel(k, denom) {
++    if (k === 0) return '0';
++    var sign = k < 0 ? '−' : '';
++    var a = Math.abs(k);
++    if (denom === 1) return sign + (a === 1 ? 'π' : a + 'π');
++    if (a % denom === 0) {
++      var q = a / denom;
++      return sign + (q === 1 ? 'π' : q + 'π');
++    }
++    return sign + (a === 1 ? 'π/' + denom : a + 'π/' + denom);
++  }
++
++  function escHtml(s) {
++    return String(s)
++      .replace(/&/g, '&amp;')
++      .replace(/</g, '&lt;')
++      .replace(/>/g, '&gt;')
++      .replace(/"/g, '&quot;');
++  }
++
++  // 轻量数学公式美化器：将常见 LaTeX 符号、分数、上下标渲染为教科书排版
++  var BS = String.fromCharCode(92);
++  var MATH_SYMBOLS = {
++    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ',
++    epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π',
++    rho: 'ρ', sigma: 'σ', Sigma: 'Σ', tau: 'τ', phi: 'φ',
++    varphi: 'φ', Phi: 'Φ', omega: 'ω', Omega: 'Ω', infty: '∞',
++    cdot: '·', times: '×', pm: '±', approx: '≈', le: '≤',
++    ge: '≥', ne: '≠', to: '→', sin: 'sin', cos: 'cos',
++    tan: 'tan', ln: 'ln', log: 'log', exp: 'exp', sqrt: '√'
++  };
++  var FRAC_RE = new RegExp(BS + BS + 'frac' + BS + '{([^{}]+)' + BS + '}' + BS + '{([^{}]+)' + BS + '}', 'g');
++  var SUP_BRACE_RE = new RegExp(BS + '^' + BS + '{([^{}]+)' + BS + '}', 'g');
++  var SUP_SIMPLE_RE = new RegExp(BS + '^([a-zA-Z0-9+-]+)', 'g');
++  var SUB_BRACE_RE = new RegExp('_' + BS + '{([^{}]+)' + BS + '}', 'g');
++  var SUB_SIMPLE_RE = /_([a-zA-Z0-9]+)/g;
++
++  function formatMathHtml(raw) {
++    var s = escHtml(raw);
++    var keys = Object.keys(MATH_SYMBOLS);
++    for (var i = 0; i < keys.length; i++) {
++      var symRe = new RegExp(BS + BS + keys[i] + '(?![a-zA-Z])', 'g');
++      s = s.replace(symRe, MATH_SYMBOLS[keys[i]]);
++    }
++    s = s.replace(FRAC_RE, '<span class="ui-frac"><span class="ui-frac-num">$1</span><span class="ui-frac-den">$2</span></span>');
++    s = s.replace(SUP_BRACE_RE, '<sup>$1</sup>');
++    s = s.replace(SUP_SIMPLE_RE, '<sup>$1</sup>');
++    s = s.replace(SUB_BRACE_RE, '<sub>$1</sub>');
++    s = s.replace(SUB_SIMPLE_RE, '<sub>$1</sub>');
++    return '<span class="ui-math">' + s + '</span>';
++  }
++  DSUI.formatMath = formatMathHtml;
++
++  // ---- 1. DSUI.readout(target, items) ----
++  DSUI.readout = function(target, items) {
++    var el = resolveEl(target);
++    if (!el) return;
++    if (!el.classList.contains('ui-readout')) el.classList.add('ui-readout');
++    var list = Array.isArray(items) ? items : [items];
++    var html = [];
++    for (var i = 0; i < list.length; i++) {
++      safeRun(function() {
++        var item = list[i];
++        if (item === null || item === undefined) return;
++        if (typeof item === 'string') {
++          html.push('<span>' + formatMathHtml(item) + '</span>');
++        } else if (item.eq !== undefined || item.math !== undefined) {
++          html.push('<span class="ui-eq">' + formatMathHtml(item.eq !== undefined ? item.eq : item.math) + '</span>');
++        } else {
++          var col = item.color ? ' style="color:' + escHtml(resolveColor(item.color)) + '"' : '';
++          var lbl = item.label !== undefined ? item.label : (item.text || '');
++          var val = escHtml(item.value !== undefined ? item.value : '') + (item.unit ? ' ' + escHtml(item.unit) : '');
++          html.push('<span>' + formatMathHtml(lbl) + (lbl ? ' ' : '') + '<b' + col + '>' + val + '</b></span>');
++        }
++      });
++    }
++    el.innerHTML = html.join('');
++  };
++
++  function postViewState(state) {
++    try {
++      var copy = {};
++      var ks = Object.keys(state);
++      for (var i = 0; i < ks.length; i++) copy[ks[i]] = state[ks[i]];
++      window.parent.postMessage({ type: 'dsui:state', id: window.__DSUI_ID__, state: copy }, '*');
++    } catch (e) {}
++  }
++
++  // ---- 2. DSUI.controls(target, params, onChange, opts) ----
++  DSUI.controls = function(target, params, onChange, opts) {
++    var el = target === null ? null : resolveEl(target);
++    var options = opts || {};
++    var keys = Object.keys(params || {});
++    var restored = window.__DSUI_INITIAL_STATE__ && typeof window.__DSUI_INITIAL_STATE__ === 'object'
++      ? window.__DSUI_INITIAL_STATE__
++      : null;
++    var defaults = {};
++    var state = {};
++    var inputs = {};
++    var outputs = {};
++    var digitsMap = {};
++    var unitsMap = {};
++    var stepperUpdaters = {};
++
++    for (var i = 0; i < keys.length; i++) {
++      var k = keys[i];
++      var cfg = params[k] || {};
++      var initVal = cfg.type === 'stepper'
++        ? (typeof cfg.value === 'number' ? cfg.value : 0)
++        : (cfg.value !== undefined ? cfg.value : (cfg.min !== undefined ? cfg.min : 0));
++      defaults[k] = initVal;
++      state[k] = restored && Object.prototype.hasOwnProperty.call(restored, k) ? restored[k] : initVal;
++      digitsMap[k] = inferDigits(cfg.step, cfg.digits);
++      unitsMap[k] = cfg.unit ? ' ' + cfg.unit : '';
++    }
++
++    function notify(persistState) {
++      if (persistState) postViewState(state);
++      if (typeof onChange === 'function') {
++        try { onChange(state); } catch (err) {
++          window.parent.postMessage({ type: 'dsui:error', id: window.__DSUI_ID__, message: String(err && err.message || err) }, '*');
++        }
++      }
++    }
++
++    function syncDom() {
++      for (var j = 0; j < keys.length; j++) {
++        var key = keys[j];
++        var cfg = params[key] || {};
++        if (stepperUpdaters[key]) {
++          stepperUpdaters[key]();
++          continue;
++        }
++        var inp = inputs[key];
++        var out = outputs[key];
++        if (!inp) continue;
++        if (cfg.type === 'toggle' || cfg.type === 'checkbox') {
++          inp.checked = Boolean(state[key]);
++          if (out) out.textContent = state[key] ? '开' : '关';
++        } else if (cfg.type === 'select') {
++          inp.value = String(state[key]);
++        } else {
++          inp.value = String(state[key]);
++          if (out) out.textContent = formatNum(Number(state[key]), digitsMap[key]) + unitsMap[key];
++        }
++      }
++    }
++
++    var playing = false;
++    var rafId = null;
++    var lastTs = 0;
++    var playBtn = null;
++    var playSpec = typeof options.play === 'string'
++      ? { key: options.play, speed: 1.2, label: '播放动画' }
++      : (options.play && typeof options.play === 'object' ? options.play : null);
++
++    function stopPlay() {
++      playing = false;
++      if (rafId !== null) {
++        cancelAnimationFrame(rafId);
++        rafId = null;
++      }
++      if (playBtn && playSpec) {
++        playBtn.textContent = '▶ ' + (playSpec.label || '播放动画');
++        playBtn.classList.remove('ui-btn-primary');
++      }
++    }
++
++    function tick(ts) {
++      if (!playing || !playSpec) return;
++      var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
++      lastTs = ts;
++      var pk = playSpec.key;
++      var pcfg = params[pk] || {};
++      var pmin = typeof pcfg.min === 'number' ? pcfg.min : 0;
++      var pmax = typeof pcfg.max === 'number' ? pcfg.max : 6.28;
++      var speed = typeof playSpec.speed === 'number' ? playSpec.speed : (pmax - pmin) * 0.22;
++      var next = Number(state[pk]) + speed * dt;
++      if (next > pmax) next = pmin + ((next - pmax) % Math.max(1e-6, pmax - pmin));
++      state[pk] = next;
++      syncDom();
++      notify(false);
++      rafId = requestAnimationFrame(tick);
++    }
++
++    if (el) {
++      el.innerHTML = '';
++      if (!el.classList.contains('ui-panel')) el.classList.add('ui-panel');
++
++      for (var m = 0; m < keys.length; m++) {
++        (function(key) {
++          var cfg = params[key] || {};
++
++          if (cfg.type === 'stepper') {
++            var steps = Array.isArray(cfg.steps) ? cfg.steps : [];
++            var total = Math.max(1, steps.length || (cfg.max !== undefined ? cfg.max + 1 : 1));
++            var wrap = document.createElement('div');
++            wrap.className = 'ui-stepper';
++            var bar = document.createElement('div');
++            bar.className = 'ui-stepper-bar';
++
++            var prevBtn = document.createElement('button');
++            prevBtn.type = 'button';
++            prevBtn.className = 'ui-btn';
++            prevBtn.textContent = '◀ 上一步';
++
++            var dotsWrap = document.createElement('div');
++            dotsWrap.className = 'ui-stepper-dots';
++            var dotEls = [];
++            for (var di = 0; di < total; di++) {
++              (function(idx) {
++                var d = document.createElement('button');
++                d.type = 'button';
++                d.className = 'ui-stepper-dot';
++                d.setAttribute('aria-label', '步骤 ' + (idx + 1));
++                d.addEventListener('click', function() {
++                  state[key] = idx;
++                  updateStepper();
++                  notify(true);
++                });
++                dotEls.push(d);
++                dotsWrap.appendChild(d);
++              })(di);
++            }
++
++            var nextBtn = document.createElement('button');
++            nextBtn.type = 'button';
++            nextBtn.className = 'ui-btn';
++            nextBtn.textContent = '下一步 ▶';
++
++            var descEl = document.createElement('div');
++            descEl.className = 'ui-stepper-desc';
++
++            function updateStepper() {
++              var idx = Math.max(0, Math.min(total - 1, Math.round(Number(state[key]) || 0)));
++              state[key] = idx;
++              prevBtn.disabled = idx <= 0;
++              nextBtn.disabled = idx >= total - 1;
++              for (var k2 = 0; k2 < dotEls.length; k2++) {
++                dotEls[k2].setAttribute('data-active', k2 === idx ? 'true' : 'false');
++              }
++              var stepItem = steps[idx];
++              var text = typeof stepItem === 'string'
++                ? stepItem
++                : (stepItem && (stepItem.desc || stepItem.label)) || ((cfg.label || '步骤') + ' ' + (idx + 1) + ' / ' + total);
++              descEl.textContent = (idx + 1) + '/' + total + ' · ' + text;
++            }
++
++            prevBtn.addEventListener('click', function() {
++              if (state[key] > 0) { state[key] -= 1; updateStepper(); notify(true); }
++            });
++            nextBtn.addEventListener('click', function() {
++              if (state[key] < total - 1) { state[key] += 1; updateStepper(); notify(true); }
++            });
++
++            bar.appendChild(prevBtn);
++            bar.appendChild(dotsWrap);
++            bar.appendChild(nextBtn);
++            wrap.appendChild(bar);
++            wrap.appendChild(descEl);
++            el.appendChild(wrap);
++            stepperUpdaters[key] = updateStepper;
++            updateStepper();
++            return;
++          }
++
++          var row = document.createElement('label');
++          row.className = 'ui-ctrl';
++
++          var nameSpan = document.createElement('span');
++          nameSpan.className = 'ui-ctrl-name';
++          nameSpan.textContent = cfg.label || key;
++          row.appendChild(nameSpan);
++
++          if (cfg.type === 'select') {
++            var sel = document.createElement('select');
++            var optsList = cfg.options || [];
++            for (var oi = 0; oi < optsList.length; oi++) {
++              var optItem = optsList[oi];
++              var o = document.createElement('option');
++              o.value = typeof optItem === 'object' ? String(optItem.value) : String(optItem);
++              o.textContent = typeof optItem === 'object' ? String(optItem.label) : String(optItem);
++              sel.appendChild(o);
++            }
++            sel.value = String(state[key]);
++            sel.addEventListener('change', function() {
++              state[key] = sel.value;
++              notify(true);
++            });
++            inputs[key] = sel;
++            row.appendChild(sel);
++            row.appendChild(document.createElement('span'));
++          } else if (cfg.type === 'toggle' || cfg.type === 'checkbox') {
++            var cb = document.createElement('input');
++            cb.type = 'checkbox';
++            cb.checked = Boolean(state[key]);
++            cb.style.justifySelf = 'start';
++            var outT = document.createElement('output');
++            outT.className = 'ui-ctrl-val';
++            outT.textContent = state[key] ? '开' : '关';
++            cb.addEventListener('change', function() {
++              state[key] = cb.checked;
++              outT.textContent = cb.checked ? '开' : '关';
++              notify(true);
++            });
++            inputs[key] = cb;
++            outputs[key] = outT;
++            row.appendChild(cb);
++            row.appendChild(outT);
++          } else {
++            var minV = cfg.min !== undefined ? Number(cfg.min) : 0;
++            var maxV = cfg.max !== undefined ? Number(cfg.max) : 10;
++            var sliderWrap = document.createElement('div');
++            sliderWrap.className = 'ui-slider-wrap';
++            var inp = document.createElement('input');
++            inp.type = 'range';
++            inp.min = String(minV);
++            inp.max = String(maxV);
++            inp.step = String(cfg.step !== undefined ? cfg.step : 0.1);
++            inp.value = String(state[key]);
++            sliderWrap.appendChild(inp);
++
++            if (Array.isArray(cfg.marks) && cfg.marks.length > 0 && maxV > minV) {
++              var marksRow = document.createElement('div');
++              marksRow.className = 'ui-marks';
++              for (var mi = 0; mi < cfg.marks.length; mi++) {
++                var mk = cfg.marks[mi];
++                if (!mk || typeof mk.value !== 'number') continue;
++                var pct = Math.max(4, Math.min(96, ((mk.value - minV) / (maxV - minV)) * 100));
++                var sp = document.createElement('span');
++                sp.className = 'ui-mark';
++                sp.style.left = pct.toFixed(1) + '%';
++                sp.textContent = mk.label !== undefined ? String(mk.label) : String(mk.value);
++                marksRow.appendChild(sp);
++              }
++              sliderWrap.appendChild(marksRow);
++            }
++
++            var out = document.createElement('output');
++            out.className = 'ui-ctrl-val';
++            out.textContent = formatNum(Number(state[key]), digitsMap[key]) + unitsMap[key];
++            inp.addEventListener('input', function() {
++              state[key] = Number(inp.value);
++              out.textContent = formatNum(state[key], digitsMap[key]) + unitsMap[key];
++              notify(true);
++            });
++            inputs[key] = inp;
++            outputs[key] = out;
++            row.appendChild(sliderWrap);
++            row.appendChild(out);
++          }
++          el.appendChild(row);
++        })(keys[m]);
++      }
++
++      var showReset = options.reset !== undefined ? Boolean(options.reset) : keys.length > 0;
++      if (playSpec || showReset) {
++        var btns = document.createElement('div');
++        btns.className = 'ui-btns';
++        if (playSpec && Object.prototype.hasOwnProperty.call(params, playSpec.key)) {
++          playBtn = document.createElement('button');
++          playBtn.type = 'button';
++          playBtn.className = 'ui-btn';
++          playBtn.textContent = '▶ ' + (playSpec.label || '播放动画');
++          playBtn.addEventListener('click', function() {
++            if (playing) {
++              stopPlay();
++              postViewState(state);
++            } else {
++              playing = true;
++              lastTs = 0;
++              playBtn.textContent = '⏸ 暂停';
++              playBtn.classList.add('ui-btn-primary');
++              rafId = requestAnimationFrame(tick);
++            }
++          });
++          btns.appendChild(playBtn);
++        }
++        if (showReset) {
++          var resetBtn = document.createElement('button');
++          resetBtn.type = 'button';
++          resetBtn.className = 'ui-btn';
++          resetBtn.textContent = '↺ 重置';
++          resetBtn.addEventListener('click', function() {
++            stopPlay();
++            for (var r = 0; r < keys.length; r++) state[keys[r]] = defaults[keys[r]];
++            syncDom();
++            notify(true);
++          });
++          btns.appendChild(resetBtn);
++        }
++        el.appendChild(btns);
++      }
++    }
++
++    DSUI.onThemeChange(function() { notify(false); });
++    notify(false);
++    DSUI.resize();
++
++    return {
++      state: state,
++      set: function(patch) {
++        if (!patch) return;
++        var pk = Object.keys(patch);
++        for (var q = 0; q < pk.length; q++) {
++          if (Object.prototype.hasOwnProperty.call(state, pk[q])) state[pk[q]] = patch[pk[q]];
++        }
++        syncDom();
++        notify(true);
++      },
++      reset: function() {
++        stopPlay();
++        for (var r = 0; r < keys.length; r++) state[keys[r]] = defaults[keys[r]];
++        syncDom();
++        notify(true);
++      },
++      stop: stopPlay
++    };
++  };
++
++  // ---- 3. DSUI.plot(target, spec) ----
++  function drawArrowHead(ctx, x1, y1, x2, y2, size, color) {
++    var ang = Math.atan2(y2 - y1, x2 - x1);
++    ctx.save();
++    ctx.fillStyle = color;
++    ctx.beginPath();
++    ctx.moveTo(x2, y2);
++    ctx.lineTo(x2 - size * Math.cos(ang - 0.42), y2 - size * Math.sin(ang - 0.42));
++    ctx.lineTo(x2 - size * Math.cos(ang + 0.42), y2 - size * Math.sin(ang + 0.42));
++    ctx.closePath();
++    ctx.fill();
++    ctx.restore();
++  }
++
++  function renderPlotCanvas(el, canvas, spec) {
++    var t = theme();
++    var dpr = Math.min(window.devicePixelRatio || 1, 2);
++    var W = Math.max(260, el.clientWidth || 640);
++    var H = spec.height || Math.round(Math.min(Math.max(W * 0.5, 250), 400));
++    canvas.style.width = W + 'px';
++    canvas.style.height = H + 'px';
++    canvas.width = Math.round(W * dpr);
++    canvas.height = Math.round(H * dpr);
++
++    var ctx = canvas.getContext('2d');
++    if (!ctx) return;
++    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
++
++    var padL = 46, padR = 20, padT = 20, padB = 30;
++    var plotW = W - padL - padR;
++    var plotH = H - padT - padB;
++    var xRange = spec.x || [-6.2832, 6.2832];
++    var yRange = spec.y || [-3.5, 3.5];
++    var xMin = xRange[0], xMax = xRange[1];
++    var yMin = yRange[0], yMax = yRange[1];
++
++    function X(vx) { return padL + (vx - xMin) / (xMax - xMin) * plotW; }
++    function Y(vy) { return padT + (yMax - vy) / (yMax - yMin) * plotH; }
++
++    ctx.fillStyle = t.stage;
++    ctx.fillRect(0, 0, W, H);
++
++    var xTicks = [];
++    if (spec.xPiTicks) {
++      var spanPi = (xMax - xMin) / Math.PI;
++      var denom = spanPi <= 2.5 ? 2 : 1;
++      var kMin = Math.ceil((xMin / Math.PI) * denom - 1e-6);
++      var kMax = Math.floor((xMax / Math.PI) * denom + 1e-6);
++      for (var ki = kMin; ki <= kMax; ki++) {
++        xTicks.push({ v: (ki * Math.PI) / denom, label: formatPiLabel(ki, denom) });
++      }
++    } else {
++      var xStep = niceStep(xMax - xMin, Math.max(4, Math.floor(plotW / 80)));
++      var xStart = Math.ceil(xMin / xStep - 1e-9) * xStep;
++      for (var xv = xStart; xv <= xMax + xStep * 1e-6; xv += xStep) {
++        var cleanX = Math.abs(xv) < xStep * 1e-6 ? 0 : xv;
++        xTicks.push({ v: cleanX, label: formatNum(cleanX, xStep < 1 ? 1 : 0) });
++      }
++    }
++
++    var yStep = niceStep(yMax - yMin, Math.max(4, Math.floor(plotH / 52)));
++    var yStart = Math.ceil(yMin / yStep - 1e-9) * yStep;
++    var yTicks = [];
++    for (var yv = yStart; yv <= yMax + yStep * 1e-6; yv += yStep) {
++      var cleanY = Math.abs(yv) < yStep * 1e-6 ? 0 : yv;
++      yTicks.push({ v: cleanY, label: formatNum(cleanY, yStep < 1 ? 1 : 0) });
++    }
++
++    if (spec.grid !== false) {
++      ctx.strokeStyle = t.grid;
++      ctx.lineWidth = 1;
++      ctx.beginPath();
++      for (var gx = 0; gx < xTicks.length; gx++) {
++        var gpx = X(xTicks[gx].v);
++        ctx.moveTo(gpx, padT); ctx.lineTo(gpx, padT + plotH);
++      }
++      for (var gy = 0; gy < yTicks.length; gy++) {
++        var gpy = Y(yTicks[gy].v);
++        ctx.moveTo(padL, gpy); ctx.lineTo(padL + plotW, gpy);
++      }
++      ctx.stroke();
++    }
++
++    var axisY = (yMin <= 0 && yMax >= 0) ? Y(0) : (padT + plotH);
++    var axisX = (xMin <= 0 && xMax >= 0) ? X(0) : padL;
++    ctx.strokeStyle = t.axis;
++    ctx.lineWidth = 1.3;
++    ctx.beginPath();
++    ctx.moveTo(padL, axisY); ctx.lineTo(padL + plotW, axisY);
++    ctx.moveTo(axisX, padT + plotH); ctx.lineTo(axisX, padT);
++    ctx.stroke();
++    drawArrowHead(ctx, padL, axisY, padL + plotW + 2, axisY, 7, t.axis);
++    drawArrowHead(ctx, axisX, padT + plotH, axisX, padT - 2, 7, t.axis);
++
++    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
++    ctx.fillStyle = t.muted;
++    ctx.textAlign = 'center';
++    ctx.textBaseline = 'top';
++    for (var tx = 0; tx < xTicks.length; tx++) {
++      if (xTicks[tx].v === 0 && xMin < 0 && xMax > 0 && yMin < 0 && yMax > 0) continue;
++      ctx.fillText(xTicks[tx].label, X(xTicks[tx].v), Math.min(padT + plotH + 6, axisY + 7));
++    }
++    ctx.textAlign = 'right';
++    ctx.textBaseline = 'middle';
++    for (var ty = 0; ty < yTicks.length; ty++) {
++      if (yTicks[ty].v === 0 && xMin < 0 && xMax > 0 && yMin < 0 && yMax > 0) continue;
++      ctx.fillText(yTicks[ty].label, Math.max(padL - 8, axisX - 8), Y(yTicks[ty].v));
++    }
++    if (spec.xLabel) {
++      ctx.textAlign = 'right';
++      ctx.textBaseline = 'bottom';
++      ctx.fillText(spec.xLabel, padL + plotW - 4, axisY - 6);
++    }
++    if (spec.yLabel) {
++      ctx.textAlign = 'left';
++      ctx.textBaseline = 'top';
++      ctx.fillText(spec.yLabel, axisX + 8, padT + 2);
++    }
++
++    ctx.save();
++    ctx.beginPath();
++    ctx.rect(padL, padT, plotW, plotH);
++    ctx.clip();
++
++    var curves = spec.curves || [];
++    var legend = [];
++    for (var ci = 0; ci < curves.length; ci++) {
++      safeRun(function() {
++        var c = curves[ci];
++        if (!c) return;
++        var col = resolveColor(c.color || c.stroke, ci === 0 ? 'accent' : ci === 1 ? 'teal' : ci === 2 ? 'amber' : 'purple');
++        var lw = c.width || c.strokeWidth || 2.3;
++        var isDashed = Boolean(c.dashed || c.dash);
++        var label = c.label !== undefined ? c.label : c.text;
++        ctx.save();
++        ctx.strokeStyle = col;
++        ctx.lineWidth = lw;
++        ctx.lineJoin = 'round';
++        ctx.lineCap = 'round';
++        if (isDashed) ctx.setLineDash([5, 5]);
++
++        if (typeof c.y === 'number') {
++          var cy = Y(c.y);
++          ctx.beginPath();
++          ctx.moveTo(padL, cy); ctx.lineTo(padL + plotW, cy);
++          ctx.stroke();
++          if (label) {
++            ctx.setLineDash([]);
++            ctx.fillStyle = col;
++            ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
++            ctx.textAlign = 'left';
++            ctx.textBaseline = 'bottom';
++            ctx.fillText(String(label), padL + 8, cy - 4);
++          }
++        } else if (typeof c.x === 'number') {
++          var cx = X(c.x);
++          ctx.beginPath();
++          ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH);
++          ctx.stroke();
++          if (label) {
++            ctx.setLineDash([]);
++            ctx.fillStyle = col;
++            ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
++            ctx.textAlign = 'left';
++            ctx.textBaseline = 'top';
++            ctx.fillText(String(label), cx + 6, padT + 6);
++          }
++        } else if (typeof c.parametric === 'function') {
++          var tRange = c.t || [0, Math.PI * 2];
++          var pSteps = c.steps || 360;
++          ctx.beginPath();
++          var startedP = false;
++          for (var pi = 0; pi <= pSteps; pi++) {
++            var tv = tRange[0] + (pi / pSteps) * (tRange[1] - tRange[0]);
++            var pt = safeRun(function() { return c.parametric(tv); }, null);
++            if (!pt || !isFinite(pt[0]) || !isFinite(pt[1])) { startedP = false; continue; }
++            var ppx = X(pt[0]), ppy = Y(pt[1]);
++            if (!startedP) { ctx.moveTo(ppx, ppy); startedP = true; } else { ctx.lineTo(ppx, ppy); }
++          }
++          ctx.stroke();
++          if (label) legend.push({ label: String(label), color: col, dashed: isDashed });
++        } else if (typeof c.fn === 'function') {
++          var steps = c.steps || Math.max(360, Math.ceil(plotW * 1.5));
++          ctx.beginPath();
++          var started = false;
++          var prevPy = null;
++          for (var si = 0; si <= steps; si++) {
++            var sx = xMin + (si / steps) * (xMax - xMin);
++            var sy = safeRun(function() { return c.fn(sx); }, NaN);
++            if (typeof sy !== 'number' || !isFinite(sy)) { started = false; prevPy = null; continue; }
++            var spx = X(sx), spy = Y(sy);
++            if (prevPy !== null && Math.abs(spy - prevPy) > plotH * 0.85) {
++              started = false;
++            }
++            if (!started) { ctx.moveTo(spx, spy); started = true; } else { ctx.lineTo(spx, spy); }
++            prevPy = spy;
++          }
++          ctx.stroke();
++          if (c.fill) {
++            ctx.setLineDash([]);
++            ctx.lineTo(padL + plotW, axisY);
++            ctx.lineTo(padL, axisY);
++            ctx.closePath();
++            ctx.globalAlpha = 0.14;
++            ctx.fillStyle = col;
++            ctx.fill();
++            ctx.globalAlpha = 1;
++          }
++          if (label) legend.push({ label: String(label), color: col, dashed: isDashed });
++        }
++        ctx.restore();
++      });
++    }
++
++    var vectors = spec.vectors || [];
++    for (var vi = 0; vi < vectors.length; vi++) {
++      safeRun(function() {
++        var v = vectors[vi];
++        if (!v || !v.from || !v.to) return;
++        var vcol = resolveColor(v.color || v.stroke, 'amber');
++        var vx1 = X(v.from[0]), vy1 = Y(v.from[1]);
++        var vx2 = X(v.to[0]), vy2 = Y(v.to[1]);
++        ctx.save();
++        ctx.strokeStyle = vcol;
++        ctx.lineWidth = v.width || v.strokeWidth || 2.2;
++        if (v.dashed || v.dash) ctx.setLineDash([5, 4]);
++        ctx.beginPath();
++        ctx.moveTo(vx1, vy1); ctx.lineTo(vx2, vy2);
++        ctx.stroke();
++        ctx.restore();
++        drawArrowHead(ctx, vx1, vy1, vx2, vy2, 9, vcol);
++        var vlabel = v.label !== undefined ? v.label : v.text;
++        if (vlabel) {
++          ctx.font = '600 12px system-ui, -apple-system, sans-serif';
++          ctx.fillStyle = vcol;
++          ctx.textAlign = 'left';
++          ctx.textBaseline = 'bottom';
++          ctx.fillText(String(vlabel), (vx1 + vx2) / 2 + 6, (vy1 + vy2) / 2 - 4);
++        }
++      });
++    }
++
++    var pts = spec.points || [];
++    for (var pti = 0; pti < pts.length; pti++) {
++      safeRun(function() {
++        var p = pts[pti];
++        if (!p || !isFinite(p.x) || !isFinite(p.y)) return;
++        var pcol = resolveColor(p.color, 'amber');
++        var px = X(p.x), py = Y(p.y);
++        if (p.dashedToAxes) {
++          ctx.save();
++          ctx.setLineDash([4, 4]);
++          ctx.strokeStyle = t.muted;
++          ctx.lineWidth = 1;
++          ctx.beginPath();
++          ctx.moveTo(px, py); ctx.lineTo(px, axisY);
++          ctx.moveTo(px, py); ctx.lineTo(axisX, py);
++          ctx.stroke();
++          ctx.restore();
++        }
++        ctx.beginPath();
++        ctx.arc(px, py, p.r || 4.5, 0, Math.PI * 2);
++        ctx.fillStyle = pcol;
++        ctx.fill();
++        ctx.lineWidth = 2;
++        ctx.strokeStyle = t.stage;
++        ctx.stroke();
++        var plabel = p.label !== undefined ? p.label : p.text;
++        if (plabel) {
++          ctx.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
++          ctx.fillStyle = pcol;
++          ctx.textAlign = px > padL + plotW - 70 ? 'right' : 'left';
++          ctx.textBaseline = py < padT + 22 ? 'top' : 'bottom';
++          ctx.fillText(String(plabel), px + (px > padL + plotW - 70 ? -8 : 8), py + (py < padT + 22 ? 8 : -7));
++        }
++      });
++    }
++
++    var annos = spec.annotations || [];
++    for (var ai = 0; ai < annos.length; ai++) {
++      safeRun(function() {
++        var a = annos[ai];
++        if (!a || !isFinite(a.x) || !isFinite(a.y)) return;
++        ctx.font = '12px system-ui, -apple-system, sans-serif';
++        ctx.fillStyle = resolveColor(a.color, 'text');
++        ctx.textAlign = a.align || 'center';
++        ctx.textBaseline = 'middle';
++        ctx.fillText(String(a.text !== undefined ? a.text : (a.label || '')), X(a.x), Y(a.y));
++      });
++    }
++
++    ctx.restore();
++
++    if (legend.length > 0) {
++      ctx.font = '11.5px system-ui, -apple-system, sans-serif';
++      var ly = padT + 8;
++      for (var li = 0; li < legend.length; li++) {
++        var lg = legend[li];
++        var tw = ctx.measureText(lg.label).width;
++        var bx = padL + plotW - tw - 34;
++        ctx.fillStyle = t.stage;
++        ctx.globalAlpha = 0.85;
++        ctx.fillRect(bx - 4, ly - 2, tw + 34, 18);
++        ctx.globalAlpha = 1;
++        ctx.save();
++        ctx.strokeStyle = lg.color;
++        ctx.lineWidth = 2.2;
++        if (lg.dashed) ctx.setLineDash([4, 3]);
++        ctx.beginPath();
++        ctx.moveTo(bx, ly + 7); ctx.lineTo(bx + 18, ly + 7);
++        ctx.stroke();
++        ctx.restore();
++        ctx.fillStyle = t.text;
++        ctx.textAlign = 'left';
++        ctx.textBaseline = 'middle';
++        ctx.fillText(lg.label, bx + 24, ly + 7);
++        ly += 20;
++      }
++    }
++  }
++
++  DSUI.plot = function(target, spec) {
++    var el = resolveEl(target);
++    if (!el || !spec) return;
++    if (!el.classList.contains('ui-stage')) el.classList.add('ui-stage');
++    var canvas = el.querySelector('canvas[data-dsui-plot]');
++    if (!canvas) {
++      el.innerHTML = '';
++      canvas = document.createElement('canvas');
++      canvas.setAttribute('data-dsui-plot', '1');
++      el.appendChild(canvas);
++      if (typeof ResizeObserver !== 'undefined') {
++        var ro = new ResizeObserver(function() {
++          if (el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++        });
++        ro.observe(el);
++      }
++      if (!el.__dsuiPlotThemeBound) {
++        el.__dsuiPlotThemeBound = true;
++        DSUI.onThemeChange(function() {
++          if (el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++        });
++      }
++    }
++    el.__dsuiPlotSpec = spec;
++    renderPlotCanvas(el, canvas, spec);
++  };
++
++  // ---- 4. DSUI.diagram(target, spec) ----
++  function svgEl(tag, attrs, text) {
++    var parts = ['<' + tag];
++    if (attrs) {
++      var ks = Object.keys(attrs);
++      for (var i = 0; i < ks.length; i++) {
++        var v = attrs[ks[i]];
++        if (v !== undefined && v !== null) {
++          parts.push(' ' + ks[i] + '="' + escHtml(v) + '"');
++        }
++      }
++    }
++    if (text !== undefined && text !== null) {
++      parts.push('>' + escHtml(text) + '</' + tag + '>');
++    } else {
++      parts.push('/>');
++    }
++    return parts.join('');
++  }
++
++  function clipToNode(node, tx, ty) {
++    var dx = tx - node.x;
++    var dy = ty - node.y;
++    var len = Math.sqrt(dx * dx + dy * dy) || 1;
++    if (node.shape === 'circle') {
++      var r = (node.r || Math.max(node.w, node.h) / 2) + 4;
++      return [node.x + (dx / len) * r, node.y + (dy / len) * r];
++    }
++    var hw = node.w / 2 + 4;
++    var hh = node.h / 2 + 4;
++    var sx = Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : 1e9;
++    var sy = Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : 1e9;
++    var s = Math.min(sx, sy);
++    return [node.x + dx * s, node.y + dy * s];
++  }
++
++  function layoutDiagramNodes(rawNodes, edges, layout, baseW, hasTitle) {
++    var topY = hasTitle ? 66 : 42;
++    var nodes = [];
++    for (var i = 0; i < rawNodes.length; i++) {
++      var n = rawNodes[i];
++      if (!n) continue;
++      var labelStr = String(n.label !== undefined ? n.label : (n.text !== undefined ? n.text : (n.id || '')));
++      var estW = Math.max(88, Math.min(220, labelStr.length * 13 + 32));
++      nodes.push({
++        id: n.id,
++        x: typeof n.x === 'number' ? n.x : null,
++        y: typeof n.y === 'number' ? n.y : null,
++        col: typeof n.col === 'number' ? n.col : null,
++        row: typeof n.row === 'number' ? n.row : null,
++        w: n.w || n.width || estW,
++        h: n.h || n.height || (n.sub ? 52 : 40),
++        r: n.r,
++        label: labelStr,
++        sub: n.sub,
++        color: n.color,
++        shape: n.shape || 'rect'
++      });
++    }
++
++    var needsAuto = nodes.some(function(nd) { return nd.x === null || nd.y === null; });
++    if (!needsAuto) return nodes;
++
++    // 1. 栅格 col/row 布局
++    var hasGrid = nodes.some(function(nd) { return nd.col !== null || nd.row !== null; });
++    if (hasGrid) {
++      var maxCol = 0;
++      for (var g = 0; g < nodes.length; g++) {
++        if (nodes[g].col !== null && nodes[g].col > maxCol) maxCol = nodes[g].col;
++      }
++      var cols = maxCol + 1;
++      var padX = 56;
++      var colSpan = cols > 1 ? (baseW - padX * 2) / (cols - 1) : 0;
++      for (var g2 = 0; g2 < nodes.length; g2++) {
++        var gn = nodes[g2];
++        var cIdx = gn.col !== null ? gn.col : 0;
++        var rIdx = gn.row !== null ? gn.row : g2;
++        if (gn.x === null) gn.x = cols > 1 ? padX + cIdx * colSpan : baseW / 2;
++        if (gn.y === null) gn.y = topY + rIdx * 84;
++      }
++      return nodes;
++    }
++
++    // 2. 水平流 flow-h
++    if (layout === 'flow-h') {
++      var countH = nodes.length;
++      var padH = 68;
++      var stepX = countH > 1 ? (baseW - padH * 2) / (countH - 1) : 0;
++      for (var h = 0; h < countH; h++) {
++        if (nodes[h].x === null) nodes[h].x = countH > 1 ? padH + h * stepX : baseW / 2;
++        if (nodes[h].y === null) nodes[h].y = topY + 46;
++      }
++      return nodes;
++    }
++
++    // 3. 树状层级 tree（按 edges 做 BFS 分层居中）
++    if (layout === 'tree') {
++      var byId = {};
++      var indeg = {};
++      var children = {};
++      for (var t1 = 0; t1 < nodes.length; t1++) {
++        var id1 = nodes[t1].id !== undefined ? nodes[t1].id : String(t1);
++        byId[id1] = nodes[t1];
++        indeg[id1] = 0;
++        children[id1] = [];
++      }
++      for (var e1 = 0; e1 < edges.length; e1++) {
++        var ed = edges[e1];
++        if (ed && typeof ed.from === 'string' && typeof ed.to === 'string' && byId[ed.from] && byId[ed.to]) {
++          children[ed.from].push(ed.to);
++          indeg[ed.to] = (indeg[ed.to] || 0) + 1;
++        }
++      }
++      var levelMap = {};
++      var queue = [];
++      for (var t2 = 0; t2 < nodes.length; t2++) {
++        var id2 = nodes[t2].id !== undefined ? nodes[t2].id : String(t2);
++        if (indeg[id2] === 0) { levelMap[id2] = 0; queue.push(id2); }
++      }
++      if (queue.length === 0 && nodes.length > 0) {
++        var firstId = nodes[0].id !== undefined ? nodes[0].id : '0';
++        levelMap[firstId] = 0;
++        queue.push(firstId);
++      }
++      while (queue.length > 0) {
++        var cur = queue.shift();
++        var ch = children[cur] || [];
++        for (var ci2 = 0; ci2 < ch.length; ci2++) {
++          if (levelMap[ch[ci2]] === undefined) {
++            levelMap[ch[ci2]] = levelMap[cur] + 1;
++            queue.push(ch[ci2]);
++          }
++        }
++      }
++      var rows = {};
++      var maxRow = 0;
++      for (var t3 = 0; t3 < nodes.length; t3++) {
++        var id3 = nodes[t3].id !== undefined ? nodes[t3].id : String(t3);
++        var lv = levelMap[id3] !== undefined ? levelMap[id3] : 0;
++        if (lv > maxRow) maxRow = lv;
++        if (!rows[lv]) rows[lv] = [];
++        rows[lv].push(nodes[t3]);
++      }
++      for (var rLv = 0; rLv <= maxRow; rLv++) {
++        var rNodes = rows[rLv] || [];
++        var span = baseW / (rNodes.length + 1);
++        for (var ri = 0; ri < rNodes.length; ri++) {
++          if (rNodes[ri].x === null) rNodes[ri].x = span * (ri + 1);
++          if (rNodes[ri].y === null) rNodes[ri].y = topY + rLv * 86;
++        }
++      }
++      return nodes;
++    }
++
++    // 4. 默认垂直流 flow-v
++    for (var v = 0; v < nodes.length; v++) {
++      if (nodes[v].x === null) nodes[v].x = baseW / 2;
++      if (nodes[v].y === null) nodes[v].y = topY + v * 78;
++    }
++    return nodes;
++  }
++
++  function renderDiagramSvg(el, spec) {
++    var t = theme();
++    var baseW = spec.width || 680;
++    var markers = {};
++    var body = [];
++
++    // 跟踪实际内容包围盒用于 Auto-Fit
++    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
++    function includeBox(x1, y1, x2, y2) {
++      if (isFinite(x1) && x1 < minX) minX = x1;
++      if (isFinite(y1) && y1 < minY) minY = y1;
++      if (isFinite(x2) && x2 > maxX) maxX = x2;
++      if (isFinite(y2) && y2 > maxY) maxY = y2;
++    }
++
++    function ensureMarker(colorKey) {
++      var col = resolveColor(colorKey, 'muted');
++      var id = 'm-' + col.replace(/[^a-zA-Z0-9]/g, '');
++      if (!markers[id]) {
++        markers[id] = '<marker id="' + id + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
++          '<path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="' + escHtml(col) + '"/></marker>';
++      }
++      return 'url(#' + id + ')';
++    }
++
++    var edges = spec.edges || [];
++    var nodes = layoutDiagramNodes(spec.nodes || [], edges, spec.layout || 'flow-v', baseW, Boolean(spec.title));
++    var nodeMap = {};
++    for (var ni = 0; ni < nodes.length; ni++) {
++      var nd0 = nodes[ni];
++      if (nd0.id !== undefined) nodeMap[nd0.id] = nd0;
++      var rad = nd0.shape === 'circle' ? (nd0.r || Math.max(nd0.w, nd0.h) / 2) : 0;
++      includeBox(
++        nd0.x - (rad || nd0.w / 2),
++        nd0.y - (rad || nd0.h / 2),
++        nd0.x + (rad || nd0.w / 2),
++        nd0.y + (rad || nd0.h / 2)
++      );
++    }
++
++    var shapes = spec.shapes || [];
++    for (var si = 0; si < shapes.length; si++) {
++      safeRun(function() {
++        var sh = shapes[si];
++        if (!sh) return;
++        var sc = sh.stroke ? resolveColor(sh.stroke) : (sh.color ? resolveColor(sh.color) : t.axis);
++        var sf = sh.fill ? (sh.fill === 'none' ? 'none' : resolveTint(sh.fill) !== t.surface ? resolveTint(sh.fill) : resolveColor(sh.fill)) : 'none';
++        var dash = (sh.dashed || sh.dash) ? '5 4' : undefined;
++        var sw = sh.width || sh.strokeWidth || 1.6;
++        if (sh.type === 'line' && sh.from && sh.to) {
++          includeBox(Math.min(sh.from[0], sh.to[0]), Math.min(sh.from[1], sh.to[1]), Math.max(sh.from[0], sh.to[0]), Math.max(sh.from[1], sh.to[1]));
++          body.push(svgEl('line', {
++            x1: sh.from[0], y1: sh.from[1], x2: sh.to[0], y2: sh.to[1],
++            stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++          }));
++        } else if (sh.type === 'circle') {
++          includeBox(sh.cx - sh.r, sh.cy - sh.r, sh.cx + sh.r, sh.cy + sh.r);
++          body.push(svgEl('circle', {
++            cx: sh.cx, cy: sh.cy, r: sh.r, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++          }));
++          if (sh.label || sh.text) {
++            body.push(svgEl('text', { x: sh.cx, y: sh.cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: t.text, 'font-size': 12.5 }, sh.label || sh.text));
++          }
++        } else if (sh.type === 'ellipse') {
++          includeBox(sh.cx - sh.rx, sh.cy - sh.ry, sh.cx + sh.rx, sh.cy + sh.ry);
++          body.push(svgEl('ellipse', {
++            cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++          }));
++        } else if (sh.type === 'rect') {
++          var rw = sh.w || sh.width || 40;
++          var rh = sh.h || sh.height || 30;
++          includeBox(sh.x, sh.y, sh.x + rw, sh.y + rh);
++          body.push(svgEl('rect', {
++            x: sh.x, y: sh.y, width: rw, height: rh, rx: sh.rx || 6,
++            fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++          }));
++        } else if (sh.type === 'polygon' && Array.isArray(sh.points)) {
++          var ptsStr = sh.points.map(function(p) { includeBox(p[0], p[1], p[0], p[1]); return p[0] + ',' + p[1]; }).join(' ');
++          body.push(svgEl('polygon', { points: ptsStr, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash }));
++        } else if (sh.type === 'path' && sh.d) {
++          body.push(svgEl('path', {
++            d: sh.d, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash,
++            'marker-end': sh.arrow ? ensureMarker(sh.color || sh.stroke || 'accent') : undefined
++          }));
++        } else if (sh.type === 'angle' && sh.at) {
++          var cx = sh.at[0], cy = sh.at[1], r = sh.r || 28;
++          includeBox(cx - r - 16, cy - r - 16, cx + r + 16, cy + r + 16);
++          var a1 = (sh.startDeg || 0) * Math.PI / 180;
++          var a2 = (sh.endDeg || -45) * Math.PI / 180;
++          var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
++          var x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
++          var delta = a2 - a1;
++          var sweep = delta >= 0 ? 1 : 0;
++          var large = Math.abs(delta) > Math.PI ? 1 : 0;
++          var dArc = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' A ' + r + ' ' + r + ' 0 ' + large + ' ' + sweep + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
++          body.push(svgEl('path', { d: dArc, fill: 'none', stroke: resolveColor(sh.color, 'amber'), 'stroke-width': 1.6 }));
++          if (sh.label || sh.text) {
++            var mid = (a1 + a2) / 2;
++            body.push(svgEl('text', {
++              x: (cx + (r + 14) * Math.cos(mid)).toFixed(1),
++              y: (cy + (r + 14) * Math.sin(mid)).toFixed(1),
++              'text-anchor': 'middle', 'dominant-baseline': 'central',
++              fill: resolveColor(sh.color, 'amber'), 'font-size': 12.5, 'font-weight': 600
++            }, sh.label || sh.text));
++          }
++        }
++      });
++    }
++
++    for (var ei = 0; ei < edges.length; ei++) {
++      safeRun(function() {
++        var e = edges[ei];
++        if (!e) return;
++        var fn = typeof e.from === 'string' ? nodeMap[e.from] : null;
++        var tn = typeof e.to === 'string' ? nodeMap[e.to] : null;
++        var p1 = fn ? [fn.x, fn.y] : e.from;
++        var p2 = tn ? [tn.x, tn.y] : e.to;
++        if (!p1 || !p2) return;
++        if (fn) p1 = clipToNode(fn, p2[0], p2[1]);
++        if (tn) p2 = clipToNode(tn, p1[0], p1[1]);
++        includeBox(Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]), Math.max(p1[0], p2[0]), Math.max(p1[1], p2[1]));
++        var ecol = resolveColor(e.color || e.stroke, 'muted');
++        var markerEnd = e.arrow === 'none' ? undefined : ensureMarker(e.color || e.stroke || 'muted');
++        var markerStart = e.arrow === 'both' ? ensureMarker(e.color || e.stroke || 'muted') : undefined;
++        var mx = (p1[0] + p2[0]) / 2;
++        var my = (p1[1] + p2[1]) / 2;
++        var ew = e.width || e.strokeWidth || 1.7;
++        var edash = (e.dashed || e.dash) ? '5 4' : undefined;
++        if (e.curve) {
++          var dx = p2[0] - p1[0], dy = p2[1] - p1[1];
++          var dlen = Math.sqrt(dx * dx + dy * dy) || 1;
++          var cpx = mx - (dy / dlen) * e.curve;
++          var cpy = my + (dx / dlen) * e.curve;
++          body.push(svgEl('path', {
++            d: 'M ' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) + ' Q ' + cpx.toFixed(1) + ' ' + cpy.toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1),
++            fill: 'none', stroke: ecol, 'stroke-width': ew, 'stroke-dasharray': edash,
++            'marker-end': markerEnd, 'marker-start': markerStart
++          }));
++          mx = 0.25 * p1[0] + 0.5 * cpx + 0.25 * p2[0];
++          my = 0.25 * p1[1] + 0.5 * cpy + 0.25 * p2[1];
++        } else {
++          body.push(svgEl('line', {
++            x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1),
++            stroke: ecol, 'stroke-width': ew, 'stroke-dasharray': edash,
++            'marker-end': markerEnd, 'marker-start': markerStart
++          }));
++        }
++        var elabel = e.label !== undefined ? e.label : e.text;
++        if (elabel) {
++          var lw = Math.max(24, String(elabel).length * 9 + 12);
++          body.push(svgEl('rect', { x: (mx - lw / 2).toFixed(1), y: (my - 10).toFixed(1), width: lw, height: 20, rx: 6, fill: t.stage }));
++          body.push(svgEl('text', {
++            x: mx.toFixed(1), y: my.toFixed(1), 'text-anchor': 'middle', 'dominant-baseline': 'central',
++            fill: ecol, 'font-size': 11.5, 'font-weight': 500
++          }, elabel));
++        }
++      });
++    }
++
++    for (var nk = 0; nk < nodes.length; nk++) {
++      safeRun(function() {
++        var nd = nodes[nk];
++        if (!nd) return;
++        var borderCol = nd.color ? resolveColor(nd.color) : t.border;
++        var fillCol = nd.color ? resolveTint(nd.color) : t.surface;
++        if (nd.shape === 'circle') {
++          var nr = nd.r || Math.max(nd.w, nd.h) / 2;
++          body.push(svgEl('circle', { cx: nd.x, cy: nd.y, r: nr, fill: fillCol, stroke: borderCol, 'stroke-width': 1.6 }));
++        } else if (nd.shape === 'diamond') {
++          var hw = nd.w / 2, hh = nd.h / 2;
++          var dpts = [[nd.x, nd.y - hh], [nd.x + hw, nd.y], [nd.x, nd.y + hh], [nd.x - hw, nd.y]].map(function(p) { return p[0] + ',' + p[1]; }).join(' ');
++          body.push(svgEl('polygon', { points: dpts, fill: fillCol, stroke: borderCol, 'stroke-width': 1.6 }));
++        } else {
++          var rx = nd.shape === 'pill' ? nd.h / 2 : 10;
++          body.push(svgEl('rect', {
++            x: nd.x - nd.w / 2, y: nd.y - nd.h / 2, width: nd.w, height: nd.h, rx: rx,
++            fill: fillCol, stroke: borderCol, 'stroke-width': 1.6
++          }));
++        }
++        if (nd.sub) {
++          body.push(svgEl('text', {
++            x: nd.x, y: nd.y - 8, 'text-anchor': 'middle', 'dominant-baseline': 'central',
++            fill: t.text, 'font-size': 13, 'font-weight': 600
++          }, nd.label));
++          body.push(svgEl('text', {
++            x: nd.x, y: nd.y + 10, 'text-anchor': 'middle', 'dominant-baseline': 'central',
++            fill: t.muted, 'font-size': 11
++          }, nd.sub));
++        } else {
++          body.push(svgEl('text', {
++            x: nd.x, y: nd.y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
++            fill: t.text, 'font-size': 13, 'font-weight': 600
++          }, nd.label));
++        }
++      });
++    }
++
++    var vecs = spec.vectors || [];
++    for (var vk = 0; vk < vecs.length; vk++) {
++      safeRun(function() {
++        var vc = vecs[vk];
++        if (!vc || !vc.from || !vc.to) return;
++        includeBox(Math.min(vc.from[0], vc.to[0]), Math.min(vc.from[1], vc.to[1]), Math.max(vc.from[0], vc.to[0]), Math.max(vc.from[1], vc.to[1]));
++        var vcol = resolveColor(vc.color || vc.stroke, 'accent');
++        body.push(svgEl('line', {
++          x1: vc.from[0], y1: vc.from[1], x2: vc.to[0], y2: vc.to[1],
++          stroke: vcol, 'stroke-width': vc.width || vc.strokeWidth || 2.4,
++          'stroke-dasharray': (vc.dashed || vc.dash) ? '5 4' : undefined,
++          'marker-end': ensureMarker(vc.color || vc.stroke || 'accent')
++        }));
++        var vlabel = vc.label !== undefined ? vc.label : vc.text;
++        if (vlabel) {
++          var vdx = vc.to[0] - vc.from[0], vdy = vc.to[1] - vc.from[1];
++          var vlen = Math.sqrt(vdx * vdx + vdy * vdy) || 1;
++          var ox = vc.labelOffset ? vc.labelOffset[0] : (-vdy / vlen) * 16;
++          var oy = vc.labelOffset ? vc.labelOffset[1] : (vdx / vlen) * 16;
++          var lx = (vc.from[0] + vc.to[0]) / 2 + ox;
++          var ly = (vc.from[1] + vc.to[1]) / 2 + oy;
++          includeBox(lx - 20, ly - 10, lx + 20, ly + 10);
++          body.push(svgEl('text', {
++            x: lx.toFixed(1), y: ly.toFixed(1),
++            'text-anchor': 'middle', 'dominant-baseline': 'central',
++            fill: vcol, 'font-size': 13, 'font-weight': 600,
++            'paint-order': 'stroke fill', stroke: t.stage, 'stroke-width': 4, 'stroke-linejoin': 'round'
++          }, vlabel));
++        }
++      });
++    }
++
++    var labels = spec.labels || [];
++    for (var li = 0; li < labels.length; li++) {
++      safeRun(function() {
++        var lb = labels[li];
++        if (!lb) return;
++        var ltext = lb.text !== undefined ? lb.text : (lb.label || '');
++        includeBox(lb.x - 24, lb.y - 10, lb.x + 24, lb.y + 10);
++        body.push(svgEl('text', {
++          x: lb.x, y: lb.y,
++          'text-anchor': lb.align || 'middle',
++          'dominant-baseline': 'central',
++          fill: resolveColor(lb.color, 'text'),
++          'font-size': lb.size || 13,
++          'font-weight': lb.bold ? 600 : 400,
++          'paint-order': 'stroke fill', stroke: t.stage, 'stroke-width': 4, 'stroke-linejoin': 'round'
++        }, ltext));
++      });
++    }
++
++    // 计算最终紧凑视口（消除底部裁切与大面积死白）
++    var vbX = 0, vbY = 0, vbW = baseW, vbH = spec.height || 360;
++    if (spec.autoFit !== false && isFinite(minX) && isFinite(maxY)) {
++      if (!spec.height) {
++        vbH = Math.max(180, Math.ceil(maxY + 36));
++      } else if (maxY + 24 > vbH) {
++        vbH = Math.ceil(maxY + 28);
++      }
++      var contentW = maxX - minX;
++      var contentH = maxY - minY;
++      if (contentW > 20 && contentH > 20 && (contentW < vbW * 0.55 || contentH < vbH * 0.55)) {
++        var pad = 34;
++        vbX = Math.floor(minX - pad);
++        vbY = Math.floor((spec.title ? Math.min(8, minY - pad) : minY - pad));
++        vbW = Math.max(240, Math.ceil(maxX + pad - vbX));
++        vbH = Math.max(140, Math.ceil(maxY + pad - vbY));
++      }
++    }
++
++    var bgParts = [svgEl('rect', { x: vbX, y: vbY, width: vbW, height: vbH, fill: t.stage })];
++    if (spec.grid) {
++      var gstep = typeof spec.grid === 'number' ? spec.grid : 32;
++      for (var gx = Math.floor(vbX / gstep) * gstep; gx < vbX + vbW; gx += gstep) {
++        bgParts.push(svgEl('line', { x1: gx, y1: vbY, x2: gx, y2: vbY + vbH, stroke: t.grid, 'stroke-width': 1 }));
++      }
++      for (var gy = Math.floor(vbY / gstep) * gstep; gy < vbY + vbH; gy += gstep) {
++        bgParts.push(svgEl('line', { x1: vbX, y1: gy, x2: vbX + vbW, y2: gy, stroke: t.grid, 'stroke-width': 1 }));
++      }
++    }
++    if (spec.title) {
++      bgParts.push(svgEl('text', {
++        x: vbX + vbW / 2, y: vbY + 24, 'text-anchor': 'middle', 'dominant-baseline': 'central',
++        fill: t.text, 'font-size': 15, 'font-weight': 600
++      }, spec.title));
++    }
++
++    var defsHtml = '<defs>' + Object.keys(markers).map(function(k) { return markers[k]; }).join('') + '</defs>';
++    el.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vbX + ' ' + vbY + ' ' + vbW + ' ' + vbH + '" width="100%">' + defsHtml + bgParts.join('') + body.join('') + '</svg>';
++  }
++
++  DSUI.diagram = function(target, spec) {
++    var el = resolveEl(target);
++    if (!el || !spec) return;
++    if (!el.classList.contains('ui-stage')) el.classList.add('ui-stage');
++    el.__dsuiDiagramSpec = spec;
++    if (!el.__dsuiDiagramBound) {
++      el.__dsuiDiagramBound = true;
++      DSUI.onThemeChange(function() {
++        if (el.__dsuiDiagramSpec) renderDiagramSvg(el, el.__dsuiDiagramSpec);
++      });
++    }
++    renderDiagramSvg(el, spec);
++    DSUI.resize();
++  };
++})();
++`
++
++const RUNNER_BASE_CSS = `
++:root {
++  color-scheme: light;
++  --ui-bg: #ffffff;
++  --ui-stage-bg: #fafbfc;
++  --ui-surface: #f7f8fa;
++  --ui-surface-hover: #eef1f6;
++  --ui-border: rgba(15, 23, 42, 0.12);
++  --ui-text: #181a1f;
++  --ui-text-muted: #61666b;
++  --ui-accent: #3964fe;
++  --ui-accent-soft: rgba(57, 100, 254, 0.12);
++  --ui-success: #22c55e;
++  --ui-amber: #f59e0b;
++  --ui-danger: #ec1313;
++  --ui-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
++  --ui-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
++}
++:root[data-theme="dark"] {
++  color-scheme: dark;
++  --ui-bg: #1b1b1c;
++  --ui-stage-bg: #15161a;
++  --ui-surface: #252629;
++  --ui-surface-hover: #2f3136;
++  --ui-border: rgba(255, 255, 255, 0.12);
++  --ui-text: #f3f4f6;
++  --ui-text-muted: #9ca3af;
++  --ui-accent: #679efe;
++  --ui-accent-soft: rgba(103, 158, 254, 0.16);
++  --ui-success: #4ed17e;
++  --ui-amber: #f7ad31;
++  --ui-danger: #f25a5a;
++}
++*, *::before, *::after { box-sizing: border-box; }
++html, body {
++  margin: 0;
++  padding: 0;
++  background: var(--ui-bg);
++  color: var(--ui-text);
++  font-family: var(--ui-font);
++  font-size: 14px;
++  line-height: 1.5;
++  overflow-x: hidden;
++  -webkit-font-smoothing: antialiased;
++}
++#dsui-root {
++  padding: 16px;
++  width: 100%;
++}
++svg { max-width: 100%; }
++svg text { font-family: var(--ui-font); }
++button {
++  font: inherit;
++  color: var(--ui-text);
++  background: var(--ui-surface);
++  border: 1px solid var(--ui-border);
++  border-radius: 8px;
++  padding: 5px 12px;
++  cursor: pointer;
++  transition: background-color 0.15s ease, border-color 0.15s ease;
++}
++button:hover { background: var(--ui-surface-hover); }
++input[type="range"] {
++  accent-color: var(--ui-accent);
++  cursor: pointer;
++}
++select, input[type="number"], input[type="text"] {
++  font: inherit;
++  color: var(--ui-text);
++  background: var(--ui-surface);
++  border: 1px solid var(--ui-border);
++  border-radius: 6px;
++  padding: 4px 8px;
++}
++${DSUI_COMPONENT_CSS}
++`
++
++const buildBridgeScript = (
++  widgetId: string,
++  dark: boolean,
++  initialState?: Record<string, unknown> | null
++): string => {
++  const idLiteral = safeJsonForInlineScript(widgetId)
++  const darkLiteral = dark ? 'true' : 'false'
++  const initStateLiteral = safeJsonForInlineScript(initialState ?? null)
++  return `<script>
++(function(){
++  var WIDGET_ID = ${idLiteral};
++  window.__DSUI_ID__ = WIDGET_ID;
++  window.__DSUI_INITIAL_STATE__ = ${initStateLiteral};
++  var isDark = ${darkLiteral};
++  var themeListeners = [];
++  var lastHeight = 0;
++
++  function applyTheme(nextDark) {
++    isDark = Boolean(nextDark);
++    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
++    for (var i = 0; i < themeListeners.length; i++) {
++      try { themeListeners[i](isDark); } catch (e) {}
++    }
++  }
++
++  function measureHeight() {
++    var root = document.getElementById('dsui-root') || document.body;
++    if (!root) return 160;
++    var rect = root.getBoundingClientRect();
++    var h = Math.ceil(Math.max(rect.height, root.scrollHeight, document.body ? document.body.scrollHeight : 0));
++    if (!isFinite(h) || h < 80) h = 80;
++    if (h > 1200) h = 1200;
++    return h;
++  }
++
++  function postResize() {
++    var h = measureHeight();
++    if (Math.abs(h - lastHeight) >= 2) {
++      lastHeight = h;
++      try {
++        window.parent.postMessage({ type: 'dsui:resize', id: WIDGET_ID, height: h }, '*');
++      } catch (e) {}
++    }
++  }
++
++  function postError(msg) {
++    try {
++      window.parent.postMessage({ type: 'dsui:error', id: WIDGET_ID, message: String(msg || 'Runtime error') }, '*');
++    } catch (e) {}
++  }
++
++  window.DSUI = {
++    isDark: function() { return isDark; },
++    onThemeChange: function(fn) {
++      if (typeof fn === 'function') themeListeners.push(fn);
++      return function() {
++        var idx = themeListeners.indexOf(fn);
++        if (idx >= 0) themeListeners.splice(idx, 1);
++      };
++    },
++    resize: postResize
++  };
++
++  window.addEventListener('message', function(ev) {
++    var data = ev && ev.data;
++    if (!data || typeof data !== 'object') return;
++    if (data.type === 'dsui:theme' && data.id === WIDGET_ID) {
++      applyTheme(data.dark);
++      postResize();
++    }
++  });
++
++  window.addEventListener('error', function(ev) {
++    postError(ev && (ev.message || (ev.error && ev.error.message)) || 'Script error');
++  });
++
++  window.addEventListener('unhandledrejection', function(ev) {
++    var reason = ev && ev.reason;
++    postError(reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection'));
++  });
++
++  applyTheme(isDark);
++
++  function startObserving() {
++    postResize();
++    try {
++      window.parent.postMessage({ type: 'dsui:ready', id: WIDGET_ID }, '*');
++    } catch (e) {}
++    if (typeof ResizeObserver !== 'undefined') {
++      try {
++        var ro = new ResizeObserver(function() { postResize(); });
++        var target = document.getElementById('dsui-root') || document.body;
++        if (target) ro.observe(target);
++      } catch (e) {}
++    }
++    if (typeof MutationObserver !== 'undefined' && document.body) {
++      try {
++        var mo = new MutationObserver(function() { postResize(); });
++        mo.observe(document.body, { childList: true, subtree: true, attributes: true });
++      } catch (e) {}
++    }
++    setTimeout(postResize, 60);
++    setTimeout(postResize, 250);
++  }
++
++  if (document.readyState === 'loading') {
++    document.addEventListener('DOMContentLoaded', startObserving);
++  } else {
++    startObserving();
++  }
++  window.addEventListener('load', postResize);
++})();
++${DSUI_RUNTIME_SCRIPT}
++</script>`
++}
++
++const isFullHtmlDocument = (code: string): boolean =>
++  /^\s*(?:<!doctype\s+html\b|<html\b)/iu.test(code)
++
++/** 构建可安全挂载到 <iframe sandbox="allow-scripts" srcDoc={...}> 的完整沙箱文档。 */
++export const buildRunnerDocument = ({
++  code,
++  kind,
++  dark,
++  widgetId,
++  initialState,
++}: {
++  code: string
++  kind: GenerativeUiKind
++  dark: boolean
++  widgetId: string
++  initialState?: Record<string, unknown> | null
++}): string => {
++  const themeAttr = dark ? 'dark' : 'light'
++  const cspTag = `<meta http-equiv="Content-Security-Policy" content="${GENERATIVE_UI_CSP}">`
++  const baseStyleTag = `<style data-dsui-base>${RUNNER_BASE_CSS}</style>`
++  const bridgeTag = buildBridgeScript(widgetId, dark, initialState)
++
++  if (kind === 'svg') {
++    return `<!doctype html>
++<html lang="zh-CN" data-theme="${themeAttr}">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++${cspTag}
++${baseStyleTag}
++${bridgeTag}
++</head>
++<body>
++<div id="dsui-root"><div class="dsui-svg-stage">${code}</div></div>
++</body>
++</html>`
++  }
++
++  if (isFullHtmlDocument(code)) {
++    const headInjection = `${cspTag}\n${baseStyleTag}\n${bridgeTag}`
++    const vhGuardStyle =
++      '<style data-dsui-vh-guard>html,body{min-height:0!important;height:auto!important;}</style>'
++    let doc = code
++    if (/<head\b[^>]*>/iu.test(doc)) {
++      doc = doc.replace(/<head\b[^>]*>/iu, (match) => `${match}\n${headInjection}`)
++    } else if (/<html\b[^>]*>/iu.test(doc)) {
++      doc = doc.replace(/<html\b[^>]*>/iu, (match) => `${match}\n<head>${headInjection}</head>`)
++    } else {
++      doc = `${headInjection}\n${doc}`
++    }
++    if (/<\/head>/iu.test(doc)) {
++      doc = doc.replace(/<\/head>/iu, `${vhGuardStyle}\n</head>`)
++    } else {
++      doc = `${doc}\n${vhGuardStyle}`
++    }
++    return doc
++  }
++
++  return `<!doctype html>
++<html lang="zh-CN" data-theme="${themeAttr}">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++${cspTag}
++${baseStyleTag}
++${bridgeTag}
++</head>
++<body>
++<div id="dsui-root">
++${code}
++</div>
++</body>
++</html>`
++}
++
++/** 规范化宿主收到的 iframe 高度消息，防止异常值撑爆页面。 */
++export const clampWidgetHeight = (height: unknown): number | null => {
++  if (typeof height !== 'number' || !Number.isFinite(height)) return null
++  const rounded = Math.ceil(height)
++  if (rounded < 80) return 80
++  if (rounded > 1200) return 1200
++  return rounded
++}
 diff --git a/src/services/markdown/normalizeMath.ts b/src/services/markdown/normalizeMath.ts
 new file mode 100644
 index 0000000..8760962
