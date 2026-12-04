@@ -4203,10 +4203,10 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..4078a2d 100644
+index d21b538..0b1183b 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -500,3 +500,111 @@
+@@ -500,3 +500,268 @@
      max-width: 100%;
    }
  }
@@ -4318,9 +4318,203 @@ index d21b538..4078a2d 100644
 +  opacity: .5;
 +  cursor: default;
 +}
-\ No newline at end of file
++
++.customInstructionsRowActions {
++  display: inline-flex;
++  align-items: center;
++  gap: 10px;
++  flex-shrink: 0;
++}
++
++.compactSwitch {
++  width: 44px;
++  height: 24px;
++  padding: 0;
++  border: 0;
++  background: transparent;
++  display: inline-flex;
++  align-items: center;
++  flex-shrink: 0;
++  cursor: pointer;
++}
++
++.compactSwitchTrack {
++  position: relative;
++  display: block;
++  width: 44px;
++  height: 24px;
++  border-radius: 999px;
++  background: var(--dsw-alias-border-l2);
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l2) 72%, #000);
++  transition: background .18s ease, box-shadow .18s ease;
++}
++
++.compactSwitchTrackChecked {
++  background: var(--dsw-alias-button-primary-fill);
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-button-primary-fill) 72%, #000);
++}
++
++.compactSwitchThumb {
++  position: absolute;
++  top: 3px;
++  left: 3px;
++  width: 18px;
++  height: 18px;
++  border-radius: 999px;
++  background: #fff;
++  box-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .03);
++  transition: left .2s cubic-bezier(.2, 0, 0, 1);
++}
++
++.compactSwitchThumbChecked {
++  left: 23px;
++}
++
++.customInstructionsDialog {
++  width: min(560px, calc(100vw - 48px));
++  max-height: calc(100dvh - 32px);
++}
++
++.customInstructionsBody {
++  display: flex;
++  flex-direction: column;
++  gap: 14px;
++  max-height: min(620px, calc(100dvh - 220px));
++  overflow-y: auto;
++  padding: 2px 2px 4px;
++}
++
++.customInstructionsSubtitle {
++  margin: 0;
++  color: var(--dsw-alias-label-secondary);
++  font-size: 13px;
++  line-height: 1.5;
++}
++
++.customField {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
++
++.customFieldLabel {
++  color: var(--dsw-alias-label-primary);
++  font-size: 13px;
++  font-weight: 500;
++  line-height: 1.4;
++}
++
++.customInput,
++.customTextarea {
++  width: 100%;
++  box-sizing: border-box;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 10px;
++  background: var(--dsw-alias-bg-layer-1);
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 13px;
++  line-height: 1.5;
++  padding: 9px 12px;
++  outline: none;
++  transition: border-color .15s ease, box-shadow .15s ease;
++}
++
++.customInput::placeholder,
++.customTextarea::placeholder {
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.customInput:focus,
++.customTextarea:focus {
++  border-color: var(--dsw-alias-button-primary-fill);
++  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-button-primary-fill) 18%, transparent);
++}
++
++.customTextarea {
++  resize: vertical;
++  min-height: 112px;
++}
++
++.customTextareaSmall {
++  min-height: 68px;
++}
++
++.customScopeRow {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  padding-top: 10px;
++  border-top: 1px solid var(--dsw-alias-border-l2);
++}
++
++.customScopeText {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.customScopeHint {
++  color: var(--dsw-alias-label-secondary);
++  font-size: 12px;
++  line-height: 1.4;
++}
++
++.customInstructionsFooter {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  width: 100%;
++}
++
++.customInstructionsFooterRight {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++}
+diff --git a/src/components/settings/Settings.module.css.d.ts b/src/components/settings/Settings.module.css.d.ts
+index 0ca43d6..e60d3cc 100644
+--- a/src/components/settings/Settings.module.css.d.ts
++++ b/src/components/settings/Settings.module.css.d.ts
+@@ -36,6 +36,33 @@ declare const styles: {
+   readonly "importConfirmText": string;
+   readonly "deleteConfirm": string;
+   readonly "deleteActions": string;
++  readonly "conflictDialog": string;
++  readonly "conflictScroll": string;
++  readonly "conflictTable": string;
++  readonly "conflictTitle": string;
++  readonly "conflictReason": string;
++  readonly "conflictTime": string;
++  readonly "conflictTimeNewer": string;
++  readonly "conflictActions": string;
++  readonly "customInstructionsRowActions": string;
++  readonly "compactSwitch": string;
++  readonly "compactSwitchTrack": string;
++  readonly "compactSwitchTrackChecked": string;
++  readonly "compactSwitchThumb": string;
++  readonly "compactSwitchThumbChecked": string;
++  readonly "customInstructionsDialog": string;
++  readonly "customInstructionsBody": string;
++  readonly "customInstructionsSubtitle": string;
++  readonly "customField": string;
++  readonly "customFieldLabel": string;
++  readonly "customInput": string;
++  readonly "customTextarea": string;
++  readonly "customTextareaSmall": string;
++  readonly "customScopeRow": string;
++  readonly "customScopeText": string;
++  readonly "customScopeHint": string;
++  readonly "customInstructionsFooter": string;
++  readonly "customInstructionsFooterRight": string;
+ };
+ export = styles;
+ 
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..87ec1f9 100644
+index 8032733..2162e26 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -4340,7 +4534,7 @@ index 8032733..87ec1f9 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +17,17 @@ import {
+@@ -15,9 +17,23 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -4356,11 +4550,17 @@ index 8032733..87ec1f9 100644
 -import { useChatStore } from '../../services/chat/store.js'
 +import { historyAttachments, historyToSession } from '../../services/chat/webHistory.js'
 +import { autoSyncEnabled, downloadWebAttachments, runWebSyncExclusive, setAutoSyncEnabled, webSyncSource } from '../../services/chat/webSync.js'
++import {
++  hasCustomInstructionsContent,
++  loadCustomInstructions,
++  saveCustomInstructions,
++  type CustomInstructionsConfig,
++} from '../../services/chat/customInstructions.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +43,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +49,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -4368,7 +4568,7 @@ index 8032733..87ec1f9 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +63,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +69,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -4376,7 +4576,7 @@ index 8032733..87ec1f9 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +72,8 @@ const SettingsContent = ({
+@@ -62,11 +78,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -4388,7 +4588,7 @@ index 8032733..87ec1f9 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +86,8 @@ const SettingsContent = ({
+@@ -79,7 +92,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -4398,7 +4598,7 @@ index 8032733..87ec1f9 100644
              closeSettings()
            }
          }}
-@@ -107,9 +115,10 @@ const SettingsContent = ({
+@@ -107,9 +121,10 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -4410,7 +4610,7 @@ index 8032733..87ec1f9 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +136,6 @@ const SettingsContent = ({
+@@ -127,7 +142,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -4418,7 +4618,7 @@ index 8032733..87ec1f9 100644
              </>
            )}
          </div>
-@@ -138,6 +146,477 @@ const SettingsContent = ({
+@@ -138,6 +152,686 @@ const SettingsContent = ({
    )
  }
  
@@ -4792,6 +4992,7 @@ index 8032733..87ec1f9 100644
 +          </Button>
 +        }
 +      />
++      <CustomInstructionsSetting />
 +      {conflicts.length > 0 ? (
 +        <SettingCell
 +          label={`待处理冲突（${conflicts.length}）`}
@@ -4893,10 +5094,218 @@ index 8032733..87ec1f9 100644
 +  )
 +}
 +
++/** 紧凑开关：用于实验性功能行内与二级弹窗。 */
++const CompactSwitch = ({
++  checked,
++  label,
++  onToggle,
++}: {
++  checked: boolean
++  label: string
++  onToggle: (next: boolean) => void
++}) => (
++  <button
++    type="button"
++    role="switch"
++    aria-checked={checked}
++    aria-label={label}
++    className={styles.compactSwitch}
++    onClick={() => onToggle(!checked)}
++  >
++    <span
++      aria-hidden
++      className={clsx(styles.compactSwitchTrack, checked && styles.compactSwitchTrackChecked)}
++    >
++      <span
++        className={clsx(styles.compactSwitchThumb, checked && styles.compactSwitchThumbChecked)}
++      />
++    </span>
++  </button>
++)
++
++/** 实验性功能：自定义指令开关与编辑弹窗（仅本地 localStorage 保存）。 */
++const CustomInstructionsSetting = () => {
++  const [config, setConfig] = useState<CustomInstructionsConfig>(() => loadCustomInstructions())
++  const [open, setOpen] = useState(false)
++  const [draft, setDraft] = useState<CustomInstructionsConfig>(config)
++
++  const hasContent = hasCustomInstructionsContent(config)
++  const draftHasContent = hasCustomInstructionsContent(draft)
++
++  const description = !hasContent
++    ? '为 DeepSeek 提供适用于聊天的额外指令和背景信息'
++    : config.enabled
++      ? config.newChatsOnly
++        ? '已开启 · 仅对新对话生效'
++        : '已开启 · 对所有对话生效'
++      : '已关闭（已保存自定义内容）'
++
++  const openEditor = (base: CustomInstructionsConfig = config) => {
++    setDraft(base)
++    setOpen(true)
++  }
++
++  const toggleEnabled = (nextEnabled: boolean) => {
++    const saved = saveCustomInstructions({ enabled: nextEnabled })
++    setConfig(saved)
++    if (nextEnabled && !hasCustomInstructionsContent(saved)) {
++      openEditor(saved)
++    }
++  }
++
++  const saveEditor = () => {
++    const wasEmptyAndOff = !hasContent && !config.enabled
++    const nextEnabled = wasEmptyAndOff && draftHasContent ? true : config.enabled
++    const saved = saveCustomInstructions({
++      enabled: nextEnabled,
++      newChatsOnly: draft.newChatsOnly,
++      instructions: draft.instructions,
++      nickname: draft.nickname,
++      occupation: draft.occupation,
++      moreAboutYou: draft.moreAboutYou,
++    })
++    setConfig(saved)
++    setOpen(false)
++    showToast('已保存自定义指令')
++  }
++
++  const clearDraft = () => {
++    setDraft((prev) => ({
++      ...prev,
++      instructions: '',
++      nickname: '',
++      occupation: '',
++      moreAboutYou: '',
++    }))
++  }
++
++  return (
++    <>
++      <SettingCell
++        label="自定义指令"
++        description={description}
++        status={null}
++        action={
++          <div className={styles.customInstructionsRowActions}>
++            <CompactSwitch
++              checked={config.enabled}
++              label="启用自定义指令"
++              onToggle={toggleEnabled}
++            />
++            <Button
++              variant="outlined"
++              size="m"
++              className={styles.cellButton}
++              onClick={() => openEditor()}
++            >
++              编辑
++            </Button>
++          </div>
++        }
++      />
++      {open ? (
++        <Modal
++          title="自定义指令"
++          closable
++          className={styles.customInstructionsDialog}
++          onClose={() => setOpen(false)}
++          footer={
++            <div className={styles.customInstructionsFooter}>
++              <Button
++                variant="outlined"
++                size="m"
++                disabled={!draftHasContent}
++                onClick={clearDraft}
++              >
++                清空
++              </Button>
++              <div className={styles.customInstructionsFooterRight}>
++                <Button variant="outlined" size="m" onClick={() => setOpen(false)}>
++                  取消
++                </Button>
++                <Button variant="primary" size="m" onClick={saveEditor}>
++                  保存
++                </Button>
++              </div>
++            </div>
++          }
++        >
++          <div className={styles.customInstructionsBody}>
++            <p className={styles.customInstructionsSubtitle}>
++              为 DeepSeek 提供适用于聊天的额外指令和背景信息。
++            </p>
++            <label className={styles.customField}>
++              <span className={styles.customFieldLabel}>自定义指令</span>
++              <textarea
++                className={styles.customTextarea}
++                rows={6}
++                placeholder="例如：回答问题时先给结论再展开；讲解题目时一步一步引导，不要一次性输出全部答案。"
++                value={draft.instructions}
++                onChange={(event) =>
++                  setDraft((prev) => ({ ...prev, instructions: event.target.value }))
++                }
++              />
++            </label>
++            <label className={styles.customField}>
++              <span className={styles.customFieldLabel}>昵称</span>
++              <input
++                type="text"
++                className={styles.customInput}
++                placeholder="希望 DeepSeek 如何称呼你"
++                value={draft.nickname}
++                onChange={(event) =>
++                  setDraft((prev) => ({ ...prev, nickname: event.target.value }))
++                }
++              />
++            </label>
++            <label className={styles.customField}>
++              <span className={styles.customFieldLabel}>职业</span>
++              <input
++                type="text"
++                className={styles.customInput}
++                placeholder="例如：大学工科学生、软件工程师"
++                value={draft.occupation}
++                onChange={(event) =>
++                  setDraft((prev) => ({ ...prev, occupation: event.target.value }))
++                }
++              />
++            </label>
++            <label className={styles.customField}>
++              <span className={styles.customFieldLabel}>关于你的更多信息</span>
++              <textarea
++                className={clsx(styles.customTextarea, styles.customTextareaSmall)}
++                rows={3}
++                placeholder="希望 DeepSeek 记住的兴趣、价值观或偏好"
++                value={draft.moreAboutYou}
++                onChange={(event) =>
++                  setDraft((prev) => ({ ...prev, moreAboutYou: event.target.value }))
++                }
++              />
++            </label>
++            <div className={styles.customScopeRow}>
++              <div className={styles.customScopeText}>
++                <span className={styles.customFieldLabel}>仅对新对话生效</span>
++                <span className={styles.customScopeHint}>
++                  开启后仅作用于新创建的对话；关闭则对所有对话的后续回复生效
++                </span>
++              </div>
++              <CompactSwitch
++                checked={draft.newChatsOnly}
++                label="仅对新对话生效"
++                onToggle={(next) => setDraft((prev) => ({ ...prev, newChatsOnly: next }))}
++              />
++            </div>
++          </div>
++        </Modal>
++      ) : null}
++    </>
++  )
++}
++
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +897,7 @@ const SettingCell = ({
+@@ -418,7 +1112,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -4905,7 +5314,7 @@ index 8032733..87ec1f9 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +921,17 @@ const SettingCell = ({
+@@ -442,7 +1136,17 @@ const SettingCell = ({
    )
  }
  
@@ -4924,7 +5333,7 @@ index 8032733..87ec1f9 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +945,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1160,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -4942,7 +5351,7 @@ index 8032733..87ec1f9 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +966,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1181,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -4953,7 +5362,7 @@ index 8032733..87ec1f9 100644
      confirm,
    }
  }
-@@ -608,3 +1093,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1308,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -5923,10 +6332,22 @@ index 0000000..ed2c284
 +  )
 +}
 diff --git a/src/components/sider/Sider.module.css b/src/components/sider/Sider.module.css
-index 053be7e..86e87dc 100644
+index 053be7e..420bd1e 100644
 --- a/src/components/sider/Sider.module.css
 +++ b/src/components/sider/Sider.module.css
-@@ -22,6 +22,13 @@
+@@ -5,9 +5,10 @@
+   box-sizing: border-box;
+   width: 261px;
+   height: 100%;
+-  padding: 6px 12px 0;
++  padding: calc(6px + var(--dsh-panel-sider-top-inset, var(--dsh-panel-top-inset, 0px))) 12px 0;
+   border-right: 1px solid var(--dsw-alias-border-l1);
+   background-color: var(--dsw-specific-sidebar-fill);
++  transition: padding-top var(--dsh-panel-inset-transition, 0.25s cubic-bezier(0.4, 0, 0.2, 1));
+ }
+ 
+ .top {
+@@ -22,6 +23,13 @@
    flex-shrink: 0;
  }
  
@@ -5940,7 +6361,7 @@ index 053be7e..86e87dc 100644
  .appName {
    min-width: 0;
    padding-left: 4px;
-@@ -79,6 +86,54 @@
+@@ -79,6 +87,54 @@
    margin-right: 6px;
  }
  
@@ -5995,7 +6416,16 @@ index 053be7e..86e87dc 100644
  .listWrap {
    position: relative;
    flex: 1;
-@@ -210,7 +265,55 @@
+@@ -177,6 +233,8 @@
+   align-items: center;
+   gap: 16px;
+   margin: 12px 0 0 16px;
++  transform: translate(var(--dsh-panel-left-inset, 0px), var(--dsh-panel-top-inset, 0px));
++  transition: transform var(--dsh-panel-inset-transition, 0.25s cubic-bezier(0.4, 0, 0.2, 1));
+ }
+ 
+ .collapsedGroup {
+@@ -210,7 +268,55 @@
    width: 300px;
    max-width: calc(100vw - 48px);
  
@@ -6052,7 +6482,7 @@ index 053be7e..86e87dc 100644
      margin-top: 16px;
    }
  
-@@ -245,3 +348,134 @@
+@@ -245,3 +351,134 @@
      line-height: 22px;
    }
  }
@@ -7578,6 +8008,178 @@ index 73d9d55..9cd2269 100644
      await replaceHistory(async () => {})
 +    await clearSyncState()
    })
+diff --git a/src/services/chat/customInstructions.ts b/src/services/chat/customInstructions.ts
+new file mode 100644
+index 0000000..e80d79b
+--- /dev/null
++++ b/src/services/chat/customInstructions.ts
+@@ -0,0 +1,166 @@
++/**
++ * 实验性功能：自定义指令（Custom Instructions）。
++ * 数据仅保存在浏览器 localStorage，不修改 IndexedDB 结构，也不随对话 ZIP 导出。
++ */
++
++export const CUSTOM_INSTRUCTIONS_KEY = 'chat-demo:custom-instructions'
++
++export type CustomInstructionsConfig = {
++  enabled: boolean
++  newChatsOnly: boolean
++  /** 记录启用或切到「仅对新对话生效」的时间戳，用于区分新旧会话 */
++  enabledAt: number
++  instructions: string
++  nickname: string
++  occupation: string
++  moreAboutYou: string
++}
++
++export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
++
++export const DEFAULT_CUSTOM_INSTRUCTIONS: CustomInstructionsConfig = {
++  enabled: false,
++  newChatsOnly: false,
++  enabledAt: 0,
++  instructions: '',
++  nickname: '',
++  occupation: '',
++  moreAboutYou: '',
++}
++
++const defaultStorage = (): StorageLike | undefined => {
++  try {
++    return typeof localStorage === 'undefined' ? undefined : localStorage
++  } catch {
++    return undefined
++  }
++}
++
++const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
++
++const asTimestamp = (value: unknown): number =>
++  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
++
++export const normalizeCustomInstructions = (raw: unknown): CustomInstructionsConfig => {
++  if (raw === null || typeof raw !== 'object') {
++    return { ...DEFAULT_CUSTOM_INSTRUCTIONS }
++  }
++  const obj = raw as Record<string, unknown>
++  return {
++    enabled: obj.enabled === true,
++    newChatsOnly: obj.newChatsOnly === true,
++    enabledAt: asTimestamp(obj.enabledAt),
++    instructions: asString(obj.instructions),
++    nickname: asString(obj.nickname),
++    occupation: asString(obj.occupation),
++    moreAboutYou: asString(obj.moreAboutYou),
++  }
++}
++
++export const loadCustomInstructions = (
++  storage: StorageLike | undefined = defaultStorage()
++): CustomInstructionsConfig => {
++  try {
++    const raw = storage?.getItem(CUSTOM_INSTRUCTIONS_KEY)
++    if (!raw) return { ...DEFAULT_CUSTOM_INSTRUCTIONS }
++    return normalizeCustomInstructions(JSON.parse(raw))
++  } catch {
++    return { ...DEFAULT_CUSTOM_INSTRUCTIONS }
++  }
++}
++
++/**
++ * 保存自定义指令并维护 enabledAt：
++ * - 从关闭变为开启，或切换为「仅对新对话生效」时刷新 enabledAt；
++ * - 仅修改文案内容时保留原 enabledAt，避免已开启的新对话续聊时失去效果。
++ */
++export const saveCustomInstructions = (
++  patch: Partial<CustomInstructionsConfig>,
++  storage: StorageLike | undefined = defaultStorage(),
++  now: number = Date.now()
++): CustomInstructionsConfig => {
++  const prev = loadCustomInstructions(storage)
++  const merged = normalizeCustomInstructions({ ...prev, ...patch })
++  const becameEnabled = !prev.enabled && merged.enabled
++  const switchedToNewOnly = !prev.newChatsOnly && merged.newChatsOnly
++  const needsTimestamp =
++    becameEnabled ||
++    (merged.enabled && switchedToNewOnly) ||
++    (merged.enabled && merged.newChatsOnly && merged.enabledAt === 0)
++  const next: CustomInstructionsConfig = {
++    ...merged,
++    enabledAt: needsTimestamp ? now : merged.enabledAt,
++  }
++  try {
++    storage?.setItem(CUSTOM_INSTRUCTIONS_KEY, JSON.stringify(next))
++  } catch {
++    // 无痕或存储受限时忽略持久化失败
++  }
++  return next
++}
++
++export const hasCustomInstructionsContent = (config: CustomInstructionsConfig): boolean =>
++  config.instructions.trim() !== '' ||
++  config.nickname.trim() !== '' ||
++  config.occupation.trim() !== '' ||
++  config.moreAboutYou.trim() !== ''
++
++export const formatCustomInstructions = (config: CustomInstructionsConfig): string => {
++  const instructions = config.instructions.trim()
++  const nickname = config.nickname.trim()
++  const occupation = config.occupation.trim()
++  const moreAboutYou = config.moreAboutYou.trim()
++
++  const sections: string[] = []
++  if (instructions !== '') {
++    sections.push(`Custom instructions:\n${instructions}`)
++  }
++  const profileLines: string[] = []
++  if (nickname !== '') profileLines.push(`- Nickname: ${nickname}`)
++  if (occupation !== '') profileLines.push(`- Occupation: ${occupation}`)
++  if (moreAboutYou !== '') profileLines.push(`- More about the user: ${moreAboutYou}`)
++  if (profileLines.length > 0) {
++    sections.push(`User profile:\n${profileLines.join('\n')}`)
++  }
++  if (sections.length === 0) return ''
++
++  return [
++    '[User Custom Instructions]',
++    'The user has provided the following preferences and background information. Follow them when relevant unless they conflict with higher-priority safety or system rules.',
++    '',
++    sections.join('\n\n'),
++  ].join('\n')
++}
++
++export const shouldApplyCustomInstructions = (
++  config: CustomInstructionsConfig,
++  sessionCreatedAt?: number
++): boolean => {
++  if (!config.enabled) return false
++  if (!hasCustomInstructionsContent(config)) return false
++  if (!config.newChatsOnly) return true
++  return (
++    typeof sessionCreatedAt === 'number' &&
++    Number.isFinite(sessionCreatedAt) &&
++    sessionCreatedAt >= config.enabledAt
++  )
++}
++
++export const buildSystemPrompt = (
++  baseSystem: string | undefined,
++  config: CustomInstructionsConfig,
++  sessionCreatedAt?: number
++): string | undefined => {
++  if (!shouldApplyCustomInstructions(config, sessionCreatedAt)) {
++    return baseSystem
++  }
++  const block = formatCustomInstructions(config)
++  if (block === '') return baseSystem
++  return baseSystem ? `${baseSystem}\n\n${block}` : block
++}
++
++export const resolveSystemPrompt = (
++  baseSystem: string | undefined,
++  sessionCreatedAt?: number,
++  storage: StorageLike | undefined = defaultStorage()
++): string | undefined => buildSystemPrompt(baseSystem, loadCustomInstructions(storage), sessionCreatedAt)
 diff --git a/src/services/chat/db.ts b/src/services/chat/db.ts
 index ca8ced0..e242f9a 100644
 --- a/src/services/chat/db.ts
@@ -8500,10 +9102,10 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..a538ef1 100644
+index 4e37a75..6e8a4f5 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -3,12 +3,23 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+@@ -3,16 +3,28 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
  import { createId } from '../../utils/id.js'
  import { ApiError, streamMessage } from '../api/client.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
@@ -8528,7 +9130,12 @@ index 4e37a75..a538ef1 100644
    useUploads,
  } from '../attachments.js'
  import { useSettings } from '../settings.js'
-@@ -22,10 +33,12 @@ import {
+ import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
++import { resolveSystemPrompt } from './customInstructions.js'
+ import * as db from './db.js'
+ import {
+   clearAllDrafts,
+@@ -22,10 +34,12 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -8541,7 +9148,7 @@ index 4e37a75..a538ef1 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -51,6 +64,15 @@ const SAFETY_CHECK = { level: 'high' } as const
+@@ -51,6 +65,15 @@ const SAFETY_CHECK = { level: 'high' } as const
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
  const FILE_RETRY_BASE_DELAY = 1000
@@ -8557,7 +9164,7 @@ index 4e37a75..a538ef1 100644
  
  /** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
  const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-@@ -104,6 +126,23 @@ const getSession = (id: string) => {
+@@ -104,6 +127,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -8581,7 +9188,7 @@ index 4e37a75..a538ef1 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +155,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +156,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -8596,7 +9203,7 @@ index 4e37a75..a538ef1 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +233,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +234,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -8605,7 +9212,7 @@ index 4e37a75..a538ef1 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -214,7 +261,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +262,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -8629,7 +9236,7 @@ index 4e37a75..a538ef1 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -225,9 +287,14 @@ const persist = (sessionId: string) => {
+@@ -225,9 +288,14 @@ const persist = (sessionId: string) => {
    }
  }
  
@@ -8646,7 +9253,7 @@ index 4e37a75..a538ef1 100644
    }
  }
  
-@@ -295,6 +362,250 @@ const settleInterrupted = (session: Session): Session => {
+@@ -295,6 +363,250 @@ const settleInterrupted = (session: Session): Session => {
    }
  }
  
@@ -8897,7 +9504,7 @@ index 4e37a75..a538ef1 100644
  export const initChat = (): Promise<void> => {
    if (get().ready) {
      return Promise.resolve()
-@@ -306,6 +617,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +618,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -8905,7 +9512,7 @@ index 4e37a75..a538ef1 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -423,6 +735,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +736,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -8913,7 +9520,7 @@ index 4e37a75..a538ef1 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +776,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +777,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -8988,7 +9595,7 @@ index 4e37a75..a538ef1 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +852,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +853,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -9098,7 +9705,7 @@ index 4e37a75..a538ef1 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -561,6 +1031,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1032,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -9117,7 +9724,7 @@ index 4e37a75..a538ef1 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1077,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1078,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -9126,7 +9733,7 @@ index 4e37a75..a538ef1 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1086,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1087,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -9134,7 +9741,7 @@ index 4e37a75..a538ef1 100644
      })),
      createdAt: now,
    }
-@@ -694,6 +1177,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1178,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -9179,7 +9786,7 @@ index 4e37a75..a538ef1 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -917,6 +1438,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1439,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -9211,7 +9818,7 @@ index 4e37a75..a538ef1 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,10 +1525,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,10 +1526,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -9289,7 +9896,7 @@ index 4e37a75..a538ef1 100644
   */
  const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
    const controller = new AbortController()
-@@ -998,6 +1611,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -998,6 +1612,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
      updateReply(sessionId, reply)
    }
    streamFlushes.set(sessionId, flush)
@@ -9298,7 +9905,7 @@ index 4e37a75..a538ef1 100644
  
    try {
      for (let attempt = 0; ; attempt += 1) {
-@@ -1007,6 +1622,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1007,6 +1623,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        try {
          const prepared = await prepareFiles(sessionId, request, controller.signal)
          preparing = false
@@ -9306,8 +9913,17 @@ index 4e37a75..a538ef1 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1028,10 +1644,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
-             system: SYSTEM_PROMPT,
+@@ -1021,17 +1638,22 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+           initial.thinking ?? false,
+           latestReminder
+         )
++        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
+         const events = streamMessage(
+           useSettings.getState().apiKey ?? '',
+           {
+             model: initial.model ?? MODEL,
+-            system: SYSTEM_PROMPT,
++            system: resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt),
              messages,
              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
 -            safety_check: SAFETY_CHECK,
@@ -9325,7 +9941,7 @@ index 4e37a75..a538ef1 100644
            controller.signal
          )
          const blockIndexes = new Map<number, number>()
-@@ -1057,12 +1677,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1057,12 +1679,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            }
          }
          reply = settleReply(reply, 'done', Date.now())
@@ -9362,7 +9978,7 @@ index 4e37a75..a538ef1 100644
          if (preparing) {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'upload',
-@@ -1072,6 +1716,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +1718,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -9375,7 +9991,7 @@ index 4e37a75..a538ef1 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1089,12 +1739,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1089,12 +1741,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            // 已收到 message_delta 的结束原因，只是缺了结尾的 message_stop
            reply = settleReply(reply, 'done', Date.now())
          } else if (error instanceof ApiError) {
@@ -11012,6 +11628,275 @@ index 0000000..51983a4
 +/** 自动同步入口：所有网络抓取与合并都在共享串行锁内完成。 */
 +export const autoSyncWebSessions = (): Promise<{ changed: boolean; counts?: Counts }> =>
 +  runWebSyncExclusive(autoSyncCore)
+diff --git a/src/services/markdown/normalizeMath.ts b/src/services/markdown/normalizeMath.ts
+new file mode 100644
+index 0000000..8760962
+--- /dev/null
++++ b/src/services/markdown/normalizeMath.ts
+@@ -0,0 +1,232 @@
++/**
++ * 归一化块级数学公式围栏（\[...\] 与 $$...$$）：
++ * `micromark-extension-llm-math` 要求块级公式的闭合围栏后只能跟空白和换行/EOF，
++ * 若模型在 `\]` 或 `$$` 后紧跟标点或正文（如 `\]。`、`\[ E=mc^2 \]。`），解析器会拒绝闭合，
++ * 导致后续整段正文都被吞进同一个 math 节点并在 KaTeX 报错后退化成纯文本。
++ *
++ * 本预处理在跳过围栏代码块的前提下，将带尾随文本的块级公式闭合围栏拆到独立行，
++ * 保持公式内容纯净、不破坏引用/列表缩进，且不影响行内公式与流式未闭合公式。
++ */
++
++type FenceState = {
++  char: '`' | '~'
++  length: number
++}
++
++type MathState = {
++  close: '\\]' | '$$'
++  /** 容器续行前缀（如引用 `> ` 或列表项等宽空格） */
++  contPrefix: string
++}
++
++/** 统计 index 之前连续反斜杠数量，判断该位置是否被转义。 */
++const isEscaped = (line: string, index: number): boolean => {
++  let slashes = 0
++  for (let i = index - 1; i >= 0 && line[i] === '\\'; i -= 1) {
++    slashes += 1
++  }
++  return slashes % 2 === 1
++}
++
++/** 查找未被反斜杠转义的目标子串位置。 */
++const findUnescaped = (line: string, token: string, fromIndex = 0): number => {
++  let pos = fromIndex
++  while (pos <= line.length - token.length) {
++    const found = line.indexOf(token, pos)
++    if (found === -1) return -1
++    if (!isEscaped(line, found)) return found
++    pos = found + 1
++  }
++  return -1
++}
++
++/**
++ * 提取行首的 Markdown 容器前缀（空白、引用 `>`、列表标记 `-`/`*`/`+`/`1.`）。
++ * 返回原始前缀和续行前缀（将列表标记替换为等宽空格，保留引用 `>`）。
++ */
++const parseContainerPrefix = (
++  line: string
++): { prefix: string; contPrefix: string; rest: string } => {
++  let i = 0
++  let cont = ''
++  while (i < line.length) {
++    const start = i
++    while (i < line.length && (line[i] === ' ' || line[i] === '\t')) {
++      cont += line[i]
++      i += 1
++    }
++    if (line[i] === '>') {
++      cont += '>'
++      i += 1
++      if (line[i] === ' ') {
++        cont += ' '
++        i += 1
++      }
++      continue
++    }
++    const listMatch = /^(?:[-*+]|\d+[.)])[ \t]+/.exec(line.slice(i))
++    if (listMatch) {
++      cont += ' '.repeat(listMatch[0].length)
++      i += listMatch[0].length
++      continue
++    }
++    if (i === start) break
++    break
++  }
++  return {
++    prefix: line.slice(0, i),
++    contPrefix: cont,
++    rest: line.slice(i),
++  }
++}
++
++const matchCodeFenceOpen = (rest: string): FenceState | null => {
++  const match = /^(`{3,}|~{3,})/.exec(rest)
++  if (!match) return null
++  const seq = match[1]
++  // 反引号围栏的 info string 不能包含反引号
++  if (seq[0] === '`' && rest.slice(seq.length).includes('`')) return null
++  return { char: seq[0] as '`' | '~', length: seq.length }
++}
++
++const isCodeFenceClose = (rest: string, fence: FenceState): boolean => {
++  let count = 0
++  while (count < rest.length && rest[count] === fence.char) count += 1
++  return count >= fence.length && rest.slice(count).trim() === ''
++}
++
++/**
++ * 确保容器内块级公式的续行/闭合行至少具备起始围栏的容器前缀（contPrefix），
++ * 避免模型在列表或引用块里把公式内容或闭合 `\]`/`$$` 顶格写，触发 CommonMark 的
++ * lazy continuation 导致 mathFlow 提前中断、公式体裸奔。
++ */
++const ensureMathContainerPrefix = (
++  line: string,
++  contPrefix: string
++): { line: string; prefix: string; rest: string } => {
++  if (contPrefix === '' || line.startsWith(contPrefix)) {
++    const parsed = parseContainerPrefix(line)
++    return { line, prefix: parsed.prefix, rest: parsed.rest }
++  }
++  if (line.trim() === '') {
++    // 引用块内空行需保留 `>`，纯空格缩进的空行无需补空格
++    const next = contPrefix.includes('>') ? contPrefix.trimEnd() : line
++    return { line: next, prefix: next, rest: '' }
++  }
++  const stripped = line.replace(/^[ \t]+/, '')
++  const normalized = `${contPrefix}${stripped}`
++  return { line: normalized, prefix: contPrefix, rest: stripped }
++}
++
++export function normalizeDisplayMath(input: string): string {
++  // 快速路径：不包含块级公式起始标记时直接返回原文
++  if (!input.includes('\\[') && !input.includes('$$')) {
++    return input
++  }
++
++  const lines = input.split('\n')
++  const out: string[] = []
++  let codeFence: FenceState | null = null
++  let mathState: MathState | null = null
++
++  for (let index = 0; index < lines.length; index += 1) {
++    const rawLine = lines[index]
++    const hasCR = rawLine.endsWith('\r')
++    const line = hasCR ? rawLine.slice(0, -1) : rawLine
++    const eol = hasCR ? '\r' : ''
++    const push = (value: string) => out.push(value + eol)
++
++    const { prefix, contPrefix, rest } = parseContainerPrefix(line)
++
++    if (codeFence) {
++      push(line)
++      if (isCodeFenceClose(rest, codeFence)) {
++        codeFence = null
++      }
++      continue
++    }
++
++    if (mathState) {
++      const aligned = ensureMathContainerPrefix(line, mathState.contPrefix)
++      const closeIdx = findUnescaped(aligned.rest, mathState.close)
++      if (closeIdx !== -1) {
++        const before = aligned.rest.slice(0, closeIdx)
++        const after = aligned.rest.slice(closeIdx + mathState.close.length)
++        if (after.trim() === '') {
++          push(aligned.line)
++        } else {
++          if (before.trim() === '') {
++            push(`${aligned.prefix}${before}${mathState.close}`)
++          } else {
++            push(`${aligned.prefix}${before.trimEnd()}`)
++            push(`${mathState.contPrefix}${mathState.close}`)
++          }
++          push(`${mathState.contPrefix}${after.trimStart()}`)
++        }
++        mathState = null
++        continue
++      }
++      push(aligned.line)
++      continue
++    }
++
++    const fenceOpen = matchCodeFenceOpen(rest)
++    if (fenceOpen) {
++      codeFence = fenceOpen
++      push(line)
++      continue
++    }
++
++    if (rest.startsWith('\\[')) {
++      const afterOpen = rest.slice(2)
++      const closeIdx = findUnescaped(afterOpen, '\\]')
++      if (closeIdx !== -1) {
++        const inner = afterOpen.slice(0, closeIdx).trim()
++        const trailing = afterOpen.slice(closeIdx + 2)
++        if (trailing.trim() === '') {
++          push(line)
++        } else {
++          push(`${prefix}\\[`)
++          if (inner !== '') {
++            push(`${contPrefix}${inner}`)
++          }
++          push(`${contPrefix}\\]`)
++          push(`${contPrefix}${trailing.trimStart()}`)
++        }
++      } else {
++        mathState = { close: '\\]', contPrefix }
++        push(line)
++      }
++      continue
++    }
++
++    if (rest.startsWith('$$')) {
++      const afterOpen = rest.slice(2)
++      if (afterOpen.trim() === '') {
++        mathState = { close: '$$', contPrefix }
++        push(line)
++        continue
++      }
++      const closeIdx = findUnescaped(afterOpen, '$$')
++      if (closeIdx !== -1) {
++        const inner = afterOpen.slice(0, closeIdx).trim()
++        const trailing = afterOpen.slice(closeIdx + 2)
++        if (trailing.trim() === '') {
++          push(line)
++        } else {
++          push(`${prefix}$$`)
++          if (inner !== '') {
++            push(`${contPrefix}${inner}`)
++          }
++          push(`${contPrefix}$$`)
++          push(`${contPrefix}${trailing.trimStart()}`)
++        }
++        continue
++      }
++    }
++
++    push(line)
++  }
++
++  return out.join('\n')
++}
+diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
+index 2c7cca2..4c5d482 100644
+--- a/src/services/markdown/parse.ts
++++ b/src/services/markdown/parse.ts
+@@ -6,6 +6,7 @@ import { mathFromMarkdown } from 'mdast-util-math'
+ import { gfm } from 'micromark-extension-gfm'
+ import { math } from 'micromark-extension-llm-math'
+ import type { Source } from '../chat/view.js'
++import { normalizeDisplayMath } from './normalizeMath.js'
+ 
+ /** 正文里的 [citation:N]，已换成对应来源 */
+ export interface CitationNode extends MdAstNode {
+@@ -35,7 +36,8 @@ export function toMdAst(
+   input: string,
+   { sources, disableLink }: { sources: Source[] | undefined; disableLink: boolean }
+ ): Root {
+-  const ast = fromMarkdown(input, {
++  const normalized = normalizeDisplayMath(input)
++  const ast = fromMarkdown(normalized, {
+     extensions: [
+       // codeIndented 语法导致有前导空格的列表无法正常渲染
+       { ...gfm(), disable: { null: ['codeIndented'] } },
+@@ -57,7 +59,7 @@ export function toMdAst(
+       { ignore: ['linkReference'] }
+     )
+   }
+-  const raw = (node: Nodes) => input.slice(node.position?.start.offset, node.position?.end.offset)
++  const raw = (node: Nodes) => normalized.slice(node.position?.start.offset, node.position?.end.offset)
+   // 先处理子节点，再按需把当前节点换成若干节点
+   const simplify = (node: Nodes): Nodes[] => {
+     if ('children' in node) {
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts
 new file mode 100644
 index 0000000..3381be9

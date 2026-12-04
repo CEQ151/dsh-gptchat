@@ -285,41 +285,97 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function PanelFrame({ reloadToken, src = '/webchat/' }) {
+    function PanelFrame({ reloadToken, src = '/webchat/', insets }) {
       const ref = React.useRef(null)
+      const insetsRef = React.useRef(insets)
+      insetsRef.current = insets
+      const applyInsets = (iframe, value, animate) => {
+        const root = iframe?.contentDocument?.documentElement
+        if (!root) return
+        root.style.setProperty(
+          '--dsh-panel-inset-transition',
+          animate ? 'var(--ds-transition-duration-slow, 0.25s) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1))' : '0s'
+        )
+        root.style.setProperty('--dsh-panel-top-inset', `${value.top}px`)
+        root.style.setProperty('--dsh-panel-left-inset', `${value.left}px`)
+        root.style.setProperty('--dsh-panel-sider-top-inset', `${value.siderTop ?? value.top}px`)
+      }
       React.useEffect(() => {
         const iframe = ref.current
         if (!iframe) return undefined
-        return installPanelZoom(iframe)
+        const onLoad = () => applyInsets(iframe, insetsRef.current, false)
+        iframe.addEventListener('load', onLoad)
+        if (iframe.contentDocument?.readyState === 'complete') onLoad()
+        const disposeZoom = installPanelZoom(iframe)
+        return () => {
+          iframe.removeEventListener('load', onLoad)
+          disposeZoom?.()
+        }
       }, [reloadToken, src])
+      React.useEffect(() => {
+        applyInsets(ref.current, insets, true)
+      }, [insets.top, insets.left, insets.siderTop])
       return h('iframe', {
         ref,
         src,
         title: 'DeepSeek 网页版',
         allow: 'clipboard-write; microphone',
-        style: { width: '100%', height: '100%', border: 'none', display: 'block', background: '#fff' },
+        style: { width: '100%', height: '100%', border: 'none', display: 'block', background: 'transparent' },
       })
+    }
+
+    /**
+     * DSH 的 renderSlot('main') 会在插件外层包一层 display: contents 的 slot host；
+     * display: contents 元素没有布局盒，getBoundingClientRect() 永远返回 0 且不会触发 ResizeObserver。
+     * 向上跳过所有 display: contents 祖先，拿到真正承载布局的 .mainPanel 容器。
+     */
+    function findLayoutHost(node) {
+      let el = node?.parentElement ?? null
+      while (el && getComputedStyle(el).display === 'contents') {
+        el = el.parentElement
+      }
+      return el
+    }
+
+    /** 查找 DSH 外层 .frame 容器（承载 data-sidebar-collapsed / data-sidebar-drawer）。 */
+    function findShellFrame(host) {
+      let el = host
+      while (el && el !== document.documentElement) {
+        if (
+          el.hasAttribute('data-sidebar-collapsed') ||
+          el.hasAttribute('data-sidebar-drawer') ||
+          el.hasAttribute('data-animating') ||
+          (typeof el.className === 'string' && el.className.includes('frame'))
+        ) {
+          return el
+        }
+        el = el.parentElement
+      }
+      return host?.parentElement?.parentElement ?? null
     }
 
     /**
      * macOS 的窗口控制悬浮在内容上方：
      * - 非全屏：红绿灯 + shell.leading 占用顶部，按 --dsh-frame-top-clearance 让出高度；
      * - 全屏：红绿灯隐藏，但 shell.leading 的侧栏/新会话按钮仍在左上，按
-     *   --dsh-frame-leading-clearance 让出左边，避免压住网页版自己的顶部按钮。
-     * 只有面板贴住窗口左边时才有这个问题；DSH 已经加过的 padding 要减掉，
-     * 避免抽屉模式重复留白。
+     *   --dsh-frame-leading-clearance 让出左边（侧栏展开时仍让出顶部，避免挤压 261px 侧栏）。
+     * 通过外层 .frame 的 data-sidebar-collapsed / data-sidebar-drawer 在动画第 0 帧即刻判定，
+     * 避免等 grid 过渡结束后才跳变；让位通过 CSS 变量传进 iframe 内部，消除顶栏色差。
      */
     function panelChromeInsets(node) {
       const root = document.documentElement
-      const parent = node?.parentElement
-      if (
-        root.dataset.platform !== 'darwin' ||
-        !parent ||
-        parent.getBoundingClientRect().left > 1
-      ) {
-        return { top: 0, left: 0 }
+      const host = findLayoutHost(node)
+      if (root.dataset.platform !== 'darwin' || !host) {
+        return { top: 0, left: 0, siderTop: 0 }
       }
-      const style = getComputedStyle(parent)
+      const frame = findShellFrame(host)
+      const touchesLeftEdge = frame
+        ? (frame.hasAttribute('data-sidebar-collapsed') || frame.hasAttribute('data-sidebar-drawer'))
+        : host.getBoundingClientRect().left <= 1
+      if (!touchesLeftEdge) {
+        return { top: 0, left: 0, siderTop: 0 }
+      }
+      const style = getComputedStyle(host)
       const number = (value, fallback) => {
         const parsed = Number.parseFloat(value)
         return Number.isFinite(parsed) ? parsed : fallback
@@ -330,25 +386,24 @@ window.__ModuleLoader__.load({
         style.getPropertyValue('--dsh-frame-top-clearance'),
         48
       )
+      const siderTop = Math.max(0, topClearance - existingTop)
       if (root.hasAttribute('data-fullscreen')) {
         const leadingClearance = number(
           style.getPropertyValue('--dsh-frame-leading-clearance'),
           0
         )
-        // 自带 shell.leading 的 DSH 版本会发布 leading clearance；没有时退回
-        // 顶部让位，兼容旧宿主。
         if (leadingClearance > 0) {
-          return { top: 0, left: Math.max(0, leadingClearance - existingLeft) }
+          return { top: 0, left: Math.max(0, leadingClearance - existingLeft), siderTop }
         }
-        return { top: Math.max(0, topClearance - existingTop), left: 0 }
+        return { top: siderTop, left: 0, siderTop }
       }
-      return { top: Math.max(0, topClearance - existingTop), left: 0 }
+      return { top: siderTop, left: 0, siderTop }
     }
 
     /** 左侧面板：完整的网页版，带它自己的会话列表。 */
     function Panel() {
       const [token, setToken] = React.useState(importBus.token)
-      const [insets, setInsets] = React.useState({ top: 0, left: 0 })
+      const [insets, setInsets] = React.useState({ top: 0, left: 0, siderTop: 0 })
       const ref = React.useRef(null)
       React.useEffect(() => {
         const listener = (value) => setToken(value)
@@ -358,21 +413,35 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const node = ref.current
         if (!node) return undefined
-        const parent = node.parentElement
-        const update = () => setInsets(panelChromeInsets(node))
+        const host = findLayoutHost(node)
+        const frame = findShellFrame(host)
+        const update = () => {
+          const next = panelChromeInsets(node)
+          setInsets((prev) => (
+            prev.top === next.top && prev.left === next.left && prev.siderTop === next.siderTop
+              ? prev
+              : next
+          ))
+        }
         update()
         window.addEventListener('resize', update)
-        const resizeObserver = typeof ResizeObserver === 'function' && parent
+        const resizeObserver = typeof ResizeObserver === 'function' && host
           ? new ResizeObserver(update)
           : undefined
-        resizeObserver?.observe(parent)
+        resizeObserver?.observe(host)
         const mutation = new MutationObserver(update)
         mutation.observe(document.documentElement, {
           attributes: true,
           attributeFilter: ['data-platform', 'data-fullscreen'],
         })
-        if (parent) {
-          mutation.observe(parent, { attributes: true, attributeFilter: ['style', 'class'] })
+        if (host) {
+          mutation.observe(host, { attributes: true, attributeFilter: ['style', 'class'] })
+        }
+        if (frame && frame !== host) {
+          mutation.observe(frame, {
+            attributes: true,
+            attributeFilter: ['style', 'class', 'data-sidebar-collapsed', 'data-sidebar-drawer'],
+          })
         }
         return () => {
           window.removeEventListener('resize', update)
@@ -387,14 +456,13 @@ window.__ModuleLoader__.load({
           minHeight: 320,
           display: 'flex',
           boxSizing: 'border-box',
-          paddingTop: insets.top,
-          paddingLeft: insets.left,
         },
       },
         h('div', { style: { flex: 1, minWidth: 0 } }, h(PanelFrame, {
           key: token,
           reloadToken: token,
           src: '/webchat/',
+          insets,
         })))
     }
 
