@@ -13714,10 +13714,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..de7ffb0
+index 0000000..d37232a
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,2119 @@
+@@ -0,0 +1,2129 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -14752,7 +14752,9 @@ index 0000000..de7ffb0
 +  function renderPlotCanvas(el, canvas, spec) {
 +    var t = theme();
 +    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-+    var W = Math.max(260, el.clientWidth || 640);
++    var stageWidth = el.clientWidth;
++    canvas.__dsuiStageWidth = stageWidth;
++    var W = Math.max(260, stageWidth || 640);
 +    var H = spec.height || Math.round(Math.min(Math.max(W * 0.5, 250), 400));
 +    canvas.style.width = W + 'px';
 +    canvas.style.height = H + 'px';
@@ -15067,8 +15069,16 @@ index 0000000..de7ffb0
 +      canvas.setAttribute('data-dsui-plot', '1');
 +      el.appendChild(canvas);
 +      if (typeof ResizeObserver !== 'undefined') {
++        var redrawPending = false;
 +        var ro = new ResizeObserver(function() {
-+          if (el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++          // Canvas height follows the stage width. Defer writes until after resize delivery.
++          if (redrawPending || el.clientWidth === canvas.__dsuiStageWidth) return;
++          redrawPending = true;
++          requestAnimationFrame(function() {
++            redrawPending = false;
++            if (canvas.parentNode !== el || el.clientWidth === canvas.__dsuiStageWidth) return;
++            renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++          });
 +        });
 +        ro.observe(el);
 +      }
