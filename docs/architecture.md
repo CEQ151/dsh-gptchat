@@ -107,10 +107,10 @@ git diff --cached --binary --output=../../patches/0001-dsh-integration.patch
 git reset
 
 cd ../../..
-pwsh scripts/build-webview.ps1
+npm run build:webview
 ```
 
-`scripts/build-webview.ps1` 会 fetch 上游、`git reset --hard`、`git clean -fd` 再应用补丁，最后构建并同步 `webview/dist`。只改 `webview/dist` 或 `client.js` 时通常刷新页面即可；宿主 `index.js` / `src/*` 改动需要重新安装插件。
+`scripts/build-webview.mjs` 准备固定上游提交，应用集成补丁，再按锁定依赖构建和同步 `webview/dist`。补丁和本地源码不一致时，脚本会停下来保留本地改动。只改 `webview/dist` 或 `client.js` 时通常刷新页面即可。宿主 `index.js` / `src/*` 改动需要重新安装插件。
 
 ## 测试
 

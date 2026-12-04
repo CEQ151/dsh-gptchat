@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: 22
 
+      - uses: pnpm/action-setup@v4
+
       - name: 语法检查
         run: |
           node --check index.js
@@ -27,6 +29,14 @@ jobs:
       - name: 清单可解析
         run: node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
 
+      - name: 准备前端源码并检查类型
+        run: |
+          npm run prepare:webview
+          pnpm --dir webview/vendor/chat-demo type
+
       - name: 单元测试
         run: npm test
+
+      - name: 检查分发包
+        run: npm pack --dry-run
 

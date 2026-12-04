@@ -40,7 +40,7 @@
 
 ```bash
 node --test test/protocol.test.js test/dsh-import.test.js test/frontend-compat.test.js
-pwsh scripts/build-webview.ps1     # fetch 上游、应用补丁、构建、同步 webview/dist
+npm run build:webview             # 准备上游、应用补丁、构建、同步 webview/dist
 ```
 
 安装：`plugin_manager` 装仓库根目录。宿主代码（`index.js`、`src/*`）改动后要 `remove_bundle` 再 `install_bundle`；

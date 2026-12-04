@@ -10,6 +10,7 @@
 | [architecture.md](architecture.md) | 开发 | 宿主/前端/补丁/存储/导入/转发链路 |
 | [testing.md](testing.md) | 开发 / 测试 | 自动化测试、系统自检、人工 gate |
 | [release.md](release.md) | 维护者 | 版本、发布流程、发布前门槛 |
+| [dsh-gptchat 首次发布计划](plans/dsh-gptchat-release.md) | 维护者 | 首次发布的实施顺序和验收记录 |
 
 ## 维护规则
 

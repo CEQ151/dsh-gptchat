@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DeepSeek web chat panel",
-    "description": "Hosts the official chat-demo as a left-side panel: no API key, no login, requests proxied with your DSH DeepSeek account. Its conversations are kept in the browser and stay separate from DSH sessions."
+    "title": "GPTChat",
+    "description": "A separate chat panel for your DSH DeepSeek account, with math, file previews, interactive diagrams, and local Python calculations."
   }
 }
