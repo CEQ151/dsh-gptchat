@@ -108,14 +108,15 @@ index b236b4d..7c9788d 100644
    ],
    performance: { hints: false },
 diff --git a/src/app/App.tsx b/src/app/App.tsx
-index d204c0f..dbc6f2e 100644
+index d204c0f..e01863c 100644
 --- a/src/app/App.tsx
 +++ b/src/app/App.tsx
-@@ -1,19 +1,24 @@
+@@ -1,19 +1,25 @@
  import { useEffect } from 'react'
  import { useTranslate } from '../i18n/index.js'
 -import { useSettings } from '../services/settings.js'
 +import { setSiderCollapsed, useSettings } from '../services/settings.js'
++import { loadPythonSandbox, setupPythonSandbox } from '../services/chat/pythonSandbox.js'
  import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
  import {
    bindChatPersistence,
@@ -137,7 +138,7 @@ index d204c0f..dbc6f2e 100644
  import { ensureApiKey } from '../components/settings/settingsDialogState.js'
  import { SettingsDialog } from '../components/settings/SettingsDialog.js'
  import { Toast } from '../components/base/Toast.js'
-@@ -21,6 +26,7 @@ import { showToast } from '../components/base/toastState.js'
+@@ -21,6 +27,7 @@ import { showToast } from '../components/base/toastState.js'
  import { onUploadNotice } from '../services/attachments.js'
  import { Button } from '../components/base/Button.js'
  import { stopReadAloud } from '../services/speech/readAloud.js'
@@ -145,7 +146,13 @@ index d204c0f..dbc6f2e 100644
  import { CollapsedSider } from '../components/sider/CollapsedSider.js'
  import { closeMobileSider } from '../components/sider/mobileSiderState.js'
  import { MobileSider, Sider } from '../components/sider/Sider.js'
-@@ -62,17 +68,69 @@ export const App = () => {
+@@ -59,20 +66,75 @@ export const App = () => {
+   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
+   useEffect(() => onUploadNotice(showToast), [])
+   useEffect(bindChatPersistence, [])
++  useEffect(() => {
++    if (loadPythonSandbox().enabled) void setupPythonSandbox()
++  }, [])
  
    // 搜索结果面板只属于当前会话
    useEffect(closeSearchPanel, [activeId])
@@ -216,7 +223,7 @@ index d204c0f..dbc6f2e 100644
    return (
      <>
        <div ref={frameRef} className={styles.frame}>
-@@ -85,7 +143,7 @@ export const App = () => {
+@@ -85,7 +147,7 @@ export const App = () => {
                  variant="outlined"
                  size="s"
                  disabled={importingHistory}
@@ -225,7 +232,7 @@ index d204c0f..dbc6f2e 100644
                >
                  {t('retry')}
                </Button>
-@@ -130,7 +188,9 @@ export const App = () => {
+@@ -130,7 +192,9 @@ export const App = () => {
              )}
            </div>
          </main>
@@ -1725,10 +1732,10 @@ index 0000000..19165ca
 \ No newline at end of file
 diff --git a/src/components/files/PdfPreview.tsx b/src/components/files/PdfPreview.tsx
 new file mode 100644
-index 0000000..46cabf6
+index 0000000..63c4992
 --- /dev/null
 +++ b/src/components/files/PdfPreview.tsx
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,399 @@
 +import { useEffect, useMemo, useRef, useState } from 'react'
 +// @ts-expect-error pdfjs-dist 的 ESM 构建没有本地类型声明，浏览器端只需要运行时导出。
 +import * as pdfjsLib from '../../vendor/pdfjs/pdf.min.mjs'
@@ -1915,8 +1922,13 @@ index 0000000..46cabf6
 +    setFailed(false)
 +    setPdf(null)
 +    setNumPages(0)
-+    const task = pdfjsLib.getDocument({ url })
-+    task.promise.then((document: any) => {
++    let task: ReturnType<typeof pdfjsLib.getDocument> | undefined
++    void Promise.resolve().then(() => {
++      if (cancelled) return null
++      task = pdfjsLib.getDocument({ url })
++      return task.promise
++    }).then((document: any) => {
++      if (!document) return
 +      if (cancelled) {
 +        void document.destroy()
 +        return
@@ -1932,7 +1944,7 @@ index 0000000..46cabf6
 +    })
 +    return () => {
 +      cancelled = true
-+      void task.destroy()
++      if (task) void task.destroy().catch(() => undefined)
 +    }
 +  }, [url])
 +
@@ -1950,6 +1962,8 @@ index 0000000..46cabf6
 +      })
 +    ).then(sizes => {
 +      if (!cancelled) setPageSizes(sizes)
++    }).catch(() => {
++      if (!cancelled) setFailed(true)
 +    })
 +    return () => {
 +      cancelled = true
@@ -2095,7 +2109,9 @@ index 0000000..46cabf6
 +        </header>
 +        <div ref={scrollRef} className={styles.scroll} onScroll={onScroll}>
 +          {failed ? (
-+            <div className={styles.failed}>打开文件时遇到了问题</div>
++            <div className={styles.failed}>
++              打开文件时遇到了问题。<a href={url} download={name}>下载 PDF</a>
++            </div>
 +          ) : loading ? (
 +            <div className={styles.loading}>正在加载 PDF…</div>
 +          ) : (
@@ -2312,28 +2328,32 @@ index 0000000..4f26aac
 +  }
 +}
 diff --git a/src/components/markdown/CodeBlock.tsx b/src/components/markdown/CodeBlock.tsx
-index f1a0a59..f02e06f 100644
+index f1a0a59..1bda563 100644
 --- a/src/components/markdown/CodeBlock.tsx
 +++ b/src/components/markdown/CodeBlock.tsx
 @@ -1,5 +1,5 @@
  import { useTranslate } from '../../i18n/index.js'
 -import { memo, useEffect, useMemo, useReducer, useState } from 'react'
-+import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react'
++import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
  import Prism from 'prismjs'
  import {
    getHighlightLang,
-@@ -10,6 +10,10 @@ import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
+@@ -10,33 +10,53 @@ import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
  import { showToast } from '../base/toastState.js'
  import { copyText } from '../../utils/clipboard.js'
  import { MermaidDiagram } from './MermaidDiagram.js'
 +import { GenerativeUiWidget } from './GenerativeUiWidget.js'
-+import { classifyGenerativeUiBlock } from '../../services/markdown/generativeUiRunner.js'
++import { buildStaticSvgExport, classifyGenerativeUiBlock } from '../../services/markdown/generativeUiRunner.js'
++import { loadGenerativeUi, subscribeGenerativeUi } from '../../services/chat/generativeUi.js'
++import { useTheme } from '../../app/theme.js'
 +import { refineGenerativeUiBlock } from '../../services/chat/store.js'
 +import { useWidgetMessageContext } from './widgetContext.js'
  import styles from './CodeBlock.module.css'
  
++const generativeUiEnabled = () => loadGenerativeUi().enabled
++
  /** 代码块标题栏：左侧语言名，右侧复制 */
-@@ -17,26 +21,38 @@ const CodeInfoRow = ({
+ const CodeInfoRow = ({
    code,
    infostring,
    showDiagram,
@@ -2374,7 +2394,7 @@ index f1a0a59..f02e06f 100644
            </button>
            <button
              type="button"
-@@ -50,21 +66,43 @@ const CodeInfoRow = ({
+@@ -50,21 +70,43 @@ const CodeInfoRow = ({
        ) : (
          <span className={styles.name}>{infostring}</span>
        )}
@@ -2433,16 +2453,30 @@ index f1a0a59..f02e06f 100644
      </div>
    )
  }
-@@ -79,8 +117,23 @@ export const CodeBlock = memo(function CodeBlock({
+@@ -73,14 +115,37 @@ const CodeInfoRow = ({
+ export const CodeBlock = memo(function CodeBlock({
+   code,
+   infostring,
++  occurrence,
+   loading = false,
+ }: {
+   code: string
    infostring: string
++  occurrence: number
    loading?: boolean
  }) {
 +  const t = useTranslate()
    const isMermaid = infostring.toLowerCase() === 'mermaid'
 -  const [showDiagram, setShowDiagram] = useState(true)
++  const dark = useTheme() === 'dark'
++  const enabled = useSyncExternalStore(subscribeGenerativeUi, generativeUiEnabled)
 +  const genUi = useMemo(
-+    () => (isMermaid ? null : classifyGenerativeUiBlock(infostring, code)),
-+    [isMermaid, infostring, code]
++    () => {
++      if (isMermaid) return null
++      const block = classifyGenerativeUiBlock(infostring, code)
++      return enabled || block?.kind === 'svg' ? block : null
++    },
++    [enabled, isMermaid, infostring, code]
 +  )
 +  const userToggledRef = useRef(false)
 +  const msgCtx = useWidgetMessageContext()
@@ -2458,7 +2492,7 @@ index f1a0a59..f02e06f 100644
    // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
    const rerender = useReducer((n: number) => n + 1, 0)[1]
    const lang = getHighlightLang(infostring)
-@@ -103,6 +156,53 @@ export const CodeBlock = memo(function CodeBlock({
+@@ -103,6 +168,60 @@ export const CodeBlock = memo(function CodeBlock({
      const name = lang !== null && loaded ? lang : 'plaintext'
      return Prism.highlight(code, Prism.languages[name], name)
    }, [code, lang, loaded])
@@ -2472,7 +2506,12 @@ index f1a0a59..f02e06f 100644
 +  const handleDownloadSvg =
 +    genUi?.kind === 'svg' && !loading
 +      ? () => {
-+          const blob = new Blob([code], { type: 'image/svg+xml;charset=utf-8' })
++          const clean = buildStaticSvgExport(code, dark)
++          if (!clean) {
++            showToast({ key: 'genUiRenderFail', type: 'error' })
++            return
++          }
++          const blob = new Blob([clean], { type: 'image/svg+xml;charset=utf-8' })
 +          const url = URL.createObjectURL(blob)
 +          const link = document.createElement('a')
 +          link.href = url
@@ -2492,6 +2531,8 @@ index f1a0a59..f02e06f 100644
 +            const ok = await refineGenerativeUiBlock(
 +              msgCtx.sessionId,
 +              msgCtx.messageId,
++              infostring,
++              occurrence,
 +              code,
 +              genUi.kind
 +            )
@@ -2512,7 +2553,7 @@ index f1a0a59..f02e06f 100644
    return (
      <div className="md-code-block">
        <div className="md-code-block-banner">
-@@ -110,11 +210,32 @@ export const CodeBlock = memo(function CodeBlock({
+@@ -110,11 +229,36 @@ export const CodeBlock = memo(function CodeBlock({
            code={code}
            infostring={infostring}
            showDiagram={showDiagram}
@@ -2539,19 +2580,23 @@ index f1a0a59..f02e06f 100644
 +        <GenerativeUiWidget
 +          code={code}
 +          kind={genUi.kind}
++          occurrence={occurrence}
 +          loading={loading}
 +          reloadKey={reloadKey}
-+          onShowCode={() => setShowDiagram(false)}
++          onShowCode={() => {
++            userToggledRef.current = true
++            setShowDiagram(false)
++          }}
 +        />
        ) : (
          <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
        )}
 diff --git a/src/components/markdown/GenerativeUiWidget.tsx b/src/components/markdown/GenerativeUiWidget.tsx
 new file mode 100644
-index 0000000..9c024f6
+index 0000000..d00bdf0
 --- /dev/null
 +++ b/src/components/markdown/GenerativeUiWidget.tsx
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,256 @@
 +import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 +import { useTheme } from '../../app/theme.js'
 +import { useTranslate } from '../../i18n/index.js'
@@ -2596,9 +2641,15 @@ index 0000000..9c024f6
 +}
 +
 +const saveViewState = (key: string, state: Record<string, unknown>) => {
-+  memoryViewState.set(key, state)
 +  try {
-+    sessionStorage.setItem(key, JSON.stringify(state))
++    const serialized = JSON.stringify(state)
++    if (serialized.length > 8192) return
++    if (!memoryViewState.has(key) && memoryViewState.size >= 100) {
++      const oldest = memoryViewState.keys().next().value
++      if (oldest) memoryViewState.delete(oldest)
++    }
++    memoryViewState.set(key, JSON.parse(serialized) as Record<string, unknown>)
++    sessionStorage.setItem(key, serialized)
 +  } catch {
 +    // 忽略无痕或存储受限
 +  }
@@ -2614,12 +2665,14 @@ index 0000000..9c024f6
 +export const GenerativeUiWidget = memo(function GenerativeUiWidget({
 +  code,
 +  kind,
++  occurrence,
 +  loading,
 +  reloadKey = 0,
 +  onShowCode,
 +}: {
 +  code: string
 +  kind: GenerativeUiKind
++  occurrence: number
 +  loading: boolean
 +  reloadKey?: number
 +  onShowCode?: () => void
@@ -2632,14 +2685,15 @@ index 0000000..9c024f6
 +  const initialDarkRef = useRef(dark)
 +  const [height, setHeight] = useState(() => estimateWidgetPlaceholderHeight(code))
 +  const [runtimeError, setRuntimeError] = useState<string | null>(null)
++  const [brokenSvg, setBrokenSvg] = useState<string | null>(null)
 +
 +  const trimmed = code.trim()
 +  const isSvg = kind === 'svg'
 +
 +  // ---- 路径 A：纯 SVG -> 原生 <img src="data:image/svg+xml"> + aspect-ratio ----
 +  const streamingSvg = useMemo(
-+    () => (isSvg ? extractStreamingSvg(trimmed) : null),
-+    [isSvg, trimmed]
++    () => (isSvg ? extractStreamingSvg(trimmed, loading) : null),
++    [isSvg, trimmed, loading]
 +  )
 +  const svgAspect = useMemo(
 +    () => (streamingSvg ? parseSvgAspectRatio(streamingSvg) : null),
@@ -2654,8 +2708,8 @@ index 0000000..9c024f6
 +  const stateKey = useMemo(() => {
 +    if (isSvg || !trimmed) return ''
 +    const scope = msgCtx ? `${msgCtx.sessionId}:${msgCtx.messageId}` : 'ephemeral'
-+    return `dsui:view-state:${scope}:${hashString(trimmed)}`
-+  }, [isSvg, msgCtx, trimmed])
++    return `dsui:view-state:${scope}:${hashString(trimmed)}:${occurrence}`
++  }, [isSvg, msgCtx, trimmed, occurrence])
 +
 +  const ready = isSvg ? svgDataUri !== null : Boolean(trimmed) && !loading
 +
@@ -2701,7 +2755,7 @@ index 0000000..9c024f6
 +  useEffect(() => {
 +    if (isSvg || !ready) return
 +    const handleMessage = (event: MessageEvent) => {
-+      if (event.source !== iframeRef.current?.contentWindow) return
++      if (event.origin !== 'null' || event.source !== iframeRef.current?.contentWindow) return
 +      const data = event.data as Record<string, unknown> | null
 +      if (!data || typeof data !== 'object' || data.id !== widgetId) return
 +      if (data.type === 'dsui:resize') {
@@ -2734,10 +2788,15 @@ index 0000000..9c024f6
 +  }
 +
 +  if (isSvg) {
-+    if (!svgDataUri) {
++    if (!svgDataUri || brokenSvg === svgDataUri) {
 +      return (
 +        <div className="md-genui-status" role="status">
-+          <span>{t('genUiLoading')}</span>
++          <span>{loading ? t('genUiLoading') : t('genUiRenderFail')}</span>
++          {!loading && onShowCode ? (
++            <button type="button" className="md-genui-error-btn" onClick={onShowCode}>
++              {t('mermaidCode')}
++            </button>
++          ) : null}
 +        </div>
 +      )
 +    }
@@ -2748,6 +2807,7 @@ index 0000000..9c024f6
 +          src={svgDataUri}
 +          alt={t('genUiSvgTitle')}
 +          decoding="async"
++          onError={() => setBrokenSvg(svgDataUri)}
 +          style={
 +            svgAspect
 +              ? { aspectRatio: `${svgAspect.width} / ${svgAspect.height}` }
@@ -2793,6 +2853,78 @@ index 0000000..9c024f6
 +    </div>
 +  )
 +})
+diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
+index ce4b643..9175a69 100644
+--- a/src/components/markdown/MarkdownAstRenderer.tsx
++++ b/src/components/markdown/MarkdownAstRenderer.tsx
+@@ -11,7 +11,7 @@ import type {
+ import { CitationLink } from '../search/CitationLink.js'
+ import { CodeBlock } from './CodeBlock.js'
+ import { ImageAsLink, Link } from './Link.js'
+-import { InlineMath, MathBlock } from './MathFormula.js'
++import { InlineMath, MathBlock, StreamingMathContext } from './MathFormula.js'
+ 
+ const Html = memo(function Html({ value }: { value: string }) {
+   if (/^<br\s*\/?>$/i.test(value)) {
+@@ -197,6 +197,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+               key={index}
+               code={node.value}
+               infostring={node.lang || 'text'}
++              occurrence={node.data?.occurrence ?? 0}
+               loading={loading}
+             />
+           )
+@@ -236,10 +237,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
+     () => (
+       <div className={clsx('ds-markdown', className)}>
+         {/* 解析器在根节点下产出块级内容。 */}
+-        <MarkdownBlockContentOrDefinitionContent
+-          nodes={ast.children as Array<BlockContent | DefinitionContent>}
+-          loading={loading}
+-        />
++        <StreamingMathContext.Provider value={loading}>
++          <MarkdownBlockContentOrDefinitionContent
++            nodes={ast.children as Array<BlockContent | DefinitionContent>}
++            loading={loading}
++          />
++        </StreamingMathContext.Provider>
+       </div>
+     ),
+     [className, ast.children, loading]
+diff --git a/src/components/markdown/MathFormula.tsx b/src/components/markdown/MathFormula.tsx
+index 95c9cd6..0edd91f 100644
+--- a/src/components/markdown/MathFormula.tsx
++++ b/src/components/markdown/MathFormula.tsx
+@@ -1,4 +1,4 @@
+-import { memo, useEffect, useMemo, useRef, useState } from 'react'
++import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
+ import { ensureKatex, type Katex } from '../../services/markdown/katex.js'
+ 
+ /** renderToString 外层包裹的标签，组件自己渲染外层，这里切掉 */
+@@ -14,8 +14,11 @@ type MathHtmlResult = {
+ 
+ const noop = () => {}
+ 
++export const StreamingMathContext = createContext(false)
++
+ /** KaTeX 渲染公式；出错时保留上次成功的结果（流式中公式未写完），没有则展示原文 */
+ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
++  const loading = useContext(StreamingMathContext)
+   const previousResultRef = useRef<MathHtmlResult | null>(null)
+   const katexRef = useRef(ensureKatex())
+   const [katex, setKatex] = useState<Katex | null>(
+@@ -41,9 +44,9 @@ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
+       previousResultRef.current = result
+       return result
+     } catch {
+-      return previousResultRef.current ?? { html: input, renderMode: 'fallback' }
++      return (loading ? previousResultRef.current : null) ?? { html: input, renderMode: 'fallback' }
+     }
+-  }, [input, isInline, katex])
++  }, [input, isInline, katex, loading])
+ }
+ 
+ export const MathBlock = memo(function MathBlock({ value }: { value: string }) {
 diff --git a/src/components/markdown/MermaidDiagram.tsx b/src/components/markdown/MermaidDiagram.tsx
 index 72e86c9..e979c2d 100644
 --- a/src/components/markdown/MermaidDiagram.tsx
@@ -3428,7 +3560,7 @@ index 6b8c0e9..887426c 100644
      </ScrollToBottomContext.Provider>
    )
 diff --git a/src/components/messages/ReplyArea.module.css b/src/components/messages/ReplyArea.module.css
-index f86d729..95d2ebe 100644
+index f86d729..cca4bd6 100644
 --- a/src/components/messages/ReplyArea.module.css
 +++ b/src/components/messages/ReplyArea.module.css
 @@ -3,11 +3,19 @@
@@ -3462,7 +3594,7 @@ index f86d729..95d2ebe 100644
  }
  
  .shimmer {
-@@ -314,3 +326,8 @@
+@@ -314,3 +326,78 @@
    text-overflow: ellipsis;
    white-space: nowrap;
  }
@@ -3471,8 +3603,95 @@ index f86d729..95d2ebe 100644
 +.steps > * + * {
 +  margin-top: 4px;
 +}
++
++.pythonBody {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  width: calc(100% - 30px);
++  min-width: 0;
++}
++
++.pythonToggle {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  align-self: flex-start;
++  padding: 2px 6px;
++  margin-left: -6px;
++  border: none;
++  border-radius: 6px;
++  background: transparent;
++  color: var(--dsw-alias-label-secondary);
++  font: var(--dsw-font-xs-13);
++  cursor: pointer;
++
++  &:hover {
++    color: var(--dsw-alias-label-primary);
++    background: var(--dsw-alias-interactive-bg-hover);
++  }
++}
++
++.pythonDetail {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  padding: 8px 10px;
++  border-radius: 8px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  background: var(--dsw-alias-bg-layer-2);
++}
++
++.pythonCode,
++.pythonOut,
++.pythonErr {
++  margin: 0;
++  padding: 6px 8px;
++  border-radius: 6px;
++  font-family: var(--ds-font-family-code);
++  font-size: 12px;
++  line-height: 1.45;
++  white-space: pre-wrap;
++  word-break: break-word;
++  max-height: 220px;
++  overflow: auto;
++}
++
++.pythonCode {
++  background: var(--dsw-alias-bg-base);
++  color: var(--dsw-alias-label-primary);
++}
++
++.pythonOut {
++  background: var(--dsw-alias-bg-base);
++  color: var(--dsw-alias-label-secondary);
++  border-left: 2px solid var(--dsw-static-green-500);
++}
++
++.pythonErr {
++  background: var(--dsw-alias-bg-base);
++  color: var(--dsw-static-red-600);
++  border-left: 2px solid var(--dsw-static-red-600);
++}
+diff --git a/src/components/messages/ReplyArea.module.css.d.ts b/src/components/messages/ReplyArea.module.css.d.ts
+index 8320c09..2377c6f 100644
+--- a/src/components/messages/ReplyArea.module.css.d.ts
++++ b/src/components/messages/ReplyArea.module.css.d.ts
+@@ -33,6 +33,12 @@ declare const styles: {
+   readonly "chipFailed": string;
+   readonly "chipIcon": string;
+   readonly "chipText": string;
++  readonly "pythonBody": string;
++  readonly "pythonToggle": string;
++  readonly "pythonDetail": string;
++  readonly "pythonCode": string;
++  readonly "pythonOut": string;
++  readonly "pythonErr": string;
+ };
+ export = styles;
+ 
 diff --git a/src/components/messages/ReplyArea.tsx b/src/components/messages/ReplyArea.tsx
-index 5b8f527..9832be8 100644
+index 5b8f527..f6d02db 100644
 --- a/src/components/messages/ReplyArea.tsx
 +++ b/src/components/messages/ReplyArea.tsx
 @@ -4,15 +4,12 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
@@ -3491,7 +3710,15 @@ index 5b8f527..9832be8 100644
  } from '../base/icons.js'
  import type { AssistantMessage } from '../../services/chat/types.js'
  import {
-@@ -31,6 +28,7 @@ import {
+@@ -22,6 +19,7 @@ import {
+   type FindStep,
+   type OpenStep,
+   type PageItem,
++  type PythonToolStep,
+   type ReadLinkStep,
+   type ReplyView,
+   type SearchStep,
+@@ -31,6 +29,7 @@ import {
  import { Tooltip } from '../base/Tooltip.js'
  import { Markdown } from '../markdown/Markdown.js'
  import { SiteThumbnails } from '../search/SiteLogo.js'
@@ -3499,7 +3726,7 @@ index 5b8f527..9832be8 100644
  import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
  import styles from './ReplyArea.module.css'
  import './thinking.markdown.css'
-@@ -80,10 +78,10 @@ export const ReplyArea = memo(function ReplyArea({
+@@ -80,10 +79,10 @@ export const ReplyArea = memo(function ReplyArea({
        {title ? (
          <div className={styles.title} onClick={() => setOpen((value) => !value)}>
            <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
@@ -3512,6 +3739,95 @@ index 5b8f527..9832be8 100644
          </div>
        ) : null}
        {open || !title ? (
+@@ -105,7 +104,10 @@ export const ReplyArea = memo(function ReplyArea({
+ })
+ 
+ const stepKey = (step: Step, index: number) =>
+-  step.type === 'thinking' || step.type === 'text' || step.type === 'search'
++  step.type === 'thinking' ||
++  step.type === 'text' ||
++  step.type === 'search' ||
++  step.type === 'python'
+     ? step.key
+     : `${step.type}-${index}`
+ 
+@@ -158,11 +160,76 @@ const StepItem = ({
+       return <FindRow step={step} isLast={isLast} />
+     case 'read_link':
+       return <ReadLinkRow step={step} isLast={isLast} />
++    case 'python':
++      return <PythonRow step={step} streaming={streaming} isLast={isLast} />
+     default:
+       return null
+   }
+ }
+ 
++/** 思考或过程性文字：左侧圆点 + 竖线，小号 markdown */
++const PythonRow = ({
++  step,
++  streaming,
++  isLast,
++}: {
++  step: PythonToolStep
++  streaming: boolean
++  isLast: boolean
++}) => {
++  const [expanded, setExpanded] = useState(false)
++  const { block } = step
++  const active = block.status === 'streaming' || block.status === 'running' || (streaming && isLast && block.status !== 'done' && block.status !== 'error')
++  const failed = block.status === 'error'
++  const durationText =
++    typeof block.durationMs === 'number'
++      ? block.durationMs >= 1000
++        ? `${(block.durationMs / 1000).toFixed(2)}s`
++        : `${block.durationMs}ms`
++      : ''
++  const label =
++    block.status === 'streaming'
++      ? '正在编写 Python 验证代码...'
++      : block.status === 'running'
++        ? '正在沙箱中运行 Python 验证...'
++        : failed
++          ? block.timedOut
++            ? `Python 执行超时${durationText ? ` · ${durationText}` : ''}`
++            : `Python 执行出错（退出码 ${block.exitCode ?? -1}）${durationText ? ` · ${durationText}` : ''}`
++          : `Python 计算验证${durationText ? ` · ${durationText}` : ''}`
++
++  return (
++    <div className={clsx(styles.tool, isLast && styles.lastItem)}>
++      <span className={clsx(styles.rowIcon, styles.toolIcon)}>
++        {failed ? <IconCloseFill14 /> : <IconCheckedOutline14 />}
++      </span>
++      <div className={styles.pythonBody}>
++        <button
++          type="button"
++          className={clsx(styles.pythonToggle, active && styles.shimmer)}
++          onClick={() => setExpanded((v) => !v)}
++        >
++          <span>{label}</span>
++          {expanded ? <IconArrowDown14 /> : <IconArrowRight14 />}
++        </button>
++        {expanded ? (
++          <div className={styles.pythonDetail}>
++            {block.code ? (
++              <pre className={styles.pythonCode}>{block.code}</pre>
++            ) : null}
++            {block.stdout ? (
++              <pre className={styles.pythonOut}>{block.stdout}</pre>
++            ) : null}
++            {block.stderr ? (
++              <pre className={styles.pythonErr}>{block.stderr}</pre>
++            ) : null}
++          </div>
++        ) : null}
++      </div>
++    </div>
++  )
++}
++
+ /** 思考或过程性文字：左侧圆点 + 竖线，小号 markdown */
+ const ContentItem = ({
+   children,
 diff --git a/src/components/messages/TurnRail.module.css b/src/components/messages/TurnRail.module.css
 new file mode 100644
 index 0000000..a9c88aa
@@ -5143,7 +5459,7 @@ index 0ca43d6..e60d3cc 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..0f7c55d 100644
+index 8032733..8340649 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -5163,7 +5479,7 @@ index 8032733..0f7c55d 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +17,28 @@ import {
+@@ -15,9 +17,36 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -5190,11 +5506,19 @@ index 8032733..0f7c55d 100644
 +  saveGenerativeUi,
 +  type GenerativeUiConfig,
 +} from '../../services/chat/generativeUi.js'
++import {
++  fetchSandboxStatus,
++  loadPythonSandbox,
++  savePythonSandbox,
++  setupPythonSandbox,
++  type PythonSandboxConfig,
++  type SandboxStatus,
++} from '../../services/chat/pythonSandbox.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +54,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +62,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -5202,7 +5526,7 @@ index 8032733..0f7c55d 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +74,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +82,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -5210,7 +5534,7 @@ index 8032733..0f7c55d 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +83,8 @@ const SettingsContent = ({
+@@ -62,11 +91,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -5222,7 +5546,7 @@ index 8032733..0f7c55d 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +97,8 @@ const SettingsContent = ({
+@@ -79,7 +105,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -5232,7 +5556,7 @@ index 8032733..0f7c55d 100644
              closeSettings()
            }
          }}
-@@ -107,9 +126,10 @@ const SettingsContent = ({
+@@ -107,9 +134,10 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -5244,7 +5568,7 @@ index 8032733..0f7c55d 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +147,6 @@ const SettingsContent = ({
+@@ -127,7 +155,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -5252,7 +5576,7 @@ index 8032733..0f7c55d 100644
              </>
            )}
          </div>
-@@ -138,6 +157,713 @@ const SettingsContent = ({
+@@ -138,6 +165,771 @@ const SettingsContent = ({
    )
  }
  
@@ -5628,6 +5952,7 @@ index 8032733..0f7c55d 100644
 +      />
 +      <CustomInstructionsSetting />
 +      <GenerativeUiSetting />
++      <PythonSandboxSetting />
 +      {conflicts.length > 0 ? (
 +        <SettingCell
 +          label={`待处理冲突（${conflicts.length}）`}
@@ -5758,6 +6083,63 @@ index 8032733..0f7c55d 100644
 +  </button>
 +)
 +
++/** 实验性功能：Python 计算沙箱开关与本机环境状态探测。 */
++const PythonSandboxSetting = () => {
++  const [config, setConfig] = useState<PythonSandboxConfig>(() => loadPythonSandbox())
++  const [status, setStatus] = useState<SandboxStatus | null>(null)
++  useEffect(() => {
++    let active = true
++    let timer: ReturnType<typeof setTimeout> | undefined
++    const check = async () => {
++      const next = await fetchSandboxStatus()
++      if (!active) return
++      setStatus(next)
++      if (next.state === 'installing' || (config.enabled && next.state === 'missing')) {
++        timer = setTimeout(check, 1000)
++      }
++    }
++    void (config.enabled ? setupPythonSandbox() : Promise.resolve()).then(check)
++    return () => {
++      active = false
++      clearTimeout(timer)
++    }
++  }, [config.enabled, status?.state === 'error'])
++  const toggleEnabled = (nextEnabled: boolean) => {
++    setConfig(savePythonSandbox({ enabled: nextEnabled }))
++  }
++  const envSummary =
++    status === null
++      ? '正在检测本机 Python 环境...'
++      : status.available
++        ? `Python ${status.version} · ${status.packages.join(', ')} · Seatbelt 隔离`
++        : status.state === 'installing'
++          ? '正在下载和校验 Python 环境，可继续聊天'
++          : status.error ?? (status.state === 'missing' ? '启用后自动安装 Python 环境' : '当前宿主不支持本地 Python 隔离')
++  return (
++    <SettingCell
++      label="Python 计算沙箱"
++      description={
++        config.enabled
++          ? `已开启 · 复杂数学与程序题自动运行 Python 验证（${envSummary}）`
++          : `已关闭 · ${envSummary}`
++      }
++      status={null}
++      action={
++        <>
++          {status?.state === 'error' && config.enabled ? (
++            <button type="button" onClick={() => void setupPythonSandbox(true).then(setStatus)}>重试安装</button>
++          ) : null}
++          <CompactSwitch
++            checked={config.enabled}
++            label="启用 Python 计算沙箱"
++            onToggle={toggleEnabled}
++          />
++        </>
++      }
++    />
++  )
++}
++
 +/** 实验性功能：Generative UI 开关（仅本地 localStorage 保存）。 */
 +const GenerativeUiSetting = () => {
 +  const [config, setConfig] = useState<GenerativeUiConfig>(() => loadGenerativeUi())
@@ -5770,7 +6152,7 @@ index 8032733..0f7c55d 100644
 +      description={
 +        config.enabled
 +          ? '已开启 · 模型可按需生成可调参矢量图与交互演示（沙箱隔离运行）'
-+          : '已关闭 · 仅保留已生成视图的渲染能力，不再向模型注入绘图指令'
++          : '已关闭 · 显示静态矢量图，交互式代码不再执行，也不再向模型发送绘图指令'
 +      }
 +      status={null}
 +      action={
@@ -5966,7 +6348,7 @@ index 8032733..0f7c55d 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1144,7 @@ const SettingCell = ({
+@@ -418,7 +1210,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -5975,7 +6357,7 @@ index 8032733..0f7c55d 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1168,17 @@ const SettingCell = ({
+@@ -442,7 +1234,17 @@ const SettingCell = ({
    )
  }
  
@@ -5994,7 +6376,7 @@ index 8032733..0f7c55d 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1192,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1258,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -6012,7 +6394,7 @@ index 8032733..0f7c55d 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1213,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1279,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -6023,7 +6405,7 @@ index 8032733..0f7c55d 100644
      confirm,
    }
  }
-@@ -608,3 +1340,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1406,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -8122,11 +8504,79 @@ index e88105c..78a2fa9 100644
  /** 服务端判定附件失效的情况：本地有原件时重新上传即可自愈 */
  export type FileErrorCode = 'fileIdMissing' | 'fileDataMissing' | 'invalidFileId'
  
+diff --git a/src/services/api/parseEvent.ts b/src/services/api/parseEvent.ts
+index 020416e..78d4375 100644
+--- a/src/services/api/parseEvent.ts
++++ b/src/services/api/parseEvent.ts
+@@ -160,6 +160,8 @@ const readDelta = (value: unknown): ContentBlockDelta | null => {
+       return isString(value.signature) ? (value as ContentBlockDelta) : null
+     case 'citations_delta':
+       return isCitation(value.citation) ? (value as ContentBlockDelta) : null
++    case 'input_json_delta':
++      return isString(value.partial_json) ? (value as ContentBlockDelta) : null
+     default:
+       return null
+   }
 diff --git a/src/services/api/types.ts b/src/services/api/types.ts
-index 57345b0..d6136d4 100644
+index 57345b0..8831301 100644
 --- a/src/services/api/types.ts
 +++ b/src/services/api/types.ts
-@@ -243,7 +243,9 @@ export type FilePurpose = 'rich_layout_recognition' | 'user_data'
+@@ -146,9 +146,17 @@ export type WebSearchToolResultBlockParam = WebSearchToolResultBlock
+ /** 只回传 read_link 结果；成功时原样保留 signature，供服务端解密恢复网页上下文 */
+ export type WebFetchToolResultBlockParam = WebFetchToolResultBlock
+ 
++export type ToolResultBlockParam = {
++  type: 'tool_result'
++  tool_use_id: string
++  content: string
++  is_error?: boolean
++}
++
+ export type AssistantBlockParam =
+   | TextBlockParam
+   | ThinkingBlock
++  | ToolUseBlock
+   | ServerToolUseBlockParam
+   | WebSearchToolResultBlockParam
+   | WebFetchToolResultBlockParam
+@@ -157,7 +165,10 @@ export type AssistantBlockParam =
+ export type MessageParam =
+   /** Chat Engine 扩展角色，位于对应 user 前；需服务端支持 latest_reminder。 */
+   | { role: 'latest_reminder'; content: string }
+-  | { role: 'user'; content: string | (FileBlockParam | TextBlockParam)[] }
++  | {
++      role: 'user'
++      content: string | (FileBlockParam | TextBlockParam | ToolResultBlockParam)[]
++    }
+   | { role: 'assistant'; content: AssistantBlockParam[] }
+ 
+ /** 开启联网搜索与边想边搜 */
+@@ -172,12 +183,23 @@ export type DeepseekReadUrlTool = {
+   name: 'deepseek_read_url'
+ }
+ 
++/** 客户端自定义工具声明（Anthropic Messages 协议标准格式） */
++export type ClientToolDefinition = {
++  name: string
++  description: string
++  input_schema: {
++    type: 'object'
++    properties: Record<string, unknown>
++    required?: string[]
++  }
++}
++
+ export type CreateMessageRequest = {
+   model: ChatModel
+   system: string
+   messages: MessageParam[]
+   thinking: { type: 'enabled' | 'disabled' }
+-  tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
++  tools: (DeepseekWebSearchTool | DeepseekReadUrlTool | ClientToolDefinition)[]
+   safety_check: { level: 'high' }
+   title?: { enabled: boolean }
+ }
+@@ -243,7 +265,9 @@ export type FilePurpose = 'rich_layout_recognition' | 'user_data'
  export type FileObject = {
    id: string
    type: 'file'
@@ -9503,10 +9953,10 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..35f8971
+index 0000000..dc59260
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,197 @@
 +/**
 + * 实验性功能：Generative UI（生成式交互界面与矢量图）。
 + * - ```svg：白板风格矢量示意图，支持流式「一笔一画」实时渲染；
@@ -9525,6 +9975,20 @@ index 0000000..35f8971
 +
 +export const DEFAULT_GENERATIVE_UI: GenerativeUiConfig = {
 +  enabled: true,
++}
++
++const settingListeners = new Set<() => void>()
++
++export const subscribeGenerativeUi = (callback: () => void) => {
++  const onStorage = (event: StorageEvent) => {
++    if (event.key === GENERATIVE_UI_KEY || event.key === null) callback()
++  }
++  settingListeners.add(callback)
++  window.addEventListener('storage', onStorage)
++  return () => {
++    window.removeEventListener('storage', onStorage)
++    settingListeners.delete(callback)
++  }
 +}
 +
 +const defaultStorage = (): StorageLike | undefined => {
@@ -9568,6 +10032,7 @@ index 0000000..35f8971
 +  } catch {
 +    // 无痕或存储受限时忽略持久化失败
 +  }
++  settingListeners.forEach((callback) => callback())
 +  return next
 +}
 +
@@ -9588,6 +10053,7 @@ index 0000000..35f8971
 +  '- 按白板作图顺序输出：<defs> → 坐标轴/导线/骨架 → 虚线辅助线 → 主矢量与夹角弧 → 文字标签（10–24 个元素）。',
 +  '',
 +  '【```ui 交互组件规范（内置 DSUI v2 引擎，15–30 行极速完成）】',
++  '结构固定为 `<div class="ui-card"><div id="p"></div><div id="r"></div><div id="c"></div></div><script>...</script>`。',
 +  '沙箱已内置 .ui-card/.ui-stage/.ui-readout/.ui-panel 样式与 window.DSUI（语义色：accent, teal, success, amber, danger, purple, muted），**不要手写 CSS、不要手写 Canvas 坐标轴/滑块样板、不要用 ```html、禁止外网/CDN**：',
 +  '- DSUI.plot(sel, { x:[min,max], y:[min,max], xPiTicks?:bool, xLabel?, yLabel?, curves:[{fn:x=>y, color?, width?, dashed?, fill?, label?} | {y:c, dashed?, label?} | {parametric:t=>[x,y], t:[0,6.28]}], points:[{x,y,color?,label?,dashedToAxes?}], vectors:[{from:[x1,y1],to:[x2,y2],color?,label?}] })',
 +  '- DSUI.controls(sel, { key:{label, min, max, step, value, unit?, marks?:[{value,label}]} | {type:"stepper", steps:["步骤1","步骤2"...]} | {type:"select", options, value} | {type:"toggle", value} }, s => { ... }, { reset?:true, play?:"key" })',
@@ -9672,29 +10138,21 @@ index 0000000..35f8971
 +  return null
 +}
 +
-+/** 在 Markdown 正文中定位并原地替换指定代码块，不改动周围正文。 */
-+export const replaceCodeBlockInMarkdown = (
-+  markdown: string,
-+  oldCode: string,
++/** 按解析器定位的围栏重排内容，沿用所在引用或列表的续行前缀。 */
++export const rewriteCodeFence = (
++  original: string,
 +  newCode: string,
-+  newLang?: string
++  newLang: string
 +): string | null => {
-+  const normalizedTarget = oldCode.replace(/\r\n/gu, '\n').trim()
-+  if (!normalizedTarget) return null
-+  const fenceRe = /(^|\r?\n)([ \t]*```)([a-zA-Z0-9_-]*)([^\r\n]*\r?\n)([\s\S]*?)(\r?\n[ \t]*```(?=[ \t]*(?:\r?\n|$)))/gu
-+  let replaced = false
-+  const updated = markdown.replace(
-+    fenceRe,
-+    (full, lead, openFence, lang, restHeader, body, closeFence) => {
-+      if (replaced) return full
-+      const normalizedBody = String(body).replace(/\r\n/gu, '\n').trim()
-+      if (normalizedBody !== normalizedTarget) return full
-+      replaced = true
-+      const nextLang = newLang ?? lang
-+      return `${lead}${openFence}${nextLang}${restHeader}${newCode.trim()}${closeFence}`
-+    }
-+  )
-+  return replaced ? updated : null
++  const open = /^(`{3,}|~{3,})[^\r\n]*(\r?\n)/u.exec(original)
++  const close = /\r?\n([ \t>]*)(`{3,}|~{3,})[ \t]*$/u.exec(original)
++  if (!open || !close || close[2][0] !== open[1][0] || close[2].length < open[1].length) return null
++  const [, oldFence, newline] = open
++  const [, prefix] = close
++  const lines = newCode.trim().split(/\r?\n/u)
++  const longest = Math.max(...lines.map((line) => line.trimStart().match(/^(?:`+|~+)/u)?.[0].length ?? 0))
++  const fence = oldFence[0].repeat(Math.max(oldFence.length, longest + 1))
++  return [`${fence}${newLang}`, ...lines.map((line) => `${prefix}${line}`), `${prefix}${fence}`].join(newline)
 +}
 diff --git a/src/services/chat/history/format.ts b/src/services/chat/history/format.ts
 index 4859abf..7ac1d4a 100644
@@ -9966,11 +10424,279 @@ index f7aae72..bd93cb7 100644
      ...buildTree(file),
    }
    const images = new Map<string, string>()
+diff --git a/src/services/chat/pythonSandbox.ts b/src/services/chat/pythonSandbox.ts
+new file mode 100644
+index 0000000..0701238
+--- /dev/null
++++ b/src/services/chat/pythonSandbox.ts
+@@ -0,0 +1,211 @@
++/**
++ * 实验性功能：轻量化 Python 计算沙箱（客户端配置、工具定义、结果格式化与宿主调用）。
++ * 配置保存在 localStorage，不修改 IndexedDB 结构。
++ */
++
++export const PYTHON_SANDBOX_KEY = 'chat-demo:python-sandbox'
++export const RUN_PYTHON_TOOL_NAME = 'run_python'
++export const MAX_TOOL_ROUNDS = 8
++
++export type PythonSandboxConfig = {
++  enabled: boolean
++}
++
++export type SandboxStatus = {
++  state: 'ready' | 'installing' | 'missing' | 'unsupported' | 'error'
++  available: boolean
++  version: string | null
++  packages: string[]
++  error?: string
++}
++
++export type SandboxExecResult = {
++  ok: boolean
++  stdout: string
++  stderr: string
++  exitCode: number
++  durationMs: number
++  timedOut: boolean
++  truncated: boolean
++  sandboxed?: boolean
++}
++
++export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
++
++export const DEFAULT_PYTHON_SANDBOX: PythonSandboxConfig = {
++  enabled: true,
++}
++
++const defaultStorage = (): StorageLike | undefined => {
++  try {
++    return typeof localStorage === 'undefined' ? undefined : localStorage
++  } catch {
++    return undefined
++  }
++}
++
++export const normalizePythonSandbox = (raw: unknown): PythonSandboxConfig => {
++  if (raw === null || typeof raw !== 'object') {
++    return { ...DEFAULT_PYTHON_SANDBOX }
++  }
++  const obj = raw as Record<string, unknown>
++  return {
++    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_PYTHON_SANDBOX.enabled,
++  }
++}
++
++export const loadPythonSandbox = (
++  storage: StorageLike | undefined = defaultStorage()
++): PythonSandboxConfig => {
++  try {
++    const raw = storage?.getItem(PYTHON_SANDBOX_KEY)
++    if (!raw) return { ...DEFAULT_PYTHON_SANDBOX }
++    return normalizePythonSandbox(JSON.parse(raw))
++  } catch {
++    return { ...DEFAULT_PYTHON_SANDBOX }
++  }
++}
++
++export const savePythonSandbox = (
++  patch: Partial<PythonSandboxConfig>,
++  storage: StorageLike | undefined = defaultStorage()
++): PythonSandboxConfig => {
++  const prev = loadPythonSandbox(storage)
++  const next = normalizePythonSandbox({ ...prev, ...patch })
++  try {
++    storage?.setItem(PYTHON_SANDBOX_KEY, JSON.stringify(next))
++  } catch {
++    // 无痕或存储受限时忽略持久化失败
++  }
++  return next
++}
++
++export const RUN_PYTHON_TOOL = {
++  name: RUN_PYTHON_TOOL_NAME,
++  description:
++    '在隔离的离线 Python 3 沙箱中执行代码并返回 stdout/stderr（已预装 sympy、numpy、scipy、mpmath 及标准库 math/fractions/decimal/cmath）。用于一次完成复杂数学求解、符号化简、矩阵精确有理运算、微积分及程序逻辑验算。',
++  input_schema: {
++    type: 'object' as const,
++    properties: {
++      code: {
++        type: 'string',
++        description:
++          '要执行的 Python 3 代码。优先用 sympy/numpy/scipy 现成库函数，把求解、化简与验算合并在单次脚本中，并用 print() 输出结果。',
++      },
++    },
++    required: ['code'],
++  },
++}
++
++export const PYTHON_SANDBOX_SYSTEM_PROMPT = [
++  '【Python 计算沙箱工具（run_python）】',
++  '你拥有一个毫秒级离线 Python 3 沙箱工具 `run_python`，已预装 **sympy、numpy、scipy、mpmath** 及完整标准库。',
++  '在面对多步数值/符号计算、精确分数矩阵方程、微积分、特征值、概率组合或算法验证时，请严格遵循：',
++  '1. **优先用现成科学库，不手写易错轮子**：精确分数矩阵/代数/符号微积分直接用 `sympy`（如 `sympy.Matrix.inv()`、`sympy.Rational`、`sympy.integrate`、`sympy.factor`、`sympy.gcd`/`lcm`），数值计算用 `numpy`/`scipy`，不要手写高斯消元等底层代码。',
++  '2. **单次算完（One-Shot）**：把求解、提取公因数/化简、独立验算（如残差 `LHS - RHS == 0`）全部放进**同一次 `run_python` 调用**里一次性 `print()` 出来，力争 1 次调用解决，不要分多轮来回试探。',
++  '3. **静默调用**：调用 `run_python` 之前不要在正文中输出“我先用程序算一下…”“接下来再验算…”等过渡废话；直接静默调用，拿到完整验证结果后再一次性输出干净、准确的最终解答。',
++  '4. 简单常识问答或纯概念解释无需调用。',
++].join('\n')
++
++export const appendPythonSandboxPrompt = (
++  baseSystem: string | undefined,
++  config: PythonSandboxConfig
++): string | undefined => {
++  if (!config.enabled) return baseSystem
++  return baseSystem
++    ? `${baseSystem}\n\n${PYTHON_SANDBOX_SYSTEM_PROMPT}`
++    : PYTHON_SANDBOX_SYSTEM_PROMPT
++}
++
++export const resolvePythonSandboxPrompt = (
++  baseSystem: string | undefined,
++  storage: StorageLike | undefined = defaultStorage()
++): string | undefined => appendPythonSandboxPrompt(baseSystem, loadPythonSandbox(storage))
++
++/** 把宿主沙箱返回结果格式化为紧凑清晰的 tool_result 文本供模型读取。 */
++export const formatSandboxToolResult = (result: SandboxExecResult): string => {
++  const lines: string[] = []
++  if (result.timedOut) {
++    lines.push(`[TIMEOUT] 执行超时（${result.durationMs}ms）`)
++  } else {
++    lines.push(`[exit_code=${result.exitCode}, time=${result.durationMs}ms]`)
++  }
++  if (result.stdout) {
++    lines.push(`stdout:\n${result.stdout.trimEnd()}`)
++  }
++  if (result.stderr) {
++    lines.push(`stderr:\n${result.stderr.trimEnd()}`)
++  }
++  if (!result.stdout && !result.stderr) {
++    lines.push('(无输出，请使用 print() 打印需要查看的结果)')
++  }
++  if (result.truncated) {
++    lines.push('[输出过长，已截断至 16 KiB]')
++  }
++  return lines.join('\n')
++}
++
++const sandboxHeaders = () => ({
++  'content-type': 'application/json',
++  'x-dsh-gptchat-runtime': document.querySelector<HTMLMetaElement>('meta[name="dsh-gptchat-runtime"]')?.content ?? '',
++})
++
++const readStatus = async (method: 'GET' | 'POST', retry = false): Promise<SandboxStatus> => {
++  const unavailable: SandboxStatus = { state: 'unsupported', available: false, version: null, packages: [] }
++  try {
++    const response = await fetch(`/webchat/api/sandbox/${method === 'GET' ? 'status' : 'setup'}`, {
++      method,
++      headers: sandboxHeaders(),
++      cache: 'no-store',
++      signal: AbortSignal.timeout(2000),
++      ...(method === 'POST' ? { body: JSON.stringify({ retry }) } : {}),
++    })
++    const data = await response.json()
++    return response.ok || data.state ? { ...unavailable, ...data } : unavailable
++  } catch {
++    return unavailable
++  }
++}
++
++export const fetchSandboxStatus = () => readStatus('GET')
++export const setupPythonSandbox = (retry = false) => readStatus('POST', retry)
++
++export const execPythonSandbox = async (
++  code: string,
++  signal?: AbortSignal
++): Promise<SandboxExecResult> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/exec', {
++      method: 'POST',
++      headers: sandboxHeaders(),
++      body: JSON.stringify({ code }),
++      signal,
++    })
++    if (!res.ok) {
++      const text = await res.text().catch(() => '')
++      return {
++        ok: false,
++        stdout: '',
++        stderr: text || `沙箱接口返回 HTTP ${res.status}`,
++        exitCode: -1,
++        durationMs: 0,
++        timedOut: false,
++        truncated: false,
++      }
++    }
++    return (await res.json()) as SandboxExecResult
++  } catch (error) {
++    const aborted = signal?.aborted === true
++    return {
++      ok: false,
++      stdout: '',
++      stderr: aborted
++        ? '执行已取消'
++        : `无法连接 Python 沙箱接口：${error instanceof Error ? error.message : String(error)}`,
++      exitCode: -1,
++      durationMs: 0,
++      timedOut: false,
++      truncated: false,
++    }
++  }
++}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..a4139f9 100644
+index 85322eb..cae0849 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
-@@ -79,7 +79,8 @@ export const applyEvent = (
+@@ -8,6 +8,7 @@ import type {
+ } from '../api/types.js'
+ import type {
+   AssistantMessage,
++  ClientToolPart,
+   FileAttachment,
+   Message,
+   ReplyBlock,
+@@ -31,6 +32,24 @@ const toFileBlocks = (files: FileAttachment[]): FileBlockParam[] =>
+       : []
+   )
+ 
++const extractCodeFromInput = (input: unknown): string => {
++  if (input && typeof input === 'object' && 'code' in input) {
++    const code = (input as { code?: unknown }).code
++    if (typeof code === 'string') return code
++  }
++  return ''
++}
++
++const parseToolCode = (inputJson: string, fallback: string): string => {
++  if (!inputJson.trim()) return fallback
++  try {
++    const parsed = JSON.parse(inputJson)
++    return extractCodeFromInput(parsed) || fallback
++  } catch {
++    return fallback
++  }
++}
++
+ const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null => {
+   switch (block.type) {
+     case 'text':
+@@ -42,6 +61,17 @@ const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null =
+         signature: block.signature,
+         startedAt: now,
+       }
++    case 'tool_use': {
++      const code = extractCodeFromInput(block.input)
++      return {
++        type: 'client_tool',
++        id: block.id,
++        name: block.name,
++        inputJson: '',
++        code,
++        status: 'streaming',
++      }
++    }
+     case 'server_tool_use':
+     case 'web_search_tool_result':
+     case 'web_fetch_tool_result':
+@@ -79,7 +109,8 @@ export const applyEvent = (
      reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
    switch (event.type) {
      case 'message_start':
@@ -9980,6 +10706,131 @@ index 85322eb..a4139f9 100644
      case 'content_block_start': {
        blockIndexes.delete(event.index)
        const block = toReplyBlock(event.content_block, now)
+@@ -88,7 +119,11 @@ export const applyEvent = (
+         return event.content_block.type === 'tool_use' ? { ...next, prefix: false } : next
+       }
+       blockIndexes.set(event.index, next.blocks.length)
+-      return { ...next, blocks: [...next.blocks, block] }
++      return {
++        ...next,
++        prefix: block.type === 'client_tool' ? false : next.prefix,
++        blocks: [...next.blocks, block],
++      }
+     }
+     case 'content_block_delta': {
+       const index = blockIndexes.get(event.index)
+@@ -109,6 +144,10 @@ export const applyEvent = (
+         if (block.type === 'text' && delta.type === 'citations_delta') {
+           return { ...block, citations: [...(block.citations ?? []), delta.citation] }
+         }
++        if (block.type === 'client_tool' && delta.type === 'input_json_delta') {
++          const inputJson = block.inputJson + delta.partial_json
++          return { ...block, inputJson }
++        }
+         return block
+       })
+     }
+@@ -118,11 +157,19 @@ export const applyEvent = (
+         return next
+       }
+       blockIndexes.delete(event.index)
+-      return updateBlock(next, index, (block) =>
+-        block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
+-          ? { ...block, endedAt: now }
+-          : block
+-      )
++      return updateBlock(next, index, (block) => {
++        if (
++          block.type === 'thinking' &&
++          block.startedAt !== undefined &&
++          block.endedAt === undefined
++        ) {
++          return { ...block, endedAt: now }
++        }
++        if (block.type === 'client_tool') {
++          return { ...block, code: parseToolCode(block.inputJson, block.code) }
++        }
++        return block
++      })
+     }
+     case 'message_delta':
+       return {
+@@ -153,6 +200,9 @@ export const settleReply = (
+     if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
+       return []
+     }
++    if (block.type === 'client_tool' && (block.status === 'streaming' || block.status === 'running')) {
++      return [{ ...block, status: 'error', stderr: block.stderr || '已停止执行' }]
++    }
+     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
+       ? [{ ...block, endedAt: now }]
+       : [block]
+@@ -179,6 +229,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
+         block.type === 'server_tool_use' ||
+         block.type === 'web_search_tool_result' ||
+         block.type === 'web_fetch_tool_result' ||
++        block.type === 'client_tool' ||
+         (block.type === 'text' && block.isTemplate)
+     )
+   ) {
+@@ -283,6 +334,57 @@ const toAssistantParam = (
+   }
+ }
+ 
++/**
++ * 将本轮包含客户端工具调用的内容块转为下一轮回传的 assistant 消息，
++ * 保留本轮带签名的 thinking、正文以及 tool_use 块。
++ */
++export const toToolRoundAssistantParam = (
++  roundBlocks: ReplyBlock[],
++  thinkingEnabled: boolean
++): Extract<MessageParam, { role: 'assistant' }> => {
++  const content: AssistantBlockParam[] = []
++  for (const block of roundBlocks) {
++    if (block.type === 'thinking' && thinkingEnabled && block.thinking.trim()) {
++      content.push({
++        type: 'thinking',
++        thinking: block.thinking,
++        signature: block.signature ?? '',
++      })
++    } else if (block.type === 'text' && block.text) {
++      content.push({ type: 'text', text: block.text })
++    } else if (block.type === 'client_tool') {
++      let parsedInput: Record<string, unknown> = { code: block.code }
++      if (block.inputJson.trim()) {
++        try {
++          const parsed = JSON.parse(block.inputJson)
++          if (parsed && typeof parsed === 'object') parsedInput = parsed
++        } catch {
++          // 保留 { code }
++        }
++      }
++      content.push({
++        type: 'tool_use',
++        id: block.id,
++        name: block.name,
++        input: parsedInput,
++      })
++    }
++  }
++  return { role: 'assistant', content }
++}
++
++/** 更新回复中指定 tool_use id 对应的客户端工具块。 */
++export const updateClientToolBlock = (
++  reply: AssistantMessage,
++  toolId: string,
++  patch: Partial<ClientToolPart>
++): AssistantMessage => ({
++  ...reply,
++  blocks: reply.blocks.map((block) =>
++    block.type === 'client_tool' && block.id === toolId ? { ...block, ...patch } : block
++  ),
++})
++
+ /** 历史中会进入请求上下文的轮次：提问后紧跟可用回答的才保留 */
+ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMessage][] => {
+   const rounds: [UserMessage, AssistantMessage][] = []
 diff --git a/src/services/chat/sessionGroups.ts b/src/services/chat/sessionGroups.ts
 index 8540bb1..6271eb2 100644
 --- a/src/services/chat/sessionGroups.ts
@@ -9998,10 +10849,10 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..ce1127e 100644
+index 4e37a75..322378f 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -3,16 +3,35 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+@@ -3,16 +3,37 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
  import { createId } from '../../utils/id.js'
  import { ApiError, streamMessage } from '../api/client.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
@@ -10032,13 +10883,15 @@ index 4e37a75..ce1127e 100644
 +  appendGenerativeUiPrompt,
 +  buildRefineWidgetPrompt,
 +  extractRefinedCodeBlock,
-+  replaceCodeBlockInMarkdown,
 +  resolveGenerativeUiPrompt,
++  rewriteCodeFence,
 +} from './generativeUi.js'
++import { findCodeNode, toMdAst } from '../markdown/parse.js'
++import { buildReplyView } from './view.js'
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,10 +41,12 @@ import {
+@@ -22,13 +43,27 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -10050,8 +10903,23 @@ index 4e37a75..ce1127e 100644
 +  getReplyText,
    settleReply,
    toRequestMessages,
++  toToolRoundAssistantParam,
++  updateClientToolBlock,
  } from './reply.js'
-@@ -51,6 +72,15 @@ const SAFETY_CHECK = { level: 'high' } as const
++import {
++  MAX_TOOL_ROUNDS,
++  RUN_PYTHON_TOOL,
++  RUN_PYTHON_TOOL_NAME,
++  appendPythonSandboxPrompt,
++  execPythonSandbox,
++  fetchSandboxStatus,
++  formatSandboxToolResult,
++  loadPythonSandbox,
++} from './pythonSandbox.js'
+ import {
+   toSessionSummary,
+   type AssistantMessage,
+@@ -51,6 +86,15 @@ const SAFETY_CHECK = { level: 'high' } as const
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
  const FILE_RETRY_BASE_DELAY = 1000
@@ -10067,7 +10935,7 @@ index 4e37a75..ce1127e 100644
  
  /** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
  const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-@@ -104,6 +134,23 @@ const getSession = (id: string) => {
+@@ -104,6 +148,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -10091,7 +10959,7 @@ index 4e37a75..ce1127e 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +163,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +177,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -10106,7 +10974,7 @@ index 4e37a75..ce1127e 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +241,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +255,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -10115,7 +10983,7 @@ index 4e37a75..ce1127e 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -214,7 +269,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +283,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -10139,7 +11007,7 @@ index 4e37a75..ce1127e 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -225,9 +295,14 @@ const persist = (sessionId: string) => {
+@@ -225,9 +309,14 @@ const persist = (sessionId: string) => {
    }
  }
  
@@ -10156,7 +11024,7 @@ index 4e37a75..ce1127e 100644
    }
  }
  
-@@ -295,6 +370,250 @@ const settleInterrupted = (session: Session): Session => {
+@@ -295,6 +384,250 @@ const settleInterrupted = (session: Session): Session => {
    }
  }
  
@@ -10407,7 +11275,7 @@ index 4e37a75..ce1127e 100644
  export const initChat = (): Promise<void> => {
    if (get().ready) {
      return Promise.resolve()
-@@ -306,6 +625,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +639,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -10415,7 +11283,7 @@ index 4e37a75..ce1127e 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -423,6 +743,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +757,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -10423,7 +11291,7 @@ index 4e37a75..ce1127e 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +784,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +798,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -10498,7 +11366,7 @@ index 4e37a75..ce1127e 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +860,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +874,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -10608,7 +11476,7 @@ index 4e37a75..ce1127e 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -561,6 +1039,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1053,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -10627,7 +11495,7 @@ index 4e37a75..ce1127e 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1085,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1099,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -10636,7 +11504,7 @@ index 4e37a75..ce1127e 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1094,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1108,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -10644,7 +11512,7 @@ index 4e37a75..ce1127e 100644
      })),
      createdAt: now,
    }
-@@ -694,6 +1185,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1199,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -10689,7 +11557,7 @@ index 4e37a75..ce1127e 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -917,6 +1446,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1460,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -10721,7 +11589,7 @@ index 4e37a75..ce1127e 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,10 +1533,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,10 +1547,77 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -10799,16 +11667,17 @@ index 4e37a75..ce1127e 100644
   */
  const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
    const controller = new AbortController()
-@@ -998,6 +1619,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -998,6 +1633,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
      updateReply(sessionId, reply)
    }
    streamFlushes.set(sessionId, flush)
 +  /** 命中扩展模式 32k 上限后只降级一次，用普通模式重发同一批消息。 */
 +  let dropExtensions = false
++  let includePythonTool = loadPythonSandbox().enabled && (await fetchSandboxStatus()).available
  
    try {
      for (let attempt = 0; ; attempt += 1) {
-@@ -1007,6 +1630,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1007,6 +1645,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        try {
          const prepared = await prepareFiles(sessionId, request, controller.signal)
          preparing = false
@@ -10816,39 +11685,150 @@ index 4e37a75..ce1127e 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1021,17 +1645,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1021,48 +1660,149 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            initial.thinking ?? false,
            latestReminder
          )
-+        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
-         const events = streamMessage(
-           useSettings.getState().apiKey ?? '',
-           {
-             model: initial.model ?? MODEL,
+-        const events = streamMessage(
+-          useSettings.getState().apiKey ?? '',
+-          {
+-            model: initial.model ?? MODEL,
 -            system: SYSTEM_PROMPT,
-+            system: resolveGenerativeUiPrompt(
-+              resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt)
-+            ),
-             messages,
-             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
+-            messages,
+-            thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
 -            safety_check: SAFETY_CHECK,
 -            tools: serverTools(initial.search ?? false),
 -            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
 -          },
-+            ...(dropExtensions
-+              ? {}
-+              : {
-+                  safety_check: SAFETY_CHECK,
-+                  tools: serverTools(initial.search ?? false),
-+                  ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
-+                }),
-+          } as CreateMessageRequest,
-           controller.signal
+-          controller.signal
++        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
++        const usePythonTool = includePythonTool && !dropExtensions
++        const systemPrompt = appendPythonSandboxPrompt(
++          resolveGenerativeUiPrompt(resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt)),
++          { enabled: usePythonTool }
          )
-         const blockIndexes = new Map<number, number>()
-@@ -1057,12 +1688,36 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+-        const blockIndexes = new Map<number, number>()
+-        for await (const event of events) {
+-          receivedContent ||= event.type === 'content_block_start'
++        const baseTools = serverTools(initial.search ?? false)
++        const loopMessages = [...messages]
++
++        for (let toolRound = 0; toolRound <= MAX_TOOL_ROUNDS; toolRound += 1) {
++          const roundStartIdx = reply.blocks.length
++          // 最后一轮不再暴露 run_python，确保模型基于已有计算结果收尾作答，不会停在未执行的工具调用上。
++          const allowPythonThisRound = usePythonTool && toolRound < MAX_TOOL_ROUNDS
++          const requestTools = allowPythonThisRound
++            ? [...baseTools, RUN_PYTHON_TOOL]
++            : baseTools
++          const events = streamMessage(
++            useSettings.getState().apiKey ?? '',
++            {
++              model: initial.model ?? MODEL,
++              system: systemPrompt,
++              messages: loopMessages,
++              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
++              ...(dropExtensions
++                ? {}
++                : {
++                    safety_check: SAFETY_CHECK,
++                    tools: requestTools,
++                    ...(toolRound === 0 && titleRequests.has(controller)
++                      ? { title: { enabled: true } }
++                      : {}),
++                  }),
++            } as CreateMessageRequest,
++            controller.signal
++          )
++          const blockIndexes = new Map<number, number>()
++          for await (const event of events) {
++            receivedContent ||= event.type === 'content_block_start'
++            if (
++              event.type === 'message_delta' &&
++              (event.delta.stop_reason === 'end_turn' ||
++                event.delta.stop_reason === 'max_tokens') &&
++              event.delta.title?.trim() &&
++              titleRequests.has(controller) &&
++              !controller.signal.aborted &&
++              !get().importingHistory
++            ) {
++              const title = event.delta.title.trim()
++              updateSession(sessionId, (session) =>
++                session.title ? session : { ...session, title }
++              )
++              titleRequests.delete(controller)
++            }
++            reply = applyEvent(reply, event, Date.now(), blockIndexes)
++            if (document.visibilityState === 'hidden') {
++              flush()
++            } else {
++              frame ||= requestAnimationFrame(flush)
++            }
++          }
++
+           if (
+-            event.type === 'message_delta' &&
+-            (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
+-            event.delta.title?.trim() &&
+-            titleRequests.has(controller) &&
+-            !controller.signal.aborted &&
+-            !get().importingHistory
++            reply.stopReason !== 'tool_use' ||
++            !usePythonTool ||
++            toolRound >= MAX_TOOL_ROUNDS ||
++            controller.signal.aborted
+           ) {
+-            const title = event.delta.title.trim()
+-            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+-            titleRequests.delete(controller)
++            break
++          }
++
++          const roundBlocks = reply.blocks.slice(roundStartIdx)
++          const toolCalls = roundBlocks.filter(
++            (block): block is Extract<typeof block, { type: 'client_tool' }> =>
++              block.type === 'client_tool' && block.name === RUN_PYTHON_TOOL_NAME
++          )
++          if (toolCalls.length === 0) {
++            break
            }
+-          reply = applyEvent(reply, event, Date.now(), blockIndexes)
+-          if (document.visibilityState === 'hidden') {
++
++          const toolResults: {
++            type: 'tool_result'
++            tool_use_id: string
++            content: string
++            is_error?: boolean
++          }[] = []
++          for (const call of toolCalls) {
++            if (controller.signal.aborted) break
++            reply = updateClientToolBlock(reply, call.id, { status: 'running' })
+             flush()
+-          } else {
+-            frame ||= requestAnimationFrame(flush)
++            const res = await execPythonSandbox(call.code, controller.signal)
++            reply = updateClientToolBlock(reply, call.id, {
++              status: res.ok ? 'done' : 'error',
++              stdout: res.stdout,
++              stderr: res.stderr,
++              exitCode: res.exitCode,
++              durationMs: res.durationMs,
++              timedOut: res.timedOut,
++              truncated: res.truncated,
++            })
++            flush()
++            toolResults.push({
++              type: 'tool_result',
++              tool_use_id: call.id,
++              content: formatSandboxToolResult(res),
++              ...(res.ok ? {} : { is_error: true }),
++            })
+           }
++          if (controller.signal.aborted) break
++          loopMessages.push(toToolRoundAssistantParam(roundBlocks, initial.thinking ?? false))
++          loopMessages.push({ role: 'user', content: toolResults })
          }
++
          reply = settleReply(reply, 'done', Date.now())
 +        if (dropExtensions && titleRequests.has(controller)) {
 +          void requestTitleAfterFallback(
@@ -10883,10 +11863,22 @@ index 4e37a75..ce1127e 100644
          if (preparing) {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'upload',
-@@ -1072,6 +1727,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +1812,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
++        // 若上游网关不支持客户端工具与服务端扩展工具混用，自动关闭 Python 工具重试一次。
++        if (
++          includePythonTool &&
++          !dropExtensions &&
++          !receivedContent &&
++          error instanceof ApiError &&
++          error.status === 400 &&
++          !isExtendedModeLimitError(error)
++        ) {
++          includePythonTool = false
++          continue
++        }
 +        // 扩展模式 32k 上限：去掉 safety_check / tools / title，用普通模式重发一次。
 +        // 普通模式没有这个限制，大附件和长文本可以继续使用 1M 上下文。
 +        if (!dropExtensions && !receivedContent && isExtendedModeLimitError(error)) {
@@ -10896,7 +11888,7 @@ index 4e37a75..ce1127e 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1089,12 +1750,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1089,12 +1847,65 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            // 已收到 message_delta 的结束原因，只是缺了结尾的 message_stop
            reply = settleReply(reply, 'done', Date.now())
          } else if (error instanceof ApiError) {
@@ -10968,7 +11960,7 @@ index 4e37a75..ce1127e 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1117,3 +1831,73 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1117,3 +1928,92 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
      persist(sessionId)
    }
  }
@@ -10980,6 +11972,8 @@ index 4e37a75..ce1127e 100644
 +export const refineGenerativeUiBlock = async (
 +  sessionId: string,
 +  messageId: string,
++  oldLang: string,
++  occurrence: number,
 +  oldCode: string,
 +  kind: 'ui' | 'svg' | 'html',
 +  signal?: AbortSignal
@@ -10990,6 +11984,17 @@ index 4e37a75..ce1127e 100644
 +    (m): m is AssistantMessage => m.id === messageId && m.role === 'assistant'
 +  )
 +  if (!target) return false
++  const answer = buildReplyView(target, false).answer
++  if (!answer) return false
++  const rawAst = toMdAst(answer.text, { sources: undefined, disableLink: false, preserveOffsets: true })
++  const renderAst = toMdAst(answer.markdown, { sources: undefined, disableLink: false })
++  const codeNode = findCodeNode(rawAst, oldLang, oldCode, occurrence)
++  const start = codeNode?.position?.start.offset
++  const end = codeNode?.position?.end.offset
++  if (start === undefined || end === undefined || !findCodeNode(renderAst, oldLang, oldCode, occurrence)) return false
++  let rawCount = occurrence + 1
++  while (findCodeNode(rawAst, oldLang, oldCode, rawCount)) rawCount += 1
++  if (findCodeNode(renderAst, oldLang, oldCode, rawCount) || !findCodeNode(renderAst, oldLang, oldCode, rawCount - 1)) return false
 +  const parent = target.parentId
 +    ? session.messages.find((m) => m.id === target.parentId && m.role === 'user')
 +    : undefined
@@ -11017,6 +12022,8 @@ index 4e37a75..ce1127e 100644
 +
 +  const extracted = extractRefinedCodeBlock(output, kind)
 +  if (!extracted) return false
++  const replacement = rewriteCodeFence(answer.text.slice(start, end), extracted.code, extracted.lang)
++  if (!replacement) return false
 +
 +  // 重新从最新会话中定位并原地替换对应文本块里的代码围栏
 +  const latestSession = getSession(sessionId)
@@ -11024,16 +12031,20 @@ index 4e37a75..ce1127e 100644
 +    (m): m is AssistantMessage => m.id === messageId && m.role === 'assistant'
 +  )
 +  if (!latestTarget) return false
++  const latestAnswer = buildReplyView(latestTarget, false).answer
++  if (!latestAnswer || latestAnswer.text !== answer.text) return false
 +
 +  let didReplace = false
-+  const nextBlocks = latestTarget.blocks.map((block) => {
-+    if (didReplace || block.type !== 'text') return block
-+    const replaced = replaceCodeBlockInMarkdown(block.text, oldCode, extracted.code, extracted.lang)
-+    if (replaced !== null) {
-+      didReplace = true
-+      return { ...block, text: replaced }
-+    }
-+    return block
++  let offset = 0
++  const replyBlocks = new Set(latestAnswer.blockIndexes)
++  const nextBlocks = latestTarget.blocks.map((block, index) => {
++    if (didReplace || block.type !== 'text' || !replyBlocks.has(index)) return block
++    const from = start - offset
++    const to = end - offset
++    offset += block.text.length
++    if (from < 0 || to > block.text.length) return block
++    didReplace = true
++    return { ...block, text: block.text.slice(0, from) + replacement + block.text.slice(to) }
 +  })
 +  if (!didReplace) return false
 +
@@ -11552,7 +12563,7 @@ index 0000000..32f69f8
 +  return localDigest === remoteDigest ? 'adopt' : 'conflict'
 +}
 diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
-index 932ff04..6f0cced 100644
+index 932ff04..a6c8c2b 100644
 --- a/src/services/chat/types.ts
 +++ b/src/services/chat/types.ts
 @@ -8,6 +8,7 @@ import type {
@@ -11586,7 +12597,34 @@ index 932ff04..6f0cced 100644
  }
  
  /** 思考块：thinking_delta 累积，签名随 signature_delta 到达；历史轮次的思考服务端会丢弃，不回传 */
-@@ -94,6 +102,15 @@ export type AssistantMessage = MessageBranch & {
+@@ -64,8 +72,24 @@ export type TextPart = {
+   isTemplate?: boolean
+ }
+ 
+-/** 服务端工具调用与结果块按协议原样保存；历史请求只回传 read_link 调用与结果 */
+-export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
++/** 客户端沙箱工具调用块（如 run_python）：记录代码、执行状态与输出，历史轮次不回传 */
++export type ClientToolPart = {
++  type: 'client_tool'
++  id: string
++  name: string
++  inputJson: string
++  code: string
++  status: 'streaming' | 'running' | 'done' | 'error'
++  stdout?: string
++  stderr?: string
++  exitCode?: number | null
++  durationMs?: number
++  timedOut?: boolean
++  truncated?: boolean
++}
++
++/** 服务端工具调用与结果块按协议原样保存；客户端沙箱工具仅本地展示与本轮往返使用 */
++export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock | ClientToolPart
+ 
+ /**
+  * pending：已发出请求，还没收到事件；streaming：正在接收；
+@@ -94,6 +118,15 @@ export type AssistantMessage = MessageBranch & {
    stopDetails?: StopDetails
    /** 最近一次请求的用量，续写后更新 */
    usage?: MessageUsage
@@ -11602,7 +12640,7 @@ index 932ff04..6f0cced 100644
    error?: {
      /** upload：发送前补传附件失败，请求没有发出 */
      kind: ApiErrorKind | 'upload'
-@@ -116,10 +133,14 @@ export type Session = {
+@@ -116,10 +149,14 @@ export type Session = {
    messages: Message[]
    /** undefined 表示线性消息列表；null 表示空会话。 */
    rootMessageId?: string | null
@@ -11618,7 +12656,7 @@ index 932ff04..6f0cced 100644
  
  /** 显式提取字段，避免将完整会话的消息带进列表。 */
  export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
-@@ -127,4 +148,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
+@@ -127,4 +164,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
    title: session.title,
    createdAt: session.createdAt,
    updatedAt: session.updatedAt,
@@ -12203,6 +13241,72 @@ index 0000000..5882c80
 +    sections: [{ title: null, items }],
 +  }
 +}
+diff --git a/src/services/chat/view.ts b/src/services/chat/view.ts
+index 63fb53a..f0f2133 100644
+--- a/src/services/chat/view.ts
++++ b/src/services/chat/view.ts
+@@ -7,7 +7,7 @@ import type {
+   WebSearchResult,
+   WebSearchToolResultBlock,
+ } from '../api/types.js'
+-import type { AssistantMessage, ThinkingPart } from './types.js'
++import type { AssistantMessage, ClientToolPart, ThinkingPart } from './types.js'
+ 
+ /**
+  * 由回复的内容块推导界面需要的结构：思考与工具步骤的时间线、带引用角标的正文、可引用的来源列表。
+@@ -64,15 +64,29 @@ export type ReadLinkStep = { type: 'read_link'; links: PageItem[] }
+ 
+ export type ThinkingStep = { type: 'thinking'; key: string; blocks: ThinkingPart[] }
+ 
++/** 客户端 Python 沙箱计算验证步骤 */
++export type PythonToolStep = {
++  type: 'python'
++  key: string
++  block: ClientToolPart
++}
++
+ /** 工具调用前输出的说明文字 */
+ export type PreambleStep = { type: 'text'; key: string; markdown: string }
+ 
+-export type Step = SearchStep | OpenStep | FindStep | ReadLinkStep | ThinkingStep | PreambleStep
++export type Step =
++  | SearchStep
++  | OpenStep
++  | FindStep
++  | ReadLinkStep
++  | ThinkingStep
++  | PythonToolStep
++  | PreambleStep
+ 
+ export type ReplyView = {
+   steps: Step[]
+   /** 最后一个思考或工具块之后的正文；markdown 里在引用处插入了 [citation:N] */
+-  answer: { markdown: string; text: string } | null
++  answer: { markdown: string; text: string; blockIndexes: number[] } | null
+   /** 正文引用可指向的全部来源，按编号排列 */
+   sources: Source[]
+   /** 搜索到的网页（去重），用于底部汇总与搜索结果列表 */
+@@ -253,6 +267,11 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
+       }
+       return
+     }
++    if (block.type === 'client_tool') {
++      flushPreamble()
++      steps.push({ type: 'python', key: `python-${block.id}-${index}`, block })
++      return
++    }
+     if (block.type !== 'server_tool_use') {
+       return
+     }
+@@ -348,7 +367,7 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
+   const answer = pendingText.length > 0 ? joinTextBlocks(pendingText, registry) : null
+   return {
+     steps,
+-    answer: answer && answer.text ? answer : null,
++    answer: answer && answer.text ? { ...answer, blockIndexes: pendingText.map(({ index }) => index) } : null,
+     sources: registry.list,
+     searchResults,
+   }
 diff --git a/src/services/chat/webHistory.ts b/src/services/chat/webHistory.ts
 new file mode 100644
 index 0000000..6110c20
@@ -12609,10 +13713,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..7f6640a
+index 0000000..de7ffb0
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,2090 @@
+@@ -0,0 +1,2119 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -12641,6 +13745,8 @@ index 0000000..7f6640a
 +  'img-src data: blob:',
 +  'font-src data:',
 +  "connect-src 'none'",
++  "frame-src 'none'",
++  "worker-src 'none'",
 +  "form-action 'none'",
 +  "base-uri 'none'",
 +].join('; ')
@@ -12677,60 +13783,44 @@ index 0000000..7f6640a
 +  return null
 +}
 +
-+const VOID_SVG_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link'])
-+
 +/**
 + * 从流式输出中的半截 SVG 文本里提取可安全渲染的完整 SVG 片段：
 + * - 去掉末尾尚未闭合的半截标签（如 `<line x1="10`）；
 + * - 按标签栈补齐所有未闭合父标签（含 `</svg>`），实现零报错、一笔一画实时流式渲染。
 + */
-+export const extractStreamingSvg = (raw: string): string | null => {
++export const extractStreamingSvg = (raw: string, loading = true): string | null => {
 +  if (!raw) return null
-+  const startMatch = /<svg\b[^>]*>/iu.exec(raw)
-+  if (!startMatch) return null
-+  const fromSvg = raw.slice(startMatch.index)
-+  const closedMatch = /<\/svg\s*>/iu.exec(fromSvg)
-+  if (closedMatch) {
-+    return fromSvg.slice(0, closedMatch.index + closedMatch[0].length)
-+  }
-+
-+  const lastGt = fromSvg.lastIndexOf('>')
-+  if (lastGt < startMatch[0].length - 1) return null
-+  let slice = fromSvg.slice(0, lastGt + 1)
-+
-+  const openStyle = slice.search(/<style\b[^>]*>(?![\s\S]*<\/style\s*>)/iu)
-+  if (openStyle >= 0) {
-+    slice = slice.slice(0, openStyle)
-+  }
-+
-+  const stack: string[] = []
-+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w:-]*)(?:\s[^<>]*?)?(\/?)>/gu
-+  let match: RegExpExecArray | null
-+  while ((match = tagRe.exec(slice)) !== null) {
-+    if (match[0].startsWith('<!--')) continue
-+    const isClose = match[1] === '/'
-+    const name = match[2]
-+    const isSelfClose = match[3] === '/' || VOID_SVG_TAGS.has(name.toLowerCase())
-+    if (isSelfClose) continue
-+    if (!isClose) {
-+      stack.push(name)
-+    } else {
-+      const lower = name.toLowerCase()
-+      for (let i = stack.length - 1; i >= 0; i -= 1) {
-+        if (stack[i].toLowerCase() === lower) {
-+          stack.length = i
-+          break
-+        }
++  const tags = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([A-Za-z][\w:.-]*)(?:"[^"]*"|'[^']*'|[^<>"'])*>/gu
++  const stack: { name: string; previousEnd: number }[] = []
++  let start = -1
++  let end = 0
++  for (const tag of raw.matchAll(tags)) {
++    const [full, closing, name] = tag
++    if (start < 0) {
++      if (name !== 'svg' || closing) continue
++      start = tag.index
++      end = start
++    }
++    if (raw.slice(end, tag.index).includes('<')) return null
++    if (name) {
++      if (closing) {
++        if (stack.at(-1)?.name !== name) return null
++        stack.pop()
++      } else if (!full.endsWith('/>')) {
++        stack.push({ name, previousEnd: end })
 +      }
 +    }
++    end = tag.index + full.length
++    if (stack.length === 0) return raw.slice(start, end)
 +  }
++  if (start < 0 || !loading) return null
 +
-+  if (stack.length === 0) return slice
-+  let suffix = ''
-+  for (let i = stack.length - 1; i >= 0; i -= 1) {
-+    suffix += `</${stack[i]}>`
++  const incompleteStyle = stack.findIndex((entry) => entry.name === 'style')
++  if (incompleteStyle >= 0) {
++    end = stack[incompleteStyle].previousEnd
++    stack.length = incompleteStyle
 +  }
-+  return slice + suffix
++  return `${raw.slice(start, end)}${stack.reverse().map(({ name }) => `</${name}>`).join('')}`
 +}
 +
 +/** 从 `<svg viewBox="minX minY w h">` 或 `width/height` 提取宽高比，用于首帧锁死 aspect-ratio 防抖动。 */
@@ -12816,6 +13906,38 @@ index 0000000..7f6640a
 +  })
 +
 +  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withXmlns)}`
++}
++
++const svgNamespace = 'http://www.w3.org/2000/svg'
++const vectorElements = new Set('svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath title desc marker clipPath mask pattern linearGradient radialGradient stop'.split(' '))
++const vectorAttributes = new Set('id class viewBox preserveAspectRatio transform x y x1 y1 x2 y2 dx dy points d width height cx cy r rx ry fx fy fr xml:space fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset color opacity marker-start marker-mid marker-end markerWidth markerHeight markerUnits refX refY orient clip-path clip-rule clipPathUnits mask maskUnits maskContentUnits patternUnits patternContentUnits patternTransform gradientUnits gradientTransform spreadMethod offset stop-color stop-opacity font-family font-size font-style font-weight dominant-baseline alignment-baseline baseline-shift text-anchor textLength lengthAdjust letter-spacing paint-order vector-effect'.split(' '))
++const localRef = /^#[\w:.-]+$/u
++const localPaint = /^url\(\s*#[\w:.-]+\s*\)$/u
++
++/** 导出独立打开的矢量文件时，只保留静态 SVG 元素、表现属性和文档内部引用。 */
++export const buildStaticSvgExport = (code: string, dark: boolean): string | null => {
++  const svg = extractStreamingSvg(code.trim(), false)
++  if (!svg) return null
++  const themed = decodeURIComponent(buildSvgDataUri(svg, dark).split(',', 2)[1])
++  const document = new DOMParser().parseFromString(themed, 'image/svg+xml')
++  const root = document.documentElement
++  if (root.namespaceURI !== svgNamespace || root.localName !== 'svg') return null
++  for (const element of [root, ...root.querySelectorAll('*')]) {
++    if (element.namespaceURI !== svgNamespace || !vectorElements.has(element.localName)) {
++      element.remove()
++      continue
++    }
++    for (const { name, value } of [...element.attributes]) {
++      if (name === 'xmlns' && value === svgNamespace) continue
++      if ((name === 'href' || name === 'xlink:href') && localRef.test(value)) continue
++      const safeValue = !/[\\]/u.test(value) && (!/url\s*\(/iu.test(value) || localPaint.test(value))
++      if (!vectorAttributes.has(name) || !safeValue) element.removeAttribute(name)
++    }
++  }
++  const themeMarkup = decodeURIComponent(buildSvgDataUri('<svg></svg>', dark).split(',', 2)[1])
++  const theme = new DOMParser().parseFromString(themeMarkup, 'image/svg+xml').documentElement.firstElementChild
++  if (theme) root.prepend(document.importNode(theme, true))
++  return new XMLSerializer().serializeToString(root)
 +}
 +
 +/** 在流式阶段根据代码内容预估占位高度，减少完成挂载时的高度跳动。 */
@@ -14623,6 +15745,17 @@ index 0000000..7f6640a
 +const isFullHtmlDocument = (code: string): boolean =>
 +  /^\s*(?:<!doctype\s+html\b|<html\b)/iu.test(code)
 +
++/** 判断 ```ui 块是否是模型直接输出的纯 JS 脚本（未包裹 HTML/script 标签）。 */
++export const looksLikePureJsWidget = (code: string): boolean => {
++  const trimmed = code.trim()
++  if (!trimmed) return false
++  if (/<script\b/iu.test(trimmed)) return false
++  if (/^</u.test(trimmed)) return false
++  return /^(?:\/\/|\/\*|(?:const|let|var|function|async|class|for|if|try)\b|\(?\s*\(?|DSUI\.)/u.test(
++    trimmed
++  )
++}
++
 +/** 构建可安全挂载到 <iframe sandbox="allow-scripts" srcDoc={...}> 的完整沙箱文档。 */
 +export const buildRunnerDocument = ({
 +  code,
@@ -14659,24 +15792,24 @@ index 0000000..7f6640a
 +  }
 +
 +  if (isFullHtmlDocument(code)) {
-+    const headInjection = `${cspTag}\n${baseStyleTag}\n${bridgeTag}`
 +    const vhGuardStyle =
 +      '<style data-dsui-vh-guard>html,body{min-height:0!important;height:auto!important;}</style>'
-+    let doc = code
-+    if (/<head\b[^>]*>/iu.test(doc)) {
-+      doc = doc.replace(/<head\b[^>]*>/iu, (match) => `${match}\n${headInjection}`)
-+    } else if (/<html\b[^>]*>/iu.test(doc)) {
-+      doc = doc.replace(/<html\b[^>]*>/iu, (match) => `${match}\n<head>${headInjection}</head>`)
-+    } else {
-+      doc = `${headInjection}\n${doc}`
-+    }
-+    if (/<\/head>/iu.test(doc)) {
-+      doc = doc.replace(/<\/head>/iu, `${vhGuardStyle}\n</head>`)
-+    } else {
-+      doc = `${doc}\n${vhGuardStyle}`
-+    }
-+    return doc
++    // HTML 解析器会合并后续文档标记，但生成内容无法先于这个固定 head 被解析。
++    return `<!doctype html>
++<html lang="zh-CN" data-theme="${themeAttr}"><head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++${cspTag}
++${baseStyleTag}
++${vhGuardStyle}
++${bridgeTag}
++${code}`
 +  }
++
++  const bodyContent =
++    kind === 'ui' && looksLikePureJsWidget(code)
++      ? `<script>\n${code.replace(/<\/script/giu, '<\\/script')}\n</script>`
++      : code
 +
 +  return `<!doctype html>
 +<html lang="zh-CN" data-theme="${themeAttr}">
@@ -14689,7 +15822,7 @@ index 0000000..7f6640a
 +</head>
 +<body>
 +<div id="dsui-root">
-+${code}
++${bodyContent}
 +</div>
 +</body>
 +</html>`
@@ -14705,10 +15838,10 @@ index 0000000..7f6640a
 +}
 diff --git a/src/services/markdown/normalizeMath.ts b/src/services/markdown/normalizeMath.ts
 new file mode 100644
-index 0000000..8760962
+index 0000000..36c6c95
 --- /dev/null
 +++ b/src/services/markdown/normalizeMath.ts
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,257 @@
 +/**
 + * 归一化块级数学公式围栏（\[...\] 与 $$...$$）：
 + * `micromark-extension-llm-math` 要求块级公式的闭合围栏后只能跟空白和换行/EOF，
@@ -14722,6 +15855,7 @@ index 0000000..8760962
 +type FenceState = {
 +  char: '`' | '~'
 +  length: number
++  contPrefix: string
 +}
 +
 +type MathState = {
@@ -14791,13 +15925,13 @@ index 0000000..8760962
 +  }
 +}
 +
-+const matchCodeFenceOpen = (rest: string): FenceState | null => {
++const matchCodeFenceOpen = (rest: string, contPrefix: string): FenceState | null => {
 +  const match = /^(`{3,}|~{3,})/.exec(rest)
 +  if (!match) return null
 +  const seq = match[1]
 +  // 反引号围栏的 info string 不能包含反引号
 +  if (seq[0] === '`' && rest.slice(seq.length).includes('`')) return null
-+  return { char: seq[0] as '`' | '~', length: seq.length }
++  return { char: seq[0] as '`' | '~', length: seq.length, contPrefix }
 +}
 +
 +const isCodeFenceClose = (rest: string, fence: FenceState): boolean => {
@@ -14805,6 +15939,8 @@ index 0000000..8760962
 +  while (count < rest.length && rest[count] === fence.char) count += 1
 +  return count >= fence.length && rest.slice(count).trim() === ''
 +}
++
++const quoteDepth = (prefix: string) => prefix.split('>').length - 1
 +
 +/**
 + * 确保容器内块级公式的续行/闭合行至少具备起始围栏的容器前缀（contPrefix），
@@ -14849,6 +15985,12 @@ index 0000000..8760962
 +
 +    const { prefix, contPrefix, rest } = parseContainerPrefix(line)
 +
++    if (codeFence && (
++      quoteDepth(prefix) < quoteDepth(codeFence.contPrefix) ||
++      (!codeFence.contPrefix.includes('>') && line.trim() !== '' && !line.startsWith(codeFence.contPrefix))
++    )) {
++      codeFence = null
++    }
 +    if (codeFence) {
 +      push(line)
 +      if (isCodeFenceClose(rest, codeFence)) {
@@ -14857,13 +15999,16 @@ index 0000000..8760962
 +      continue
 +    }
 +
++    if (mathState && quoteDepth(prefix) < quoteDepth(mathState.contPrefix)) {
++      mathState = null
++    }
 +    if (mathState) {
 +      const aligned = ensureMathContainerPrefix(line, mathState.contPrefix)
 +      const closeIdx = findUnescaped(aligned.rest, mathState.close)
 +      if (closeIdx !== -1) {
 +        const before = aligned.rest.slice(0, closeIdx)
 +        const after = aligned.rest.slice(closeIdx + mathState.close.length)
-+        if (after.trim() === '') {
++        if (before.trim() === '' && after.trim() === '') {
 +          push(aligned.line)
 +        } else {
 +          if (before.trim() === '') {
@@ -14872,7 +16017,9 @@ index 0000000..8760962
 +            push(`${aligned.prefix}${before.trimEnd()}`)
 +            push(`${mathState.contPrefix}${mathState.close}`)
 +          }
-+          push(`${mathState.contPrefix}${after.trimStart()}`)
++          if (after.trim() !== '') {
++            push(`${mathState.contPrefix}${after.trimStart()}`)
++          }
 +        }
 +        mathState = null
 +        continue
@@ -14881,7 +16028,7 @@ index 0000000..8760962
 +      continue
 +    }
 +
-+    const fenceOpen = matchCodeFenceOpen(rest)
++    const fenceOpen = matchCodeFenceOpen(rest, contPrefix)
 +    if (fenceOpen) {
 +      codeFence = fenceOpen
 +      push(line)
@@ -14906,7 +16053,12 @@ index 0000000..8760962
 +        }
 +      } else {
 +        mathState = { close: '\\]', contPrefix }
-+        push(line)
++        if (afterOpen.trim() === '') {
++          push(line)
++        } else {
++          push(`${prefix}\\[`)
++          push(`${contPrefix}${afterOpen.trimStart()}`)
++        }
 +      }
 +      continue
 +    }
@@ -14934,6 +16086,12 @@ index 0000000..8760962
 +        }
 +        continue
 +      }
++      // 多行 $$ 起始行紧跟公式内容（如 `$$d\vec{B}`）：必须把 `$$` 拆到独立行并进入 mathState，
++      // 否则 micromark 会把首行内容吞成围栏元信息，并因末行闭合 `$$` 前有公式体而拒绝闭合，吞掉整篇后续正文！
++      mathState = { close: '$$', contPrefix }
++      push(`${prefix}$$`)
++      push(`${contPrefix}${afterOpen.trimStart()}`)
++      continue
 +    }
 +
 +    push(line)
@@ -14942,9 +16100,15 @@ index 0000000..8760962
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..4c5d482 100644
+index 2c7cca2..50277e2 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
+@@ -1,4 +1,4 @@
+-import type { Node as MdAstNode, Nodes, Parent, RootContent, Root, Text } from 'mdast'
++import type { Code, Node as MdAstNode, Nodes, Parent, RootContent, Root, Text } from 'mdast'
+ import { findAndReplace } from 'mdast-util-find-and-replace'
+ import { fromMarkdown } from 'mdast-util-from-markdown'
+ import { gfmFromMarkdown } from 'mdast-util-gfm'
 @@ -6,6 +6,7 @@ import { mathFromMarkdown } from 'mdast-util-math'
  import { gfm } from 'micromark-extension-gfm'
  import { math } from 'micromark-extension-llm-math'
@@ -14953,25 +16117,76 @@ index 2c7cca2..4c5d482 100644
  
  /** 正文里的 [citation:N]，已换成对应来源 */
  export interface CitationNode extends MdAstNode {
-@@ -35,7 +36,8 @@ export function toMdAst(
+@@ -21,6 +22,10 @@ declare module 'mdast' {
+   interface PhrasingContentMap {
+     citation: CitationNode
+   }
++
++  interface CodeData {
++    occurrence?: number
++  }
+ }
+ 
+ const text = (value: string): Text => ({ type: 'text', value })
+@@ -33,9 +38,14 @@ const text = (value: string): Text => ({ type: 'text', value })
+  */
+ export function toMdAst(
    input: string,
-   { sources, disableLink }: { sources: Source[] | undefined; disableLink: boolean }
+-  { sources, disableLink }: { sources: Source[] | undefined; disableLink: boolean }
++  { sources, disableLink, preserveOffsets = false }: {
++    sources: Source[] | undefined
++    disableLink: boolean
++    preserveOffsets?: boolean
++  }
  ): Root {
 -  const ast = fromMarkdown(input, {
-+  const normalized = normalizeDisplayMath(input)
++  const normalized = preserveOffsets ? input : normalizeDisplayMath(input)
 +  const ast = fromMarkdown(normalized, {
      extensions: [
        // codeIndented 语法导致有前导空格的列表无法正常渲染
        { ...gfm(), disable: { null: ['codeIndented'] } },
-@@ -57,7 +59,7 @@ export function toMdAst(
+@@ -57,13 +67,21 @@ export function toMdAst(
        { ignore: ['linkReference'] }
      )
    }
 -  const raw = (node: Nodes) => input.slice(node.position?.start.offset, node.position?.end.offset)
 +  const raw = (node: Nodes) => normalized.slice(node.position?.start.offset, node.position?.end.offset)
++  const occurrences = new Map<string, number>()
    // 先处理子节点，再按需把当前节点换成若干节点
    const simplify = (node: Nodes): Nodes[] => {
      if ('children' in node) {
+       ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
+     }
+     switch (node.type) {
++      case 'code': {
++        const key = JSON.stringify([node.lang?.toLowerCase(), node.value.trim()])
++        const occurrence = occurrences.get(key) ?? 0
++        occurrences.set(key, occurrence + 1)
++        node.data = { ...node.data, occurrence }
++        return [node]
++      }
+       case 'link':
+         return disableLink ? node.children : [node]
+       case 'delete': {
+@@ -85,3 +103,18 @@ export function toMdAst(
+   simplify(ast)
+   return ast
+ }
++
++export function findCodeNode(ast: Root, lang: string, code: string, occurrence: number): Code | null {
++  const visit = (node: Nodes): Code | null => {
++    if (node.type === 'code' && node.lang?.toLowerCase() === lang.toLowerCase() &&
++      node.value.trim() === code.trim() && node.data?.occurrence === occurrence) return node
++    if ('children' in node) {
++      for (const child of node.children) {
++        const found = visit(child)
++        if (found) return found
++      }
++    }
++    return null
++  }
++  return visit(ast)
++}
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts
 new file mode 100644
 index 0000000..3381be9

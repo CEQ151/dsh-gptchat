@@ -1,102 +1,41 @@
-<div align="center">
-  <img src="icon.svg" width="88" alt="chat-in-dsh icon" />
-  <h1>chat-in-dsh</h1>
-  <p><strong>The authentic DeepSeek web chat, inside DeepSeek Harness (DSH).</strong></p>
-  <p>
-    <a href="https://www.npmjs.com/package/chat-in-dsh"><img alt="npm" src="https://img.shields.io/npm/v/chat-in-dsh?style=flat-square" /></a>
-    <a href="https://github.com/YinkaiYu/chat-in-dsh/actions/workflows/test.yml"><img alt="Test" src="https://img.shields.io/github/actions/workflow/status/YinkaiYu/chat-in-dsh/test.yml?style=flat-square" /></a>
-    <a href="https://github.com/YinkaiYu/chat-in-dsh/releases"><img alt="Release" src="https://img.shields.io/github/v/release/YinkaiYu/chat-in-dsh?style=flat-square" /></a>
-    <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/YinkaiYu/chat-in-dsh?style=flat-square" /></a>
-    <img alt="Based on official chat-demo" src="https://img.shields.io/badge/based_on-official%20chat--demo-2F6FEB?style=flat-square" />
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="powered by dsh" src="https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" /></a>
-    <a href="https://www.dsh.so/artifact/chat-in-dsh/"><img alt="dsh.so" src="https://cdn.dsh.so/badge/chat-in-dsh.svg" /></a>
-  </p>
-  <p><a href="README.md">简体中文</a> · English</p>
-</div>
+# dsh-gptchat
 
-## Why it exists
+[简体中文](README.md) · [GitHub Releases](https://github.com/CEQ151/dsh-gptchat/releases) · [MIT license](LICENSE)
 
-On November 16, 2026, the DeepSeek app and web chat introduced usage limits, pushing many users to DeepSeek Harness. Those users just want chat, writing, and Q&A, but DSH is built for developers: every conversation carries thousands of characters of system prompt and tool injection, which turns the model into an "honest worker" and loses the spark of the original web chat. The difference is especially visible in writing and casual conversation.
+GPTChat is a separate chat panel for DeepSeek Harness (DSH). It uses your DSH DeepSeek account and supports reasoning, web search, citations, Markdown, math, and file previews. Mermaid and SVG have dedicated previews, and interactive widgets can be controlled in Settings.
 
-This plugin adds a standalone panel to DSH that hosts the DeepSeek web frontend itself: the official lightweight system prompt, the official server-side tools, the official UI. Inside that small world there is only DeepSeek, no Harness — no tool scaffolding, no web limits (requests are billed through the API), and no wall between you and the model.
+## Install from a DSH conversation
 
-## What you get
+Send this instruction in a regular **DeepSeek Harness Desktop** conversation. DSH may request approval according to the current conversation's permissions.
 
-- **Authentic**: the UI is the frontend DeepSeek open-sourced; interactions, layout, and animations are replicated from the official site
-- **No API Key needed**: reuse the DeepSeek account already signed in on DSH
-- **Not affected by official web limits**: requests go through the API
-- **Full features**: web search, deep thinking, citation markers, formulas, charts, dark mode
-- **Separate panel**: its own conversation list, managed independently from DSH sessions
+> Use `plugin_manager` to install and enable `https://github.com/CEQ151/dsh-gptchat/releases/download/v1.6.0/dsh-gptchat-1.6.0.tgz`. If `chat-in-dsh` is enabled in this profile, disable the old plugin and keep the chat history. Verify the installed version and enabled state of `dsh-gptchat`.
 
-<img src="docs/assets/webview-reply.png" width="760" alt="Conversation and thinking process">
+You can also paste the same tarball URL in **Plugins → Add plugin**. Open **GPTChat** from the left sidebar after installation. Requests use the DeepSeek account you have already signed into in DSH. Charges follow the rules of the configured API or gateway.
 
-## Install
+## Local Python
 
-**1. Open the "Plugins" page in the left sidebar**
+On macOS with Seatbelt and authenticated DSH host access, GPTChat prepares a pinned Python 3.13 runtime with NumPy, SciPy, SymPy, and mpmath when you first open the panel. Setup needs access to GitHub and PyPI. Check progress and retry in **Settings → Experimental features → Python sandbox** while continuing to chat.
 
-<img src="docs/assets/dsh-1.png" width="760" alt="Open the plugins page">
+Once the environment is ready and enabled, an endpoint that supports client tools can request local calculations. The sandbox restricts networking, file access, execution time, and output. Local Python is currently available on macOS.
 
-**2. Click "Add plugin" in the top right**
+## Updates and history
 
-<img src="docs/assets/dsh-2.png" width="760" alt="Click add plugin">
+- Copy the target tarball URL from [Releases](https://github.com/CEQ151/dsh-gptchat/releases). Ask DSH to use `plugin_manager` to remove the current `dsh-gptchat` package, install and enable the target, and verify the version. Use the previous release URL to roll back.
+- Updates and migration from `chat-in-dsh` reuse the panel's history in the same desktop profile. To copy a DSH session into GPTChat, use **Import to web chat** from the session menu.
+- Use **Settings → Data management** to back up the panel history or import a history ZIP from DeepSeek. ZIP import replaces the panel history. One-way web sync is available in **Experimental features**.
 
-**3. Enter the package name `chat-in-dsh` (or paste the repository URL) and click "Install"**
+## Development
 
-<img src="docs/assets/dsh-3.png" width="760" alt="Enter the package name and install">
+Use Node.js 22.12+, Git, and the pnpm version in the repository manifest.
 
-**4. After installation, click "Enable now"**
+```bash
+npm run build:webview
+npm test
+npm pack --dry-run
+```
 
-<img src="docs/assets/dsh-4.png" width="760" alt="Click enable now">
+See the [architecture](docs/architecture.md), [testing](docs/testing.md), and [release](docs/release.md) notes.
 
-A "Web" entry then appears in the left panel list.
+## Credits and licenses
 
-## Usage
-
-Click "Web" in the left panel list:
-
-<img src="docs/assets/dsh-5.png" width="760" alt="Open the web panel">
-
-If you want to focus on chatting, click the button in the top left to collapse the DSH session sidebar:
-
-<img src="docs/assets/dsh-6.png" width="760" alt="Collapse the DSH sidebar">
-
-After collapsing, you get the full web experience:
-
-<img src="docs/assets/dsh-7.png" width="760" alt="The web panel">
-
-The panel has its own conversation list, separate from DSH sessions.
-
-## Bring conversations in
-
-**From the DeepSeek website**
-
-1. Open chat.deepseek.com, go to "Settings → Data management → Export all chats", and download the generated ZIP (file name like `deepseek_data-2026xxxx.zip`).
-2. In the panel, click "Settings" at the bottom left → "Data management" → "Import chat history" and select that ZIP.
-
-This import replaces every conversation currently in the panel, so finish any imports before starting new conversations.
-
-**From DSH**
-
-Right-click any session in the left session list → "Import to web chat". The conversation is copied in, and the two sides stay independent afterwards.
-
-## Web sync (experimental)
-
-After signing in to chat.deepseek.com from Settings → Experimental features, the panel syncs your sessions and new messages from the website, so you don't need to export a ZIP every time.
-
-ZIP import still works as the initial import path. Sync is on by default and can be turned off or signed out at any time.
-## Reliability
-
-This plugin is built on DeepSeek's open-source [chat-demo](https://github.com/deepseek-ai/chat-demo). Where requests go, the logo in the top left, and hiding the API Key input are the changes needed to fit into DSH; every other UI detail is replicated from the official site.
-
-The official chat-demo is only the skeleton of the web chat: the UI is there, but many interactions the web version already has are missing. We filled those in to get closer to chat.deepseek.com itself:
-
-- Conversation search: search titles, message bodies, thinking content, and attachment names; title hits get their own row, message hits carry a branch index
-- Turn rail on the right: one tick per user turn, hover to preview, click to jump
-- Pinning and multi-select batch management: pin, unpin, delete, with the same entry points and confirmation dialogs as the web version
-- Long text paste to attachment: plain text over 2000 characters becomes an attachment card, restorable in one click, with undo/redo
-- Voice input and read-aloud: the web version's recording, transcription, and playback paths
-- Reading long answers: sticky code-block toolbar, back-to-latest button, Mermaid chart zoom
-- Usage cost: expand the coin-stack button under an answer to see the turn's token usage and cost; synced answers show the server's breakdown, while answers generated in the plugin are estimated with the official price table
-- Dark mode, formulas, charts, and other UI details aligned with the official styles
-
-No repackaging, and no "optimizing" of the prompt for you — the model receives exactly what the web version sends.
+This project continues [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) and uses DeepSeek's open-source [chat-demo](https://github.com/deepseek-ai/chat-demo). The original MIT notice and frontend third-party licenses are included. The managed runtime comes from [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone) and uses pinned scientific packages from PyPI.

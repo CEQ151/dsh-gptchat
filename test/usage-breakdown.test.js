@@ -374,7 +374,7 @@ test('展示字段沿历史、存储、导出和同步链路保留，且不参�
   }
   const client = readFileSync(path.join(project, 'client.js'), 'utf8')
   assert.match(client, /chat-in-dsh:zoom/)
-  const buildScript = readFileSync(path.join(project, 'scripts', 'build-webview.ps1'), 'utf8')
+  const buildScript = readFileSync(path.join(project, 'scripts', 'build-webview.mjs'), 'utf8')
   assert.match(buildScript, /INTER-LICENSE\.txt/)
   assert.ok(existsSync(path.join(project, 'webview', 'licenses', 'INTER-LICENSE.txt')))
 })

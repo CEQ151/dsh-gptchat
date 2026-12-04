@@ -278,6 +278,9 @@ test('流式 SVG 增量提取：去掉末尾半截标签并自动闭合未闭合
     runner.extractStreamingSvg(complete),
     '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="20"/></svg>'
   )
+  const nested = '<svg viewBox="0 0 20 20"><svg><circle r="4"/></svg><text>x</text></svg>'
+  assert.equal(runner.extractStreamingSvg(nested, false), nested)
+  assert.equal(runner.extractStreamingSvg('<svg><circle r="4"/>', false), null)
 })
 
 test('一键深度精修：提取新代码块并原地替换 Markdown 中的目标围栏', () => {
@@ -299,14 +302,12 @@ test('一键深度精修：提取新代码块并原地替换 Markdown 中的目�
     code: '<svg viewBox="0 0 560 280"><line x1="0" y1="0" x2="10" y2="10"/></svg>',
   })
 
-  const md = '前文说明\n\n```ui\nold-line-1\nold-line-2\n```\n\n后文说明'
-  const updated = genUi.replaceCodeBlockInMarkdown(
-    md,
-    'old-line-1\nold-line-2',
+  const updated = genUi.rewriteCodeFence(
+    '```ui\n> old-line-1\n> old-line-2\n> ```',
     '<svg viewBox="0 0 560 280"></svg>',
     'svg'
   )
-  assert.equal(updated, '前文说明\n\n```svg\n<svg viewBox="0 0 560 280"></svg>\n```\n\n后文说明')
+  assert.equal(updated, '```svg\n> <svg viewBox="0 0 560 280"></svg>\n> ```')
 })
 
 test('SVG Data URI：解析 aspect-ratio、剥离脚本事件并注入主题变量', () => {
@@ -401,6 +402,21 @@ test('流式占位高度预估与 DSUI v2（自动布局、数学排版、单项
   )
   assert.deepEqual(states, [2])
   ctrl.set({ step: 1 })
+  assert.equal(states.length, 2)
   assert.deepEqual(states, [2, 1])
   assert.ok(posted.some((m) => m.type === 'dsui:state' && m.state?.step === 1))
+})
+
+test('纯 JS 写法的 ui 块自动包裹 <script> 执行，不渲染为纯文本', () => {
+  const pureJs = "const el = document.createElement('div'); DSUI.plot(el, { curves: [] });"
+  assert.equal(runner.looksLikePureJsWidget(pureJs), true)
+  assert.equal(runner.looksLikePureJsWidget('<div class="ui-card"></div><script></script>'), false)
+
+  const doc = runner.buildRunnerDocument({
+    code: pureJs,
+    kind: 'ui',
+    dark: false,
+    widgetId: 'js-only',
+  })
+  assert.ok(doc.includes('<div id="dsui-root">\n<script>\n' + pureJs))
 })

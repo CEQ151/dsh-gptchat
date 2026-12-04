@@ -105,6 +105,13 @@ test('转义反斜杠 \\\\] 不误判为闭合围栏，流式未闭合与行内�
   assert.equal(normalizeDisplayMath(inline), inline)
 })
 
+test('引用结束后恢复识别公式，未闭合的引用公式不会吞掉顶格正文', () => {
+  const code = '> ```text\n> example\n\n\\[ x+y \\]。\n\n普通段落'
+  assert.equal(normalizeDisplayMath(code), '> ```text\n> example\n\n\\[\nx+y\n\\]\n。\n\n普通段落')
+  const math = '> \\[\n> x+y\n\n普通段落\n\n\\[ z \\]。'
+  assert.equal(normalizeDisplayMath(math), '> \\[\n> x+y\n\n普通段落\n\n\\[\nz\n\\]\n。')
+})
+
 const vendorNodeModules = path.join(project, 'webview', 'vendor', 'chat-demo', 'node_modules')
 test(
   '端到端 AST：归一化后 micromark-extension-llm-math 正确闭合且不吞后续段落',
@@ -159,5 +166,21 @@ test(
       '1 \\times [(-1 \\times 1) - (4 \\times 3)] = 1 \\times (-1 - 12) = -13'
     )
     assert.equal(item.children[2].type, 'paragraph')
+
+    // 真实案例：多行 $$ 首行紧跟公式体、末行公式体紧跟闭合 $$（不拆分会吞掉后续标题、表格与 SVG 代码块）
+    const multilineDollar = parse(
+      '前面说明。\n\n' +
+        '$$d\\vec{B}\n' +
+        '=\\frac{\\mu_0}{4\\pi}\\frac{I\\,d\\vec{\\ell}\\times\\vec{r}}{r^3}$$\n\n' +
+        '### 第 1 步\n\n' +
+        '```svg\n<svg viewBox="0 0 340 200"></svg>\n```'
+    )
+    assert.equal(multilineDollar.children[0].type, 'paragraph')
+    assert.equal(multilineDollar.children[1].type, 'math')
+    assert.ok(multilineDollar.children[1].value.includes('d\\vec{B}'))
+    assert.ok(multilineDollar.children[1].value.includes('\\frac{\\mu_0}{4\\pi}'))
+    assert.equal(multilineDollar.children[2].type, 'heading')
+    assert.equal(multilineDollar.children[3].type, 'code')
+    assert.equal(multilineDollar.children[3].lang, 'svg')
   }
 )

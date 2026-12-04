@@ -1,107 +1,41 @@
-<div align="center">
-  <img src="icon.svg" width="88" alt="chat-in-dsh 图标" />
-  <h1>chat-in-dsh</h1>
-  <p><strong>在 DeepSeek Harness（DSH）里，用原汁原味的网页版对话。</strong></p>
-  <p>
-    <a href="https://www.npmjs.com/package/chat-in-dsh"><img alt="npm" src="https://img.shields.io/npm/v/chat-in-dsh?style=flat-square" /></a>
-    <a href="https://github.com/YinkaiYu/chat-in-dsh/actions/workflows/test.yml"><img alt="Test" src="https://img.shields.io/github/actions/workflow/status/YinkaiYu/chat-in-dsh/test.yml?style=flat-square" /></a>
-    <a href="https://github.com/YinkaiYu/chat-in-dsh/releases"><img alt="Release" src="https://img.shields.io/github/v/release/YinkaiYu/chat-in-dsh?style=flat-square" /></a>
-    <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/YinkaiYu/chat-in-dsh?style=flat-square" /></a>
-    <img alt="基于官方 chat-demo" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-%E5%AE%98%E6%96%B9%20chat--demo-2F6FEB?style=flat-square" />
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="powered by dsh" src="https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" /></a>
-    <a href="https://www.dsh.so/artifact/chat-in-dsh/"><img alt="dsh.so" src="https://cdn.dsh.so/badge/chat-in-dsh.svg" /></a>
-  </p>
-</div>
+# dsh-gptchat
 
-<p align="center"><a href="README.en.md">English</a> · 简体中文</p>
+[English](README.en.md) · [GitHub Releases](https://github.com/CEQ151/dsh-gptchat/releases) · [MIT 许可证](LICENSE)
 
-## 为什么需要它
+GPTChat 是 DeepSeek Harness（DSH）的独立聊天面板。它通过 DSH 登录的 DeepSeek 账户转发请求，支持深度思考、智能搜索、引用、Markdown 与公式。附件可以在面板内预览，生成的 Mermaid 和 SVG 有独立图表视图，交互演示可在设置中开关。
 
-2026 年 11 月 16 日，DeepSeek App 和网页端开始限额，不少用户因此转到 DeepSeek Harness。这部分用户需要的是聊天、写作、问答，而 DSH 默认是给开发者准备的形态：每次对话内置了几千字的系统提示词和工具注入，于是，模型变成了一个「老实」的打工人，却失去了原本网页版对话的那种「灵气」。写作和聊天时，这个差别尤为明显。
+## 在 DSH 中安装
 
-本插件在 DSH 里加一个独立面板，面板里就是原汁原味的 DeepSeek 网页版本身：官方极简系统提示词、官方的服务端工具、官方界面。在这小小的一方天地，只有 DeepSeek，没有 Harness，它不再被工具束缚，也不再有限额（通过API计费），它与你之间不再有可悲的厚障壁。
+在 **DeepSeek Harness Desktop 的普通会话**中发送下面这段指令。插件管理器可能会按当前会话的权限设置请求批准。
 
-## 你能得到什么
+> 请用 `plugin_manager` 安装并启用 GPTChat：`https://github.com/CEQ151/dsh-gptchat/releases/download/v1.6.0/dsh-gptchat-1.6.0.tgz`。如果当前配置已启用 `chat-in-dsh`，请先停用旧插件，保留聊天记录。请核对 `dsh-gptchat` 的安装版本和启用状态。
 
-- **原汁原味**：界面就是 DeepSeek 官方开源的那份前端，交互、排版、动效都按官网复刻
-- **不用填 API Key**：直接用 DSH 里已经登录的 DeepSeek 账户
-- **不受官网限额影响**：请求走 API
-- **能力齐全**：智能搜索、深度思考、引用角标、公式、图表、深色模式
-- **独立面板**：有自己的会话列表，和 DSH 的会话分开管理、互不同步
+也可以打开 **插件 → 添加插件**，粘贴同一个 `.tgz` 地址，安装并启用。完成后在左侧全局面板打开 **GPTChat**。已在 DSH 登录 DeepSeek 账户时，GPTChat 会沿用该账户。消息按 DeepSeek API 或所配置网关的实际规则计费。
 
-<img src="docs/assets/webview-reply.png" width="760" alt="对话与思考过程">
+## Python 计算
 
-## 安装
+在具备 Seatbelt 和 DSH 宿主认证的 macOS 桌面环境，首次打开 GPTChat 会准备固定版本的 Python 3.13 以及 NumPy、SciPy、SymPy 和 mpmath。安装需要访问 GitHub 和 PyPI，安装进度可在 **设置 → 实验性功能 → Python 计算沙箱** 中查看。安装失败时可在同一处重试，准备期间可以继续聊天。
 
-**1. 打开左侧的「插件」页**
+环境就绪且开关开启后，支持客户端工具调用的 DeepSeek 端点可以让 GPTChat 本地进行数值或符号计算。执行时仅使用受限运行环境，限制网络、文件访问、运行时间和输出。Python 环境和聊天功能分别运行，Python 目前只提供 macOS 路径。
 
-<img src="docs/assets/dsh-1.png" width="760" alt="打开插件页">
+## 更新与历史
 
-**2. 点右上角的「添加插件」**
+- 从 [Releases](https://github.com/CEQ151/dsh-gptchat/releases) 复制目标版本的 `.tgz` 地址。请 DSH 的 `plugin_manager` 按顺序移除当前 `dsh-gptchat` 包、安装并启用新地址，最后核对版本。更新途中可通过同一流程用原版本恢复。
+- 同一桌面配置中，从 `chat-in-dsh` 迁移或更新 GPTChat 都会继续读取原来的面板历史。面板历史与 DSH 会话分别保存。要复制一条 DSH 会话，在其右键菜单中选择「导入到网页版」。
+- 「设置 → 数据管理」支持导出备份和导入 DeepSeek 官网历史 ZIP。导入 ZIP 会覆盖面板历史，导入前可以先导出备份。官网单向增量同步位于「实验性功能」。
 
-<img src="docs/assets/dsh-2.png" width="760" alt="点添加插件">
+## 开发
 
-**3. 填包名 `chat-in-dsh`（或粘贴仓库地址），点「安装」**
+使用 Node.js 22.12+、Git 和仓库锁定的 pnpm 版本。
 
-<img src="docs/assets/dsh-3.png" width="760" alt="填写包名并安装">
+```bash
+npm run build:webview
+npm test
+npm pack --dry-run
+```
 
-**4. 装好后点「立即启用」**
+前端来源和集成补丁见[架构文档](docs/architecture.md)。[测试说明](docs/testing.md)记录自动测试和真机检查，[发布流程](docs/release.md)记录候选包与 GitHub Release 的验证步骤。
 
-<img src="docs/assets/dsh-4.png" width="760" alt="点立即启用">
+## 来源与许可
 
-之后左侧面板列表里会多出「网页版」。
-
-## 使用
-
-点左侧面板列表里的「网页版」：
-
-<img src="docs/assets/dsh-5.png" width="760" alt="点网页版打开面板">
-
-如果想专心聊天，点左上角这个按钮把 DSH 的会话栏收起来：
-
-<img src="docs/assets/dsh-6.png" width="760" alt="收起 DSH 会话栏">
-
-收起之后就是完整的网页版界面：
-
-<img src="docs/assets/dsh-7.png" width="760" alt="网页版面板">
-
-面板里有自己的会话列表，和 DSH 的会话分开管理。
-
-## 把对话搬进来
-
-**从 DeepSeek 官网搬**
-
-1. 打开 chat.deepseek.com，点「设置 → 数据管理 → 导出所有历史对话」，下载生成的 ZIP（文件名形如 `deepseek_data-2026xxxx.zip`）。
-2. 在面板左下角点「设置」→「数据管理」→「导入历史对话」，选中这个 ZIP。
-
-这个入口会覆盖面板里现有的全部对话，建议先把要导入的导完，再开始新的对话。
-
-**从 DSH 搬**
-
-在左侧会话列表里右键任意一条 →「导入到网页版」，那份对话会复制一份进来，之后两边各自独立。
-
-## 官网增量同步（实验性）
-
-登录 chat.deepseek.com 后，面板会把官网的会话和后续消息单向同步到本地，不必每次重新导出 ZIP。入口在「设置 → 实验性功能」。
-
-首次使用仍可以用上面的 ZIP 导入。同步默认开启，也可以随时关闭或退出登录。
-## 关于可靠性
-
-这个插件基于 DeepSeek 官方开源的 [chat-demo](https://github.com/deepseek-ai/chat-demo) 开发。请求发往哪里、左上角的标识、藏起 API Key 输入框是为接入 DSH 所做的改动；其余界面与交互按官网逐项复刻。
-
-官方 chat-demo 只是网页版的骨架：界面在，但网页版里不少已有的交互它没有做。我们在它之上把这些补齐，让它更接近 chat.deepseek.com 本身：
-
-- 会话搜索：按标题、正文、思考过程和附件名检索；命中标题单独成行，消息命中带分支序号
-- 右侧轮次进度条：每条提问一根刻度，悬停展开预览，点击跳到对应轮次
-- 会话置顶与多选批量管理：置顶、取消置顶、删除，和网页版一致的入口与确认框
-- 长文本粘贴转附件：超过 2000 字的纯文本转成附件卡片，可一键还原、支持撤销/重做
-- 语音输入与朗读：网页版的录音、转写和朗读路径
-- 长回答阅读：代码块工具栏吸顶、回到最新按钮、Mermaid 图表缩放
-- 本轮消耗额度：回答下方可展开本轮用量与费用；官网同步的回答显示服务端明细，插件内新回答按官方价目表估算
-- 深色模式、公式、图表等界面细节按官网样式对齐
-
-没有二次包装，也没有替你「优化」提示词——模型拿到的就是网页上那一份。
-
-## Star History
-
-[![chat-in-dsh 的 GitHub Star 增长曲线](https://api.star-history.com/svg?repos=YinkaiYu%2Fchat-in-dsh&type=date)](https://www.star-history.com/?type=date&repos=YinkaiYu%2Fchat-in-dsh)
+项目从 [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 分支发展，前端基于 DeepSeek 官方开源的 [chat-demo](https://github.com/deepseek-ai/chat-demo)。仓库保留原项目的 MIT 声明和前端第三方许可。Python 运行时来自 [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone)，科学计算依赖使用 PyPI 发布的固定版本。

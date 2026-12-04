@@ -10,12 +10,15 @@
  * 注意：DSH 的 `resource` 路由只接 GET/HEAD，聊天是 POST，所以用 `handler`。
  */
 import fs from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_BASE_URL, TOKEN_HEADER, apiRoot, isInside } from './protocol.js'
 import { ackPending, listPending, readDshSession, stageImport } from './dsh-import.js'
+import { executePython, probePythonSandbox } from './sandbox.js'
+import { startPythonRuntime } from './python-runtime.js'
 import { runWebSyncAction } from './web-sync-actions.js'
 import { webArchivePath, webFetchFile } from './web-sync-store.js'
 
@@ -64,27 +67,28 @@ export function sendJson(res, value, status = 200) {
 }
 
 /** 读取请求体。 */
-export async function readBody(req) {
+export async function readBody(req, maxBytes = MAX_BODY) {
   const chunks = []
   let total = 0
   for await (const chunk of req) {
     total += chunk.length
-    if (total > MAX_BODY) throw new Error('请求体过大')
+    if (total > maxBytes) throw new Error('请求体过大')
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
 }
 
 /** 读取并解析 JSON 请求体。 */
-async function readJsonBody(req) {
-  const raw = await readBody(req)
+async function readJsonBody(req, maxBytes) {
+  const raw = await readBody(req, maxBytes)
   if (raw.length === 0) return {}
   return JSON.parse(raw.toString('utf8'))
 }
 /** 读取入口页并注入引导脚本；每次现读，避免插件升级后仍引用旧的资源名。 */
-function readIndex() {
+function readIndex(runtimeToken) {
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
-  return html.replace(/<head>/iu, `<head>${BOOTSTRAP}`)
+  const runtime = runtimeToken ? `<meta name="dsh-gptchat-runtime" content="${runtimeToken}">` : ''
+  return html.replace(/<head>/iu, `<head>${runtime}${BOOTSTRAP}`)
 }
 
 async function sendFile(res, file) {
@@ -316,7 +320,7 @@ async function selfTest(ctx, config) {
  */
 function untrustedRejection(ctx, req) {
   const origin = String(req.headers?.origin ?? '')
-  if (origin.startsWith('dsh-app:')) return undefined
+  if (origin === 'dsh-app://app') return undefined
   let connection
   try {
     connection = ctx.get('connection')
@@ -330,6 +334,16 @@ function untrustedRejection(ctx, req) {
     return 401
   }
 }
+
+function sandboxAdmission(ctx, req, token) {
+  try {
+    const connection = ctx.get('connection')
+    if (typeof connection?.requestRejection !== 'function') return 503
+    return connection.requestRejection(req) ?? (req.headers['x-dsh-gptchat-runtime'] === token ? undefined : 403)
+  } catch {
+    return 401
+  }
+}
 /**
  * 建立请求处理器（Node 原生 req/res）。
  * @param {import('@deepseek-ai/cordis').Context} ctx
@@ -337,6 +351,7 @@ function untrustedRejection(ctx, req) {
  * @param {string} home DSH_HOME，用来读 DSH 会话与存放待导入暂存
  */
 export function createWebview(ctx, config, home) {
+  const runtimeToken = randomBytes(24).toString('base64url')
   return async function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const { pathname } = url
@@ -435,6 +450,54 @@ export function createWebview(ctx, config, home) {
       return
     }
 
+    // Python 操作独立要求宿主认证与同源页面发出的运行标记。
+    if (pathname.startsWith('/webchat/api/sandbox/')) {
+      const rejection = sandboxAdmission(ctx, req, runtimeToken)
+      if (rejection !== undefined) {
+        sendJson(res, { state: 'unsupported', error: '当前 DSH 宿主无法认证此 Python 请求' }, rejection)
+        return
+      }
+    }
+    if (pathname === '/webchat/api/sandbox/status' && isGet) {
+      try {
+        sendJson(res, await probePythonSandbox(home))
+      } catch (error) {
+        sendJson(res, { available: false, error: String(error?.message ?? error) }, 500)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/setup' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 1024)
+        await startPythonRuntime(home, { retry: body.retry === true })
+        sendJson(res, await probePythonSandbox(home))
+      } catch {
+        sendJson(res, { state: 'error', error: '无法启动 Python 环境安装' }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/exec' && method === 'POST') {
+      const controller = new AbortController()
+      res.on('close', () => {
+        if (!res.writableEnded) controller.abort()
+      })
+      try {
+        const body = await readJsonBody(req, 256 * 1024)
+        const result = await executePython({
+          home,
+          code: typeof body.code === 'string' ? body.code : '',
+          timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
+          signal: controller.signal,
+        })
+        if (!res.destroyed) sendJson(res, result)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          sendJson(res, { ok: false, stderr: String(error?.message ?? error) }, 400)
+        }
+      }
+      return
+    }
+
     // 上游前端用一个 Key 做入口校验，宿主给个假的即可。
     if (pathname === '/webchat/models' && isGet) {
       sendJson(res, { object: 'list', data: [{ id: 'deepseek-flash', object: 'model' }] })
@@ -473,7 +536,7 @@ export function createWebview(ctx, config, home) {
     }
 
     if (pathname === '/webchat' || pathname === '/webchat/') {
-      const html = readIndex()
+      const html = readIndex(runtimeToken)
       res.writeHead(200, {
         'content-type': MIME['.html'],
         'cache-control': 'no-store',

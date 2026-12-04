@@ -8,6 +8,8 @@
 npm test
 ```
 
+CI 先运行 `npm run prepare:webview` 和前端类型检查。使用已准备的候选 Python 目录时，可用 `DSH_GPTCHAT_TEST_HOME` 指向对应 DSH 根目录运行 macOS 实机沙箱测试。常规测试覆盖环境未就绪的拒绝路径。
+
 - `test/protocol.test.js`：端点根、令牌头、路径越界
 - `test/dsh-import.test.js`：DSH 日志解析、导入暂存与 `importId` ACK 匹配
 - `test/frontend-compat.test.js`：扫描已打补丁的 vendor 源码和 `webview/dist`，禁止旧内核不支持的 ES2023 数组方法；CI 也执行这一项
