@@ -92,6 +92,8 @@ test('$$ 块级公式闭合后紧跟标点同样拆行', () => {
 test('围栏代码块内的公式原样保留不改写', () => {
   const fenced = '```tex\n\\[\nE = mc^2\n\\]。\n```\n\n~~~markdown\n\\[ a = 1 \\]。\n~~~'
   assert.equal(normalizeDisplayMath(fenced), fenced)
+  const indented = '  ```tex\n\\[\nE = mc^2\n\\]。\n```'
+  assert.equal(normalizeDisplayMath(indented), indented)
 })
 
 test('转义反斜杠 \\\\] 不误判为闭合围栏，流式未闭合与行内公式不受影响', () => {

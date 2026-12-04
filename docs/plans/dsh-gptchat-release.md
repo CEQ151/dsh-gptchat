@@ -19,8 +19,8 @@
 | 项目 | 当前证据 |
 |---|---|
 | 本机宿主 | macOS DSH Desktop 0.2.2-rc.5。桌面随附插件管理器支持 tarball URL 和 Git URL。 |
-| GitHub | 当前仓库 `CEQ151/chat-in-dsh` 是 `YinkaiYu/chat-in-dsh` 的 fork，当前账户具备管理权限。 |
-| 候选包安装、更新、历史保留 | 待验证 |
-| Python 环境准备和隔离 | Apple Silicon macOS 的独立 DSH 根目录中，已完成固定版本下载和校验。Seatbelt 内真实执行了四个科学计算库，文件读取、外部写入和网络连接均被拦截。桌面面板触发安装和模型工具调用待复核。 |
-| 桌面功能回归 | 待验证 |
+| GitHub | 已更名为 `CEQ151/dsh-gptchat` 并更新描述，保留 `YinkaiYu/chat-in-dsh` 的 fork 关系和署名。 |
+| 候选包安装、更新、历史保留 | 桌面随附 CLI 已安装 `1.6.0-rc.1`，DSH 对话已实际调用 `plugin_manager` 停用旧插件。旧插件先占用路由时，重启 DSH 后 GPTChat 打开，原历史可读。正式版更新待验证。 |
+| Python 环境准备和隔离 | Apple Silicon macOS 的独立 DSH 根目录中完成固定版本安装和隔离测试。候选版桌面设置显示 Python 3.13.18 已就绪。真实 DeepSeek 回合调用本地工具，SymPy 与 NumPy 得到行列式 4。 |
+| 桌面功能回归 | 候选版已验证真实流式对话、深度思考、公式、Mermaid、合法嵌套 SVG、交互按钮、PDF 上传和预览，真实 DeepSeek 读取了测试 PDF。 |
 | 最终 GitHub Release 安装 | 待验证 |

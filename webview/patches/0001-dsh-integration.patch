@@ -5459,7 +5459,7 @@ index 0ca43d6..e60d3cc 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..8340649 100644
+index 8032733..dd82099 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -5576,7 +5576,7 @@ index 8032733..8340649 100644
              </>
            )}
          </div>
-@@ -138,6 +165,771 @@ const SettingsContent = ({
+@@ -138,6 +165,772 @@ const SettingsContent = ({
    )
  }
  
@@ -6087,6 +6087,7 @@ index 8032733..8340649 100644
 +const PythonSandboxSetting = () => {
 +  const [config, setConfig] = useState<PythonSandboxConfig>(() => loadPythonSandbox())
 +  const [status, setStatus] = useState<SandboxStatus | null>(null)
++  const [installAttempt, setInstallAttempt] = useState(0)
 +  useEffect(() => {
 +    let active = true
 +    let timer: ReturnType<typeof setTimeout> | undefined
@@ -6098,12 +6099,12 @@ index 8032733..8340649 100644
 +        timer = setTimeout(check, 1000)
 +      }
 +    }
-+    void (config.enabled ? setupPythonSandbox() : Promise.resolve()).then(check)
++    void (config.enabled ? setupPythonSandbox(installAttempt > 0) : Promise.resolve()).then(check)
 +    return () => {
 +      active = false
 +      clearTimeout(timer)
 +    }
-+  }, [config.enabled, status?.state === 'error'])
++  }, [config.enabled, installAttempt])
 +  const toggleEnabled = (nextEnabled: boolean) => {
 +    setConfig(savePythonSandbox({ enabled: nextEnabled }))
 +  }
@@ -6127,7 +6128,7 @@ index 8032733..8340649 100644
 +      action={
 +        <>
 +          {status?.state === 'error' && config.enabled ? (
-+            <button type="button" onClick={() => void setupPythonSandbox(true).then(setStatus)}>重试安装</button>
++            <button type="button" onClick={() => setInstallAttempt((attempt) => attempt + 1)}>重试安装</button>
 +          ) : null}
 +          <CompactSwitch
 +            checked={config.enabled}
@@ -6348,7 +6349,7 @@ index 8032733..8340649 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1210,7 @@ const SettingCell = ({
+@@ -418,7 +1211,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -6357,7 +6358,7 @@ index 8032733..8340649 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1234,17 @@ const SettingCell = ({
+@@ -442,7 +1235,17 @@ const SettingCell = ({
    )
  }
  
@@ -6376,7 +6377,7 @@ index 8032733..8340649 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1258,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1259,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -6394,7 +6395,7 @@ index 8032733..8340649 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1279,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1280,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -6405,7 +6406,7 @@ index 8032733..8340649 100644
      confirm,
    }
  }
-@@ -608,3 +1406,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1407,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -15838,10 +15839,10 @@ index 0000000..de7ffb0
 +}
 diff --git a/src/services/markdown/normalizeMath.ts b/src/services/markdown/normalizeMath.ts
 new file mode 100644
-index 0000000..36c6c95
+index 0000000..283573d
 --- /dev/null
 +++ b/src/services/markdown/normalizeMath.ts
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,261 @@
 +/**
 + * 归一化块级数学公式围栏（\[...\] 与 $$...$$）：
 + * `micromark-extension-llm-math` 要求块级公式的闭合围栏后只能跟空白和换行/EOF，
@@ -15891,9 +15892,10 @@ index 0000000..36c6c95
 + */
 +const parseContainerPrefix = (
 +  line: string
-+): { prefix: string; contPrefix: string; rest: string } => {
++): { prefix: string; contPrefix: string; scopePrefix: string; rest: string } => {
 +  let i = 0
 +  let cont = ''
++  let scopePrefix = ''
 +  while (i < line.length) {
 +    const start = i
 +    while (i < line.length && (line[i] === ' ' || line[i] === '\t')) {
@@ -15907,11 +15909,13 @@ index 0000000..36c6c95
 +        cont += ' '
 +        i += 1
 +      }
++      scopePrefix = cont
 +      continue
 +    }
 +    const listMatch = /^(?:[-*+]|\d+[.)])[ \t]+/.exec(line.slice(i))
 +    if (listMatch) {
 +      cont += ' '.repeat(listMatch[0].length)
++      scopePrefix = cont
 +      i += listMatch[0].length
 +      continue
 +    }
@@ -15921,6 +15925,7 @@ index 0000000..36c6c95
 +  return {
 +    prefix: line.slice(0, i),
 +    contPrefix: cont,
++    scopePrefix,
 +    rest: line.slice(i),
 +  }
 +}
@@ -15983,7 +15988,7 @@ index 0000000..36c6c95
 +    const eol = hasCR ? '\r' : ''
 +    const push = (value: string) => out.push(value + eol)
 +
-+    const { prefix, contPrefix, rest } = parseContainerPrefix(line)
++    const { prefix, contPrefix, scopePrefix, rest } = parseContainerPrefix(line)
 +
 +    if (codeFence && (
 +      quoteDepth(prefix) < quoteDepth(codeFence.contPrefix) ||
@@ -16028,7 +16033,7 @@ index 0000000..36c6c95
 +      continue
 +    }
 +
-+    const fenceOpen = matchCodeFenceOpen(rest, contPrefix)
++    const fenceOpen = matchCodeFenceOpen(rest, scopePrefix)
 +    if (fenceOpen) {
 +      codeFence = fenceOpen
 +      push(line)

@@ -10,7 +10,7 @@ Send this instruction in a regular **DeepSeek Harness Desktop** conversation. DS
 
 > Use `plugin_manager` to install and enable `https://github.com/CEQ151/dsh-gptchat/releases/download/v1.6.0/dsh-gptchat-1.6.0.tgz`. If `chat-in-dsh` is enabled in this profile, disable the old plugin and keep the chat history. Verify the installed version and enabled state of `dsh-gptchat`.
 
-You can also paste the same tarball URL in **Plugins → Add plugin**. Open **GPTChat** from the left sidebar after installation. Requests use the DeepSeek account you have already signed into in DSH. Charges follow the rules of the configured API or gateway.
+You can also paste the same tarball URL in **Plugins → Add plugin**. Open **GPTChat** from the left sidebar after installation. If the panel is blank after you install GPTChat before disabling the old plugin, restart DSH. Requests use the DeepSeek account you have already signed into in DSH. Charges follow the rules of the configured API or gateway.
 
 ## Local Python
 

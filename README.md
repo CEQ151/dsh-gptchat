@@ -10,7 +10,7 @@ GPTChat 是 DeepSeek Harness（DSH）的独立聊天面板。它通过 DSH 登�
 
 > 请用 `plugin_manager` 安装并启用 GPTChat：`https://github.com/CEQ151/dsh-gptchat/releases/download/v1.6.0/dsh-gptchat-1.6.0.tgz`。如果当前配置已启用 `chat-in-dsh`，请先停用旧插件，保留聊天记录。请核对 `dsh-gptchat` 的安装版本和启用状态。
 
-也可以打开 **插件 → 添加插件**，粘贴同一个 `.tgz` 地址，安装并启用。完成后在左侧全局面板打开 **GPTChat**。已在 DSH 登录 DeepSeek 账户时，GPTChat 会沿用该账户。消息按 DeepSeek API 或所配置网关的实际规则计费。
+也可以打开 **插件 → 添加插件**，粘贴同一个 `.tgz` 地址，安装并启用。完成后在左侧全局面板打开 **GPTChat**。如果先装了新插件再停用旧插件，遇到空白面板可以重启 DSH。GPTChat 会沿用已登录的 DeepSeek 账户。消息按 DeepSeek API 或所配置网关的实际规则计费。
 
 ## Python 计算
 
