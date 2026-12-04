@@ -420,3 +420,39 @@ test('纯 JS 写法的 ui 块自动包裹 <script> 执行，不渲染为纯文�
   })
   assert.ok(doc.includes('<div id="dsui-root">\n<script>\n' + pureJs))
 })
+
+test('DSUI.plot 在下一帧按最终宽度重绘，高度通知不会重复安排重绘', () => {
+  const frames = []
+  let notify
+  class ResizeObserverStub {
+    constructor(callback) { notify = callback }
+    observe(target) { assert.equal(target, stage) }
+  }
+  const canvas = { style: {}, setAttribute() {}, getContext: () => null }
+  const stage = {
+    clientWidth: 660,
+    classList: { contains: () => true },
+    querySelector: () => canvas.parentNode ? canvas : null,
+    appendChild(child) { child.parentNode = this },
+  }
+  const win = { DSUI: { isDark: () => false, onThemeChange() {} } }
+  const doc = { createElement: () => canvas }
+  const init = new Function('window', 'document', 'ResizeObserver', 'requestAnimationFrame', runner.DSUI_RUNTIME_SCRIPT)
+  init(win, doc, ResizeObserverStub, callback => frames.push(callback))
+
+  win.DSUI.plot(stage, {})
+  assert.equal(canvas.width, 660)
+  notify()
+  assert.equal(frames.length, 0)
+  stage.clientWidth = 600
+  notify()
+  stage.clientWidth = 540
+  notify()
+  assert.equal(frames.length, 1)
+  assert.equal(canvas.width, 660)
+  frames.shift()()
+  assert.equal(canvas.width, 540)
+  assert.equal(canvas.height, 270)
+  notify()
+  assert.equal(frames.length, 0)
+})

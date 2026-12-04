@@ -807,7 +807,9 @@ ${n}
   function renderPlotCanvas(el, canvas, spec) {
     var t = theme();
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var W = Math.max(260, el.clientWidth || 640);
+    var stageWidth = el.clientWidth;
+    canvas.__dsuiStageWidth = stageWidth;
+    var W = Math.max(260, stageWidth || 640);
     var H = spec.height || Math.round(Math.min(Math.max(W * 0.5, 250), 400));
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
@@ -1122,8 +1124,16 @@ ${n}
       canvas.setAttribute('data-dsui-plot', '1');
       el.appendChild(canvas);
       if (typeof ResizeObserver !== 'undefined') {
+        var redrawPending = false;
         var ro = new ResizeObserver(function() {
-          if (el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
+          // Canvas height follows the stage width. Defer writes until after resize delivery.
+          if (redrawPending || el.clientWidth === canvas.__dsuiStageWidth) return;
+          redrawPending = true;
+          requestAnimationFrame(function() {
+            redrawPending = false;
+            if (canvas.parentNode !== el || el.clientWidth === canvas.__dsuiStageWidth) return;
+            renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
+          });
         });
         ro.observe(el);
       }
