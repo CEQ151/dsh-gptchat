@@ -30,7 +30,7 @@
 ## 本地计算
 
 - GPTChat 首次打开时，宿主在 `$DSH_HOME/dsh-gptchat/runtime` 准备固定版本的 CPython 和科学计算库。运行时压缩包与各 wheel 都校验 SHA-256。安装在临时目录完成，校验和导入检查成功后才切换到正式目录。
-- 本地计算接口独立要求 DSH Connection 认证和页面运行标记。模型工具只在前端开关开启且隔离环境就绪时加入请求。末轮移除该工具，让模型输出最后的回答。
+- 本地计算接口独立要求 DSH Connection 认证和页面运行标记。模型工具只在前端开关开启且隔离环境就绪时加入请求。同一条回复的每一轮都带同样的工具声明：上游只解析已声明工具的调用，未声明的会以 DSML 原文作为正文返回。达到调用上限（`MAX_TOOL_ROUNDS`，100）后不再执行，把调用标记为未执行并结束回复。
 - macOS 进程通过 Seatbelt 启动。每次计算有独立临时目录、缺省拒绝的文件和网络策略、运行时间和输出上限。隔离不可用时接口返回未就绪。
 
 ## 本轮消耗额度
@@ -47,13 +47,21 @@
 - 宿主改完 `html.style.zoom` 会立即向 iframe 派发 `chat-in-dsh:zoom`；浮层收到后重新计算，并先把坐标直接写到 wrapper 的 DOM 上再同步 React 状态，避免缩放瞬间先画旧位置。没有宿主事件时用 `documentElement` 的 style MutationObserver 兜底。
 - 浮层外层容器声明 `container-type: inline-size`，面板宽度上限用 `100cqw - 16px`；根元素再叠加 CSS zoom 时 `100vw` 不再等于可见宽度，窄面板放大后靠容器查询宽度守住右边缘。
 
+## 模型选择
+
+- 设置页的「模型」下拉来自宿主 `GET /webchat/api/models`：宿主用 `ctx.llm.listProviders()` / `listModels()` 读 DSH 的目录，只保留能直接转发 Anthropic Messages 的 provider（DeepSeek 官方路由、opencode-go 这类网关）。
+- 请求里的模型标识是 `provider/model`。DeepSeek 路由用 DSH 账户令牌或 API Key；网关路由用 DSH 里配置的 API Key（`OPENCODE_GO_API_KEY` 等），并带上 `x-dsh-chat-session` 供网关按会话路由。
+- 附件上传仍走 DeepSeek Files API，网关模型下不可用。
+
 ## 长文档链路
 
-- 官方 API 的扩展模式（请求里带 `safety_check`、`tools`、`title` 任一）限制输入 32k tokens。
-- 前端命中 400 `user input too long ... max 32768` 时：
+- 官方 API 对带服务端工具（`deepseek_web_search`、`deepseek_read_url`）或 `safety_check` 的请求限制输入 32k tokens；客户端自定义工具不受限，可用满 1M。
+- 插件不发送 `safety_check`，也不声明读链接工具；只在联网搜索开启时声明搜索工具（2026-12-05 实测）。历史里的读链接结果块在不声明工具时照常回传。
+- 联网搜索也做成客户端工具：宿主 `/webchat/api/search` 用同一份凭据发一次独立的 Messages 请求（服务端工具 `web_search_20250305`，不带思考），只把标题、链接、摘要回给前端。主对话请求因此只有自定义工具，可用满 1M；搜索工具本身不计费（2026-11-18 起），结果按模型 token 计费。
+- 联网搜索开启时命中 400 `user input too long ... max 32768`：
   1. 去掉扩展字段，用普通模式带完整附件/历史重发；
   2. 回答完成后单独发一个小标题请求（提问 + 文件名 + 粘贴原文截断 + 主回复摘要）。
-- 普通短消息仍走扩展模式，不主动降级。
+- 普通短消息不主动降级。
 - 服务端仍有 20 个文档引用、每个请求 600 张图片、图片总量 200MiB、8MiB 文档文字、1M 上下文等硬限制；前端不能绕过。
 - 附件额度按请求实际引用计算：草稿附件计入下一次请求；历史附件只统计实际进入上下文完整轮次的 `serverId`。
   图片和文档分别计数；导入的文档卡片没有原件/`serverId` 时不占用文档额度。

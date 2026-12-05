@@ -13,6 +13,9 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。使用已准备�
 - `test/protocol.test.js`：端点根、令牌头、路径越界
 - `test/dsh-import.test.js`：DSH 日志解析、导入暂存与 `importId` ACK 匹配
 - `test/frontend-compat.test.js`：扫描已打补丁的 vendor 源码和 `webview/dist`，禁止旧内核不支持的 ES2023 数组方法；CI 也执行这一项
+- `test/request-tools.test.js`：工具声明只含客户端工具、每轮声明一致、调用上限那一轮不摘工具、只开搜索时循环仍执行
+- `test/models.test.js`：`provider/model` 拆分、可服务 provider 白名单、目录合并与去重
+- `test/web-search.test.js`：宿主搜索请求形状、结果去重与截断、错误文案
 - `test/client-menu.test.js`：新旧宿主的导入菜单、菜单服务晚启动与卸载、导入失败后的重试
 - `test/usage-breakdown.test.js`：官网 `usage_breakdown` 规范化、本地估算金额与官网样本逐项比对、时段/节假日边界、同步摘要剔除和整条接线；CI 没有 vendor 时从集成补丁还原 TS 源码执行
 

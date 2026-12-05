@@ -21,6 +21,8 @@ import { executePython, probePythonSandbox } from './sandbox.js'
 import { startPythonRuntime } from './python-runtime.js'
 import { runWebSyncAction } from './web-sync-actions.js'
 import { webArchivePath, webFetchFile } from './web-sync-store.js'
+import { buildSearchRequest, describeSearchError, parseSearchResponse } from './web-search.js'
+import { PROVIDER_ROUTES, mergeModelCatalog, parseModelRef, resolveGatewayKey, stripDeepseekExtensions } from './models.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
 const DIST = fileURLToPath(new URL('../webview/dist/', import.meta.url))
@@ -143,15 +145,109 @@ export async function resolveUpstreamAuth(ctx, baseURL) {
   return { source: 'api-key', headers: { 'x-api-key': key } }
 }
 
+/**
+ * 面板模型目录：只列出能直接转发 Anthropic Messages 的 provider。
+ * 模型标识是 `provider/model`，转发时按 provider 选择落点与凭据。
+ */
+async function listPanelModels(ctx) {
+  const llm = ctx.get('llm')
+  if (llm === undefined || typeof llm.listProviders !== 'function') return []
+  const catalogs = []
+  for (const provider of llm.listProviders()) {
+    if (typeof provider?.id !== 'string' || !Object.hasOwn(PROVIDER_ROUTES, provider.id)) continue
+    try {
+      const models = await llm.listModels(provider.id)
+      catalogs.push({ provider: provider.id, models })
+    } catch {
+      // 单个 provider 的目录不可用时跳过，不影响其他模型
+    }
+  }
+  return mergeModelCatalog(catalogs)
+}
+
+/** 解析这次请求的模型路由；不认识的 provider 返回 undefined。 */
+function resolveRequestRoute(ctx, modelValue, config) {
+  const parsed = parseModelRef(modelValue)
+  if (parsed === undefined) {
+    return { kind: 'deepseek', model: modelValue, baseURL: config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL }
+  }
+  const route = PROVIDER_ROUTES[parsed.provider]
+  if (route === undefined) return undefined
+  if (route.kind === 'deepseek') {
+    return { kind: 'deepseek', model: parsed.id, baseURL: config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL }
+  }
+  return { kind: 'gateway', model: parsed.id, baseURL: route.baseURL, route }
+}
+
 /** 上游请求原样转发，鉴权换成 DSH 的账户凭据或 API Key；SSE 直接透传。 */
 async function proxyMessages(ctx, config, req, res) {
-  const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+  const raw = await readBody(req)
+  let parsedBody
+  try {
+    parsedBody = JSON.parse(raw.toString('utf8'))
+  } catch {
+    sendJson(res, { error: { message: '请求体不是合法 JSON' } }, 400)
+    return
+  }
+  const target = resolveRequestRoute(ctx, parsedBody.model, config)
+  if (target === undefined) {
+    sendJson(res, { error: { message: `DSH 里没有可用的模型路由：${String(parsedBody.model)}` } }, 400)
+    return
+  }
+  let body
+  if (target.kind === 'gateway') {
+    const key = await resolveGatewayKey(ctx, target.route)
+    if (key === undefined) {
+      sendJson(res, { error: { message: '这个模型路由没有配置 API Key：请在 DSH 模型设置里填写' } }, 401)
+      return
+    }
+    parsedBody.model = target.model
+    stripDeepseekExtensions(parsedBody)
+    body = Buffer.from(JSON.stringify(parsedBody))
+    const beta = req.headers['anthropic-beta']
+    const session = req.headers['x-dsh-chat-session']
+    const upstream = await fetch(`${target.baseURL.replace(/\/+$/u, '')}/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+        'anthropic-version': '2023-06-01',
+        'x-api-key': key,
+        authorization: `Bearer ${key}`,
+        ...(typeof beta === 'string' && beta.length > 0 ? { 'anthropic-beta': beta } : {}),
+        ...(target.route.sessionHeader
+          ? { 'x-opencode-session': typeof session === 'string' && session.length > 0 ? session : randomBytes(16).toString('hex') }
+          : {}),
+      },
+      body,
+    })
+    if (!upstream.ok || upstream.body === null) {
+      const text = await upstream.text().catch(() => '')
+      res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+      return
+    }
+    res.writeHead(200, {
+      'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    })
+    await pipeline(Readable.fromWeb(upstream.body), res)
+    return
+  }
+  const baseURL = target.baseURL
   const auth = await resolveUpstreamAuth(ctx, baseURL)
   if (auth === undefined) {
     sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
     return
   }
-  const body = await readBody(req)
+  // DeepSeek 路由要把 provider 前缀去掉再转发；未带前缀时原样发送。
+  if (target.model === parsedBody.model) {
+    body = raw
+  } else {
+    parsedBody.model = target.model
+    body = Buffer.from(JSON.stringify(parsedBody))
+  }
   // 带附件的请求要原样带上浏览器发的 anthropic-beta（files-api-…），
   // 少了它上游会直接 400：Missing or invalid anthropic-beta header。
   const beta = req.headers['anthropic-beta']
@@ -178,6 +274,58 @@ async function proxyMessages(ctx, config, req, res) {
     connection: 'keep-alive',
   })
   await pipeline(Readable.fromWeb(upstream.body), res)
+}
+
+/**
+ * 联网搜索：用同一份凭据发一次独立的 Messages 请求，只把搜索结果的标题/链接/摘要回给前端。
+ * 前端把它当作客户端工具结果，主对话请求因此不带服务端工具，可用满 1M 上下文。
+ */
+async function proxySearch(ctx, config, req, res) {
+  const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+  const auth = await resolveUpstreamAuth(ctx, baseURL)
+  if (auth === undefined) {
+    sendJson(res, { ok: false, error: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' }, 401)
+    return
+  }
+  const body = await readJsonBody(req, 16 * 1024)
+  const query = typeof body.query === 'string' ? body.query.trim() : ''
+  if (query === '' || query.length > 2000) {
+    sendJson(res, { ok: false, error: '搜索词为空或过长' }, 400)
+    return
+  }
+  const controller = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort()
+  })
+  try {
+    const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'anthropic-version': '2023-06-01',
+        ...auth.headers,
+      },
+      body: JSON.stringify(buildSearchRequest(query)),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+    })
+    const text = await upstream.text()
+    if (!upstream.ok) {
+      sendJson(res, { ok: false, error: describeSearchError(upstream.status, text) }, 502)
+      return
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      sendJson(res, { ok: false, error: '联网搜索返回了无法解析的内容' }, 502)
+      return
+    }
+    sendJson(res, { ok: true, results: parseSearchResponse(parsed) })
+  } catch (error) {
+    if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 502)
+    else res.destroy()
+  }
 }
 
 /** 附件上传转发：multipart 原样送到官方 Files API。 */
@@ -450,6 +598,17 @@ export function createWebview(ctx, config, home) {
       return
     }
 
+    // 联网搜索：与消息转发同一份凭据，结果按模型 token 计费。
+    if (pathname === '/webchat/api/search' && method === 'POST') {
+      try {
+        await proxySearch(ctx, config, req, res)
+      } catch (error) {
+        if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 502)
+        else res.destroy()
+      }
+      return
+    }
+
     // Python 操作独立要求宿主认证与同源页面发出的运行标记。
     if (pathname.startsWith('/webchat/api/sandbox/')) {
       const rejection = sandboxAdmission(ctx, req, runtimeToken)
@@ -501,6 +660,15 @@ export function createWebview(ctx, config, home) {
     // 上游前端用一个 Key 做入口校验，宿主给个假的即可。
     if (pathname === '/webchat/models' && isGet) {
       sendJson(res, { object: 'list', data: [{ id: 'deepseek-flash', object: 'model' }] })
+      return
+    }
+
+    if (pathname === '/webchat/api/models' && isGet) {
+      try {
+        sendJson(res, { models: await listPanelModels(ctx) })
+      } catch (error) {
+        sendJson(res, { models: [], error: String(error?.message ?? error) }, 500)
+      }
       return
     }
 
