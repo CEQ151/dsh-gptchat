@@ -180,51 +180,109 @@ function resolveRequestRoute(ctx, modelValue, config) {
 }
 
 /** 上游请求原样转发，鉴权换成 DSH 的账户凭据或 API Key；SSE 直接透传。 */
-async function proxyMessages(ctx, config, req, res) {
-  const raw = await readBody(req)
-  let parsedBody
+export async function proxyMessages(ctx, config, req, res) {
+  const controller = new AbortController()
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort()
+  }
+  res.on('close', onClose)
   try {
-    parsedBody = JSON.parse(raw.toString('utf8'))
-  } catch {
-    sendJson(res, { error: { message: '请求体不是合法 JSON' } }, 400)
-    return
-  }
-  const target = resolveRequestRoute(ctx, parsedBody.model, config)
-  if (target === undefined) {
-    sendJson(res, { error: { message: `DSH 里没有可用的模型路由：${String(parsedBody.model)}` } }, 400)
-    return
-  }
-  let body
-  if (target.kind === 'gateway') {
-    const key = await resolveGatewayKey(ctx, target.route)
-    if (key === undefined) {
-      sendJson(res, { error: { message: '这个模型路由没有配置 API Key：请在 DSH 模型设置里填写' } }, 401)
+    const raw = await readBody(req)
+    if (controller.signal.aborted) return
+    let parsedBody
+    try {
+      parsedBody = JSON.parse(raw.toString('utf8'))
+    } catch {
+      sendJson(res, { error: { message: '请求体不是合法 JSON' } }, 400)
       return
     }
-    parsedBody.model = target.model
-    stripDeepseekExtensions(parsedBody)
-    body = Buffer.from(JSON.stringify(parsedBody))
+    const target = resolveRequestRoute(ctx, parsedBody.model, config)
+    if (target === undefined) {
+      sendJson(res, { error: { message: `DSH 里没有可用的模型路由：${String(parsedBody.model)}` } }, 400)
+      return
+    }
+    let body
+    if (target.kind === 'gateway') {
+      const key = await resolveGatewayKey(ctx, target.route)
+      if (controller.signal.aborted) return
+      if (key === undefined) {
+        sendJson(res, { error: { message: '这个模型路由没有配置 API Key：请在 DSH 模型设置里填写' } }, 401)
+        return
+      }
+      parsedBody.model = target.model
+      stripDeepseekExtensions(parsedBody)
+      body = Buffer.from(JSON.stringify(parsedBody))
+      const beta = req.headers['anthropic-beta']
+      const session = req.headers['x-dsh-chat-session']
+      const upstream = await fetch(`${target.baseURL.replace(/\/+$/u, '')}/v1/messages`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'text/event-stream',
+          'anthropic-version': '2023-06-01',
+          'x-api-key': key,
+          authorization: `Bearer ${key}`,
+          ...(typeof beta === 'string' && beta.length > 0 ? { 'anthropic-beta': beta } : {}),
+          ...(target.route.sessionHeader
+            ? { 'x-opencode-session': typeof session === 'string' && session.length > 0 ? session : randomBytes(16).toString('hex') }
+            : {}),
+        },
+        body,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      if (!upstream.ok || upstream.body === null) {
+        const text = await upstream.text().catch(() => '')
+        if (!res.headersSent) {
+          res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+        }
+        return
+      }
+      res.writeHead(200, {
+        'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      })
+      await pipeline(Readable.fromWeb(upstream.body), res)
+      return
+    }
+    const baseURL = target.baseURL
+    const auth = await resolveUpstreamAuth(ctx, baseURL)
+    if (controller.signal.aborted) return
+    if (auth === undefined) {
+      sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
+      return
+    }
+    // DeepSeek 路由要把 provider 前缀去掉再转发；未带前缀时原样发送。
+    if (target.model === parsedBody.model) {
+      body = raw
+    } else {
+      parsedBody.model = target.model
+      body = Buffer.from(JSON.stringify(parsedBody))
+    }
+    // 带附件的请求要原样带上浏览器发的 anthropic-beta（files-api-…），
+    // 少了它上游会直接 400：Missing or invalid anthropic-beta header。
     const beta = req.headers['anthropic-beta']
-    const session = req.headers['x-dsh-chat-session']
-    const upstream = await fetch(`${target.baseURL.replace(/\/+$/u, '')}/v1/messages`, {
+    const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
         'anthropic-version': '2023-06-01',
-        'x-api-key': key,
-        authorization: `Bearer ${key}`,
         ...(typeof beta === 'string' && beta.length > 0 ? { 'anthropic-beta': beta } : {}),
-        ...(target.route.sessionHeader
-          ? { 'x-opencode-session': typeof session === 'string' && session.length > 0 ? session : randomBytes(16).toString('hex') }
-          : {}),
+        ...auth.headers,
       },
       body,
+      signal: controller.signal,
     })
+    if (controller.signal.aborted) return
     if (!upstream.ok || upstream.body === null) {
       const text = await upstream.text().catch(() => '')
-      res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+      if (!res.headersSent) {
+        res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+      }
       return
     }
     res.writeHead(200, {
@@ -233,47 +291,12 @@ async function proxyMessages(ctx, config, req, res) {
       connection: 'keep-alive',
     })
     await pipeline(Readable.fromWeb(upstream.body), res)
-    return
+  } catch (error) {
+    if (controller.signal.aborted) return
+    throw error
+  } finally {
+    res.off('close', onClose)
   }
-  const baseURL = target.baseURL
-  const auth = await resolveUpstreamAuth(ctx, baseURL)
-  if (auth === undefined) {
-    sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
-    return
-  }
-  // DeepSeek 路由要把 provider 前缀去掉再转发；未带前缀时原样发送。
-  if (target.model === parsedBody.model) {
-    body = raw
-  } else {
-    parsedBody.model = target.model
-    body = Buffer.from(JSON.stringify(parsedBody))
-  }
-  // 带附件的请求要原样带上浏览器发的 anthropic-beta（files-api-…），
-  // 少了它上游会直接 400：Missing or invalid anthropic-beta header。
-  const beta = req.headers['anthropic-beta']
-  const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'text/event-stream',
-      'anthropic-version': '2023-06-01',
-      ...(typeof beta === 'string' && beta.length > 0 ? { 'anthropic-beta': beta } : {}),
-      ...auth.headers,
-    },
-    body,
-  })
-  if (!upstream.ok || upstream.body === null) {
-    const text = await upstream.text().catch(() => '')
-    res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
-    res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
-    return
-  }
-  res.writeHead(200, {
-    'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive',
-  })
-  await pipeline(Readable.fromWeb(upstream.body), res)
 }
 
 /**

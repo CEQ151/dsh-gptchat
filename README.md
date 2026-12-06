@@ -26,7 +26,7 @@ GPTChat 是 DeepSeek Harness（DSH）的独立聊天面板。它通过 DSH 登�
 
 ## 开发
 
-使用 Node.js 22.12+、Git 和仓库锁定的 pnpm 版本。
+使用 Node.js 22.15+、Git 和仓库锁定的 pnpm 版本。
 
 ```bash
 npm run build:webview

@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import * as frontendHooks from './fixtures/frontend-module-loader.mjs'
+
+registerHooks(frontendHooks)
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const patchPath = path.join(project, 'webview', 'patches', '0001-dsh-integration.patch')

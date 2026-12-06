@@ -56,7 +56,7 @@ export function mergeModelCatalog(catalogs) {
 }
 
 /** DeepSeek 官方端点专有的请求字段，网关不支持，转发前去掉。 */
-const DEEPSEEK_ONLY_FIELDS = ['title', 'safety_check']
+const DEEPSEEK_ONLY_FIELDS = ['title', 'safety_check', 'output_config']
 
 /** DeepSeek 官方服务端工具名；网关只接受客户端自定义工具。 */
 const DEEPSEEK_SERVER_TOOLS = new Set(['deepseek_web_search', 'deepseek_read_url'])

@@ -20,6 +20,7 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Win
 - `test/web-search.test.js`：宿主搜索请求形状、结果去重与截断、错误文案
 - `test/client-menu.test.js`：新旧宿主的导入菜单、菜单服务晚启动与卸载、导入失败后的重试
 - `test/usage-breakdown.test.js`：官网 `usage_breakdown` 规范化、本地估算金额与官网样本逐项比对、时段/节假日边界、同步摘要剔除和整条接线；CI 没有 vendor 时从集成补丁还原 TS 源码执行
+- `test/progressive-visual.test.js`：两阶段触发、组件 ID、出图预算中止、按请求记账、会话锁、渲染失败后的重试和损坏备份的兼容。完整运行需要 `npm run prepare:webview` 准备前端源码。
 
 新增可自动化的逻辑时，优先补对应 `test/*.test.js`，不要先在文档里写一套“让 Agent 自己看”的验收标准。
 
