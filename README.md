@@ -11,13 +11,18 @@
 
 GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI** 引擎，让模型的解答里直接出现可以拖动、播放和修改的图形。项目从 [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 分支发展而来。
 
-![真实 DSH Desktop 中的 GPTChat，三维球坐标场景下方可调节 r、θ 和 φ](docs/assets/gptchat-desktop.jpg)
+![DSH Desktop 中，GPTChat 在球坐标解答下方嵌入三维示意图](docs/assets/gptchat-desktop.png)
 
-*DSH Desktop 实机截图。拖动方位角 φ，点 P 围绕 z 轴移动，图中的投影和读数同步更新。*
+*DSH Desktop 实机截图。球坐标的核心结论与三维交互图出现在同一条回复中。*
 
 ## 智能交互
 
 **GPTChat 对标 ChatGPT Intelligent UI 的数学和科学交互体验。** 以球坐标为例，一份回答先讲清极径和两个角，再让你直接改变变量，观察空间点、投影和公式读数之间的关系。图、滑块和说明都在同一条回复里。 [ChatGPT 的数学与科学交互示例](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
+
+
+![球坐标交互视图近景，展示点 P 的三维位置、坐标读数和参数滑块](docs/assets/gptchat-spherical-controls.png)
+
+*交互视图近景。拖动方位角 φ，点 P 围绕 z 轴移动，图中的投影和读数同步更新。*
 
 | 现在可以用 | 具体表现 |
 | --- | --- |
@@ -42,8 +47,6 @@ GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI
 
 - **用官方前端继续聊天。** 多会话、深度思考、智能搜索、引用、附件和公式沿用 `chat-demo` 的使用方式。当前源码固定连接 DeepSeek 官方 API 的 `deepseek-flash`。关闭「Generative UI（交互式视图）」后，普通聊天回到 `chat-demo` 的默认基础提示词。插件提交的提示词可以在 **设置 → 系统提示词** 查看和修改。
 - **官网历史自动单向导入。** 在 **设置 → 实验性功能** 登录 DeepSeek 官网，开启「自动增量同步官网聊天记录」。面板打开和回到前台时会检查，保持可见时约每 10 分钟检查一次，也可以点「立即同步」。新会话和更新会导入本机，GPTChat 中产生的消息留在本机历史里。DSH 普通会话则通过右键菜单按需复制到 GPTChat。
-
-![DSH Desktop 实机截图中的自动和手动增量同步选项](docs/assets/gptchat-web-sync.jpg)
 
 ## 与 dsh-genui 的区别
 

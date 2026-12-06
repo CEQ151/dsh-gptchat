@@ -11,13 +11,18 @@
 
 GPTChat brings DeepSeek’s official `chat-demo` frontend to DSH Desktop. Its **DSUI** engine adds visuals you can manipulate, animate, and refine inside a reply. The project is a fork of [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh).
 
-![GPTChat in DSH Desktop with a 3D spherical coordinates diagram and three sliders](docs/assets/gptchat-desktop.jpg)
+![GPTChat in DSH Desktop showing a spherical coordinates explanation and an inline 3D diagram](docs/assets/gptchat-desktop.png)
 
-*Captured in DSH Desktop. Moving the azimuth slider rotates P around the z-axis and updates the projection and readouts.*
+*Captured in DSH Desktop. The explanation and the interactive diagram appear in the same reply.*
 
 ## Intelligent UI
 
 **GPTChat takes ChatGPT Intelligent UI as a reference for interactive math and science explanations.** A spherical coordinates answer can first explain the radius and angles, then let you change them and watch the point, its projections, and the numeric readouts update in the same reply. [ChatGPT’s interactive math and science examples](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
+
+
+![Close-up of the spherical coordinates visual with point P, numeric readouts, and parameter sliders](docs/assets/gptchat-spherical-controls.png)
+
+*Moving the azimuth slider rotates P around the z-axis and updates the projection and readouts.*
 
 | Available now | What it does |
 | --- | --- |
@@ -42,8 +47,6 @@ DeepSeek Harness is built to work in a project. It can read files, edit code, ru
 
 - **Keep the familiar frontend.** Use conversations, reasoning, web search, citations, attachments, and math through `chat-demo`. The current source uses `deepseek-flash` on the official API. Turn off Generative UI to use the base prompt from `chat-demo` for ordinary chat. View and edit the plugin’s prompts under **Settings → System prompts**.
 - **Import web conversations automatically.** Sign into DeepSeek web chat under **Settings → Experimental features** and enable automatic sync. GPTChat checks when the panel opens, when it comes back into view, and about every ten minutes while visible. Use the manual sync button to check immediately. This copies new or updated web conversations into GPTChat’s local history. To copy a regular DSH conversation, use its context menu.
-
-![The automatic and manual web chat import settings in DSH Desktop](docs/assets/gptchat-web-sync.jpg)
 
 ## GPTChat and dsh-genui
 
