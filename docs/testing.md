@@ -36,7 +36,7 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Win
 - 真实 DSH 桌面/Go 宿主里的视觉效果和交互
 - DSH 桌面兼容：在 `0.1.7-alpha.1`、`0.2.0-rc.2`、`0.2.1-rc.4` 和 `0.2.2-rc.5` 检查安装、登录后发消息和会话导入；新版检查菜单、键盘与通知
 - Apple Silicon macOS 和 Windows 的计算验收各从没有受管 Python 的 DSH Desktop 测试配置安装候选包，打开 GPTChat 并等待自动准备，再通过一轮实际对话触发 SymPy 计算。
-- 窗口拖动：在 macOS 与 Windows 的 DSH Desktop 中，从 GPTChat 面板顶部空白处拖动窗口，检查全屏和窗口控制按钮。
+- 窗口拖动：在 macOS 与 Windows 的 DSH Desktop 中，从 GPTChat 原有顶栏空白处拖动窗口，双击检查系统标题栏行为，确认原有按钮可点击且全屏无拖动命中。
 - macOS 窗口控制：侧栏收起时打开插件，非全屏红绿灯不压住网页版 logo；全屏时 DSH 左上侧栏/新会话按钮不压住网页版顶部按钮；Windows 外观不回归
 - 真实 DeepSeek 服务的端到端对话
 - 本轮消耗额度：

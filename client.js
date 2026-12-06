@@ -287,8 +287,102 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 在现有顶栏上注册 Electron 命中区，保留 iframe 内按钮的鼠标区域。 */
+    function installPanelDrag(iframe, layer) {
+      const root = document.documentElement
+      let frame = 0
+      let disconnect = () => {}
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(update)
+      }
+      const update = () => {
+        frame = 0
+        const doc = iframe.contentDocument
+        if (!doc || !['darwin', 'win32'].includes(root.dataset.platform) ||
+            root.hasAttribute('data-fullscreen') || doc.querySelector('[aria-modal="true"], [role="dialog"]')) {
+          delete layer.dataset.layout
+          layer.replaceChildren()
+          return
+        }
+        const box = iframe.getBoundingClientRect()
+        // 取同一高度的宿主原生标题区，例如左侧红绿灯与品牌区。
+        const native = Array.from(document.querySelectorAll('[data-window-drag]'))
+          .filter((node) => !layer.contains(node))
+          .map((node) => node.getBoundingClientRect())
+          .filter((rect) => rect.width > 0 && rect.height > 0 && rect.top < 56 && rect.bottom <= 120)
+        const bottom = native.length ? Math.max(...native.map((rect) => rect.bottom)) : 84
+        const height = Math.min(box.height, Math.max(0, bottom - box.top))
+        const clipped = Array.from(doc.querySelectorAll(
+          'button, a[href], input, textarea, select, summary, [role="button"], [tabindex], [contenteditable="true"]'
+        )).map((node) => node.getBoundingClientRect())
+          .filter((rect) => rect.width > 0 && rect.height > 0 && rect.top < height && rect.bottom > 0)
+        const vertical = [...new Set([0, height, ...clipped.flatMap((rect) =>
+          [Math.max(0, rect.top), Math.min(height, rect.bottom)]
+        )])].sort((a, b) => a - b)
+        const regions = []
+        for (let index = 1; index < vertical.length; index += 1) {
+          const top = vertical[index - 1]
+          const end = vertical[index]
+          const blocked = clipped.filter((rect) => rect.top < end && rect.bottom > top)
+            .sort((a, b) => a.left - b.left)
+          let left = 0
+          for (const rect of blocked) {
+            if (rect.left > left) regions.push([left, top, Math.min(box.width, rect.left) - left, end - top])
+            left = Math.max(left, rect.right)
+          }
+          if (left < box.width) regions.push([left, top, box.width - left, end - top])
+        }
+        const layout = regions.map((region) => region.map((n) => Math.round(n * 10) / 10))
+        const signature = JSON.stringify(layout)
+        if (layer.dataset.layout === signature) return
+        layer.dataset.layout = signature
+        layer.replaceChildren(...layout.filter(([, , w, h]) => w > 0 && h > 0).map(([x, y, w, h]) => {
+          const node = document.createElement('div')
+          node.setAttribute('data-window-drag', '')
+          Object.assign(node.style, {
+            position: 'absolute', left: `${x}px`, top: `${y}px`,
+            width: `${w}px`, height: `${h}px`, pointerEvents: 'auto',
+          })
+          node.style.setProperty('-webkit-app-region', 'drag')
+          return node
+        }))
+      }
+      const observe = () => {
+        disconnect()
+        const doc = iframe.contentDocument
+        if (!doc?.body) return
+        const observer = new MutationObserver(schedule)
+        observer.observe(doc.body, { subtree: true, childList: true, attributes: true })
+        doc.addEventListener('scroll', schedule, true)
+        iframe.contentWindow?.addEventListener('chat-in-dsh:zoom', schedule)
+        const childWindow = iframe.contentWindow
+        disconnect = () => {
+          observer.disconnect()
+          doc.removeEventListener('scroll', schedule, true)
+          childWindow?.removeEventListener('chat-in-dsh:zoom', schedule)
+        }
+        schedule()
+      }
+      const chromeObserver = new MutationObserver(schedule)
+      chromeObserver.observe(root, { attributes: true, attributeFilter: ['data-fullscreen', 'data-platform'] })
+      const resizeObserver = new ResizeObserver(schedule)
+      resizeObserver.observe(iframe)
+      iframe.addEventListener('load', observe)
+      window.addEventListener('resize', schedule)
+      observe()
+      return () => {
+        disconnect()
+        chromeObserver.disconnect()
+        resizeObserver.disconnect()
+        iframe.removeEventListener('load', observe)
+        window.removeEventListener('resize', schedule)
+        cancelAnimationFrame(frame)
+      }
+    }
+
     function PanelFrame({ reloadToken, src = '/webchat/', insets }) {
       const ref = React.useRef(null)
+      const dragLayer = React.useRef(null)
       const insetsRef = React.useRef(insets)
       insetsRef.current = insets
       const applyInsets = (iframe, value, animate) => {
@@ -309,21 +403,29 @@ window.__ModuleLoader__.load({
         iframe.addEventListener('load', onLoad)
         if (iframe.contentDocument?.readyState === 'complete') onLoad()
         const disposeZoom = installPanelZoom(iframe)
+        const disposeDrag = dragLayer.current && installPanelDrag(iframe, dragLayer.current)
         return () => {
           iframe.removeEventListener('load', onLoad)
           disposeZoom?.()
+          disposeDrag?.()
         }
       }, [reloadToken, src])
       React.useEffect(() => {
         applyInsets(ref.current, insets, true)
       }, [insets.top, insets.left, insets.siderTop])
-      return h('iframe', {
-        ref,
-        src,
-        title: 'GPTChat',
-        allow: 'clipboard-write; microphone',
-        style: { width: '100%', height: '100%', border: 'none', display: 'block', background: 'transparent' },
-      })
+      return h(React.Fragment, null,
+        h('iframe', {
+          ref,
+          src,
+          title: 'GPTChat',
+          allow: 'clipboard-write; microphone',
+          style: { width: '100%', height: '100%', border: 'none', display: 'block', background: 'transparent' },
+        }),
+        h('div', {
+          ref: dragLayer,
+          'aria-hidden': true,
+          style: { position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' },
+        }))
     }
 
     /**
@@ -460,26 +562,12 @@ window.__ModuleLoader__.load({
           boxSizing: 'border-box',
         },
       },
-        h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } },
-          // Electron 只从主文档收集原生可拖动区域；iframe 内仍可正常点击和选字。
-          h('style', null, `
-            [data-dsh-gptchat-drag-handle] { display: none; }
-            :root:is([data-platform="darwin"], [data-platform="win32"]):not([data-fullscreen])
-            [data-dsh-gptchat-drag-handle] {
-              display: block;
-              flex: 0 0 16px;
-              -webkit-app-region: drag;
-              app-region: drag;
-              user-select: none;
-            }
-          `),
-          h('div', { 'data-dsh-gptchat-drag-handle': '', 'aria-hidden': true }),
-          h('div', { style: { flex: 1, minHeight: 0 } }, h(PanelFrame, {
-            key: token,
-            reloadToken: token,
-            src: '/webchat/',
-            insets,
-          }))))
+        h('div', { style: { position: 'relative', flex: 1, minWidth: 0 } }, h(PanelFrame, {
+          key: token,
+          reloadToken: token,
+          src: '/webchat/',
+          insets,
+        })))
     }
 
     /** 会话菜单里的图标：一个"导入到托盘"的线性图标，风格对齐宿主其它条目。 */
