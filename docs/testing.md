@@ -8,7 +8,9 @@
 npm test
 ```
 
-CI 先运行 `npm run prepare:webview` 和前端类型检查。使用已准备的候选 Python 目录时，可用 `DSH_GPTCHAT_TEST_HOME` 指向对应 DSH 根目录运行 macOS 实机沙箱测试。常规测试覆盖环境未就绪的拒绝路径。
+CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Windows x64 和 Windows ARM64 任务解包 `npm pack` 的候选包，从空 DSH 目录走宿主的安装、查询与执行接口，并检查科学库计算、文件和网络隔离、超时、取消与输出上限。
+
+本地设定 `DSH_GPTCHAT_TEST_PROVISION=1` 后运行 `node --test test/sandbox.test.js`，可复跑首次安装检查，需要连接 GitHub 和 PyPI。也可用 `DSH_GPTCHAT_TEST_HOME` 指向已准备候选运行时的 DSH 根目录。常规测试覆盖运行时不存在时拒绝执行的路径。
 
 - `test/protocol.test.js`：端点根、令牌头、路径越界
 - `test/dsh-import.test.js`：DSH 日志解析、导入暂存与 `importId` ACK 匹配
@@ -32,6 +34,7 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。使用已准备�
 
 - 真实 DSH 桌面/Go 宿主里的视觉效果和交互
 - DSH 桌面兼容：在 `0.1.7-alpha.1`、`0.2.0-rc.2`、`0.2.1-rc.4` 和 `0.2.2-rc.5` 检查安装、登录后发消息和会话导入；新版检查菜单、键盘与通知
+- Apple Silicon macOS 和 Windows 的计算验收各从没有受管 Python 的 DSH Desktop 测试配置安装候选包，打开 GPTChat 并等待自动准备，再通过一轮实际对话触发 SymPy 计算。
 - macOS 窗口控制：侧栏收起时打开插件，非全屏红绿灯不压住网页版 logo；全屏时 DSH 左上侧栏/新会话按钮不压住网页版顶部按钮；Windows 外观不回归
 - 真实 DeepSeek 服务的端到端对话
 - 本轮消耗额度：

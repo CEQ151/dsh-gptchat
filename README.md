@@ -14,9 +14,9 @@ GPTChat 是 DeepSeek Harness（DSH）的独立聊天面板。它通过 DSH 登�
 
 ## Python 计算
 
-在具备 Seatbelt 和 DSH 宿主认证的 macOS 桌面环境，首次打开 GPTChat 会准备固定版本的 Python 3.13 以及 NumPy、SciPy、SymPy 和 mpmath。安装需要访问 GitHub 和 PyPI，安装进度可在 **设置 → 实验性功能 → Python 计算沙箱** 中查看。安装失败时可在同一处重试，准备期间可以继续聊天。
+1.7.0 候选版为 Apple Silicon macOS 和 Windows 10/11（x64、ARM64）提供受管 Python 3.13，以及固定版本的 NumPy、SciPy、SymPy 和 mpmath。首次打开 GPTChat 时，插件会从 GitHub 和 PyPI 自动下载、校验环境，并在系统沙箱中自检。可以在 **设置 → 实验性功能 → Python 计算沙箱** 查看进度或重试，准备期间可以继续聊天。
 
-环境就绪且开关开启后，支持客户端工具调用的 DeepSeek 端点可以让 GPTChat 本地进行数值或符号计算。执行时仅使用受限运行环境，限制网络、文件访问、运行时间和输出。Python 环境和聊天功能分别运行，Python 目前只提供 macOS 路径。
+环境就绪且开关开启后，支持客户端工具调用的 DeepSeek 端点可以让 GPTChat 本地进行数值或符号计算。macOS 使用 Seatbelt，Windows 使用 AppContainer。上方的 v1.6.0 安装链接只包含 macOS 的本地计算支持。
 
 ## 更新与历史
 

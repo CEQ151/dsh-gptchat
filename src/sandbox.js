@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { getPythonRuntime, pythonPackages, seatbelt } from './python-runtime.js'
+import { isolatedPython, windows } from './python-isolation.js'
+import { getPythonRuntime, pythonPackages } from './python-runtime.js'
 
 export const DEFAULT_TIMEOUT_MS = 8_000
 export const MAX_TIMEOUT_MS = 15_000
@@ -11,26 +12,6 @@ const MAX_CODE_BYTES = 64 * 1024
 export const MAX_OUTPUT_BYTES = 16 * 1024
 const maxRuns = 2
 let activeRuns = 0
-
-const quoted = (value) => JSON.stringify(value)
-const subpath = (value) => `(subpath ${quoted(value)})`
-const literal = (value) => `(literal ${quoted(value)})`
-
-export function buildSeatbeltProfile(tmp, pythonHome, pythonBinary) {
-  const systemRead = ['/System/Library', '/usr/lib', '/usr/share/locale']
-  // dyld 打开根目录取得系统共享镜像，单独允许根目录，不向下继承。
-  const readableFiles = ['/', '/dev/null', '/dev/random', '/dev/urandom', '/private/etc/localtime']
-  return [
-    '(version 1)',
-    '(deny default)',
-    '(deny network*)',
-    '(allow sysctl-read)',
-    `(allow process-exec ${literal(pythonBinary)})`,
-    `(allow file-map-executable ${[pythonHome, ...systemRead].map(subpath).join(' ')})`,
-    `(allow file-read* ${[tmp, pythonHome, ...systemRead].map(subpath).join(' ')} ${readableFiles.map(literal).join(' ')})`,
-    `(allow file-write* ${subpath(tmp)} ${literal('/dev/null')})`,
-  ].join('\n')
-}
 
 const bootstrap = `import resource, sys
 resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[2]), int(sys.argv[2])))
@@ -69,19 +50,16 @@ export async function probePythonSandbox(home) {
     available: runtime.state === 'ready',
     version: runtime.version ?? null,
     packages: runtime.state === 'ready' ? pythonPackages : [],
+    isolation: runtime.state === 'ready' ? (windows ? 'AppContainer' : 'Seatbelt') : undefined,
     error: runtime.error,
   }
 }
 
-function runIsolated(tmp, binary, args, timeout, signal) {
+function runIsolated({ binary, command, args, options }, timeout, signal) {
   const startedAt = performance.now()
   return new Promise((resolve) => {
-    const child = spawn(seatbelt, args, {
-      cwd: tmp,
-      env: {
-        PATH: '/dev/null', HOME: tmp, TMPDIR: tmp, LANG: 'en_US.UTF-8',
-        OPENBLAS_NUM_THREADS: '1', VECLIB_MAXIMUM_THREADS: '1', OMP_NUM_THREADS: '1',
-      },
+    const child = spawn(command, args, {
+      ...options,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const stdout = limitedOutput()
@@ -114,7 +92,7 @@ function runIsolated(tmp, binary, args, timeout, signal) {
         durationMs: Math.ceil(performance.now() - startedAt),
         timedOut,
         truncated: stdout.truncated() || stderr.truncated(),
-        sandboxed: !spawnError,
+        sandboxed: !spawnError && !(windows && code === 125),
       })
     })
   })
@@ -135,19 +113,12 @@ export async function executePython({ home, code, timeoutMs = DEFAULT_TIMEOUT_MS
     const cpu = Math.ceil(timeout / 1000) + 1
     tmp = await mkdtemp(path.join(os.tmpdir(), 'dsh-gptchat-python-'))
     const workDir = await realpath(tmp)
-    const pythonHome = await realpath(runtime.home)
-    const binary = await realpath(runtime.binary)
-    const policy = path.join(workDir, 'sandbox.sb')
-    const runner = path.join(workDir, 'runner.py')
     const script = path.join(workDir, 'script.py')
-    await Promise.all([
-      writeFile(policy, buildSeatbeltProfile(workDir, pythonHome, binary), { mode: 0o600 }),
-      writeFile(runner, bootstrap, { mode: 0o600 }),
-      writeFile(script, code, { mode: 0o600 }),
-    ])
+    await writeFile(script, code, { mode: 0o600 })
+    const args = windows ? [script] : ['-c', bootstrap, script, String(cpu)]
+    const launch = await isolatedPython(runtime, workDir, args)
     if (signal?.aborted) return failed('执行已取消')
-    const args = ['-f', policy, binary, '-I', '-B', runner, script, String(cpu)]
-    return await runIsolated(workDir, binary, args, timeout, signal)
+    return await runIsolated(launch, timeout, signal)
   } finally {
     activeRuns -= 1
     if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => undefined)

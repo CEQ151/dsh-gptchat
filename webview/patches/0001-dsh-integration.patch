@@ -5467,7 +5467,7 @@ index 0ca43d6..e60d3cc 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..63423d8 100644
+index 8032733..7e882c9 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -6163,7 +6163,7 @@ index 8032733..63423d8 100644
 +    status === null
 +      ? '正在检测本机 Python 环境...'
 +      : status.available
-+        ? `Python ${status.version} · ${status.packages.join(', ')} · Seatbelt 隔离`
++        ? `Python ${status.version} · ${status.packages.join(', ')} · ${status.isolation ? `${status.isolation} 隔离` : '系统隔离'}`
 +        : status.state === 'installing'
 +          ? '正在下载和校验 Python 环境，可继续聊天'
 +          : status.error ?? (status.state === 'missing' ? '启用后自动安装 Python 环境' : '当前宿主不支持本地 Python 隔离')
@@ -10588,10 +10588,10 @@ index 0000000..1dcbef0
 +}
 diff --git a/src/services/chat/pythonSandbox.ts b/src/services/chat/pythonSandbox.ts
 new file mode 100644
-index 0000000..d62b070
+index 0000000..59d3f7e
 --- /dev/null
 +++ b/src/services/chat/pythonSandbox.ts
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,213 @@
 +/**
 + * 实验性功能：轻量化 Python 计算沙箱（客户端配置、工具定义、结果格式化与宿主调用）。
 + * 配置保存在 localStorage，不修改 IndexedDB 结构。
@@ -10611,6 +10611,7 @@ index 0000000..d62b070
 +  available: boolean
 +  version: string | null
 +  packages: string[]
++  isolation?: 'AppContainer' | 'Seatbelt'
 +  error?: string
 +}
 +

@@ -40,3 +40,39 @@ jobs:
       - name: 检查分发包
         run: npm pack --dry-run
 
+  packaged-python:
+    name: 分发包计算 / ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          architecture: ${{ matrix.arch }}
+
+      - name: 从分发包运行首次安装与隔离测试
+        shell: bash
+        env:
+          DSH_GPTCHAT_TEST_PROVISION: '1'
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          node -e "require('node:assert/strict').equal(process.arch, process.env.EXPECTED_ARCH)"
+          target="$(mktemp -d)"
+          archive="$(npm pack --pack-destination "$target")"
+          tar -xzf "$target/$archive" -C "$target"
+          mkdir "$target/package/test"
+          cp test/sandbox.test.js "$target/package/test/"
+          node --test "$target/package/test/sandbox.test.js"
+

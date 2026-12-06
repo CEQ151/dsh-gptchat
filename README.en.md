@@ -14,9 +14,9 @@ You can also paste the same tarball URL in **Plugins → Add plugin**. Open **GP
 
 ## Local Python
 
-On macOS with Seatbelt and authenticated DSH host access, GPTChat prepares a pinned Python 3.13 runtime with NumPy, SciPy, SymPy, and mpmath when you first open the panel. Setup needs access to GitHub and PyPI. Check progress and retry in **Settings → Experimental features → Python sandbox** while continuing to chat.
+The 1.7.0 release candidate provides managed Python 3.13 with pinned versions of NumPy, SciPy, SymPy, and mpmath on Apple Silicon macOS and Windows 10/11 (x64 and ARM64). Opening GPTChat for the first time downloads the runtime and packages from GitHub and PyPI, verifies them, and tests them in the system sandbox. Check progress or retry in **Settings → Experimental features → Python sandbox** while continuing to chat.
 
-Once the environment is ready and enabled, an endpoint that supports client tools can request local calculations. The sandbox restricts networking, file access, execution time, and output. Local Python is currently available on macOS.
+Once the environment is ready and enabled, an endpoint that supports client tools can request numerical and symbolic calculations. macOS uses Seatbelt and Windows uses AppContainer. The v1.6.0 installer linked above provides local calculation on macOS only.
 
 ## Updates and history
 
