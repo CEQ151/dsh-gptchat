@@ -402,7 +402,17 @@ test('DSUI.scene 声明式物理/几何引擎语法有效并可渲染毕奥–�
   assert.ok(stage.innerHTML.includes('θ'))
   assert.ok(stage.innerHTML.includes('dB 垂直纸面向外'))
 
+  const frameBefore = stage.__dsuiSceneFrame
+  const svgSize = stage.innerHTML.match(/viewBox="([^"]+)"/)[1]
+  sandboxWindow.DSUI.scene('#s', {
+    axes: true, view: { az: 73, el: 49 },
+    vectors: [{ from: [0, 0, 0], to: [20, 15, -18] }],
+  })
+  assert.equal(stage.__dsuiSceneFrame, frameBefore)
+  assert.equal(stage.innerHTML.match(/viewBox="([^"]+)"/)[1], svgSize)
+
   // 测试紧凑元组语法 + wire 快捷语法 + 内嵌公式条
+  delete stage.__dsuiSceneFrame // 独立示例使用新的场景容器。
   sandboxWindow.DSUI.scene('#s', {
     title: '紧凑 DSL 测试',
     eq: 'dB = \\frac{\\mu_0}{4\\pi}',
@@ -418,6 +428,7 @@ test('DSUI.scene 声明式物理/几何引擎语法有效并可渲染毕奥–�
   assert.ok(stage.innerHTML.includes('I dℓ'))
 
   // 回归测试：真实 AI 输出（含 LaTeX 标签、嵌套点对元组 segments、Unicode 图例符号与导线上点标签）
+  delete stage.__dsuiSceneFrame // 独立示例使用新的场景容器。
   sandboxWindow.DSUI.scene('#s', {
     title: '毕奥-萨伐尔定律：电流元产生的磁场微元',
     eq: String.raw`\mathrm{d}\boldsymbol{B}=\frac{\mu_0}{4\pi}\frac{I\,\mathrm{d}\boldsymbol{l}\times\hat{\boldsymbol{r}}}{r^{2}}`,
@@ -487,6 +498,7 @@ test('DSUI.scene 声明式物理/几何引擎语法有效并可渲染毕奥–�
   const Q = [a * Math.cos(phi), a * Math.sin(phi), 0]
   const P = [0, 0, h]
   const dQ = [Q[0] - 0.85 * Math.sin(phi), Q[1] + 0.85 * Math.cos(phi), 0]
+  delete stage.__dsuiSceneFrame // 独立示例使用新的场景容器。
   sandboxWindow.DSUI.scene('#s', {
     axes3d: { x: 3.1, y: 3.1, z: 3.4 },
     circles: [{ center: [0, 0, 0], r: a, normal: [0, 0, 1], color: 'text', width: 2.2 }],
@@ -528,6 +540,7 @@ test('DSUI.scene 声明式物理/几何引擎语法有效并可渲染毕奥–�
   assert.ok(Math.abs(tipDistToP - 5.2) < 0.8, `r 箭尖应精确贴合 P 点圆边缘（预期≈5.2px，实际=${tipDistToP.toFixed(2)}px）`)
 
   // 3D 视线坍缩防护测试：即使模型把 P 放在几乎正对镜头视线的位置（az=38°,el=22° vs P=[2.4,1.6,0.9] 夹角仅 6°），引擎也自动微调方位角避免缩成一团
+  delete stage.__dsuiSceneFrame // 独立示例使用新的场景容器。
   sandboxWindow.DSUI.scene('#s', {
     axes3d: { x: 'x', y: 'y', z: 'z' },
     view: { az: 38, el: 22 },

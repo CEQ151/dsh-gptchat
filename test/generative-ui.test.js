@@ -173,12 +173,14 @@ test('Runner 合并同一帧的高度测量，并继续报告真实脚本错误'
   const events = new Map()
   const frames = []
   const posts = []
-  const root = { getBoundingClientRect: () => ({ height: 124 }), scrollHeight: 124 }
+  let currentHeight = 124
+  const root = { getBoundingClientRect: () => ({ height: currentHeight }), scrollHeight: 124 }
   const document = {
     readyState: 'loading', documentElement: { setAttribute() {} }, body: root,
     getElementById: () => root, addEventListener() {},
   }
   const window = {
+    innerWidth: 600,
     addEventListener: (event, callback) => events.set(event, callback),
     requestAnimationFrame: (callback) => frames.push(callback),
     parent: { postMessage: (data) => posts.push(data) },
@@ -189,6 +191,11 @@ test('Runner 合并同一帧的高度测量，并继续报告真实脚本错误'
   assert.equal(frames.length, 1)
   frames[0]()
   assert.deepEqual(posts, [{ type: 'dsui:resize', id: 'widget', height: 124 }])
+  events.get('pointerdown')({ target: { closest: () => true } })
+  currentHeight = 340
+  window.DSUI.resize()
+  assert.equal(frames.length, 1)
+  assert.equal(posts.length, 1)
   const warning = 'ResizeObserver loop completed with undelivered notifications.'
   events.get('error')({ message: warning, filename: 'about:srcdoc', lineno: 0, colno: 0 })
   events.get('error')({ message: warning, error: new Error(warning) })

@@ -11128,10 +11128,10 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..6361ffc
+index 0000000..1aec5c1
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,190 @@
 +/**
 + * 实验性功能：Generative UI（生成式交互界面与矢量图）。
 + * - ```svg：白板风格矢量示意图，支持流式「一笔一画」实时渲染；
@@ -11224,6 +11224,7 @@ index 0000000..6361ffc
 +  '- 色板：`accent,teal,amber,danger,success,purple,text,wire,muted,axis`。',
 +  '- 能 2D 不 3D：单段电流元/受力/折射直接用 2D `[x,y]`（出纸=`"out"` ⊙，入纸=`"in"` ⊗）；仅真立体（载流圆环、球柱坐标、螺线管）用 3D `[x,y,z]`+`axes3d`，严禁 2D 手估椭圆；3D 点尽量落在坐标轴或坐标平面，避开正对镜头视线，已画 3D 矢量时不叠画 `"out"`。',
 +  '- 零错位：关键点先存常量（如 `const O=[0,0],P=[2.2,2]`）并全图复用；同一矢量只在 `vectors` 画一次，不与 `segments` 重复，不重复标同一物理量，纵横比约 4:3~16:10。',
++  '- 交互与动画：坐标原点、轴范围、投影视角和画布尺寸必须独立于滑块状态。2D/函数图设固定 x/y 范围，3D 的 axes3d 各轴范围覆盖控件全部取值；自行绘制时使用固定 viewBox、投影和容器尺寸。提前为最宽读数、公式和标签留空间，状态更新只改动运动对象。',
 +  '- 排版：SVG 标签用简洁 Unicode（`I dl`、`θ`、`φ`），完整公式填 `eq` 嵌底。',
 +].join('\n')
 +
@@ -11244,7 +11245,7 @@ index 0000000..6361ffc
 +): string | undefined => appendGenerativeUiPrompt(baseSystem, loadGenerativeUi(storage))
 +
 +export const REFINE_SYSTEM_PROMPT =
-+  '核查当前图形表达的数学或物理结论，逐项检查方向、坐标、几何和参数关系。改善布局与可读性，保持正文中已经确认的数值和公式。'
++  '核查当前图形表达的数学或物理结论，逐项检查方向、坐标、几何和参数关系。改善布局与可读性，保持正文中已经确认的数值和公式。交互中固定坐标原点、轴范围、视角和框架尺寸，为控件的全部取值预留空间。'
 +
 +/** 构建「一键深度精修」提示词：仅针对当前这张图做物理/数学核查与高质量重绘。 */
 +export const buildRefineWidgetPrompt = ({
@@ -17425,10 +17426,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..2182aca
+index 0000000..b0bd08a
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,3518 @@
+@@ -0,0 +1,3646 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -19368,8 +19369,9 @@ index 0000000..2182aca
 +  }
 +
 +  // ---- DSUI.scene v2: 出版级声明式物理/几何/矢量场景引擎 ----
-+  function renderSceneSvg(el, spec) {
++  function renderSceneSvg(el, spec, measure, camera) {
 +    if (!el || !spec) return;
++    var frame = !measure && el.__dsuiSceneFrame;
 +    var W = 600;
 +    var hasTitle = Boolean(spec.title);
 +    var hasLegend = Array.isArray(spec.legend) && spec.legend.length > 0;
@@ -19598,11 +19600,17 @@ index 0000000..2182aca
 +    // 统一精确三维正交投影矩阵（默认教科书右手系：z 竖直向上，y 近似水平向右，x 朝左前方；xy 平面圆精确投影为无倾斜水平椭圆）
 +    var viewAzDeg = (spec.view && typeof spec.view.az === 'number' ? spec.view.az : 26);
 +    var viewElDeg = (spec.view && typeof spec.view.el === 'number' ? spec.view.el : 21);
++    var fixedCamera = frame || camera;
++    if (fixedCamera) {
++      is3D = fixedCamera.is3D;
++      viewAzDeg = fixedCamera.az;
++      viewElDeg = fixedCamera.el;
++    }
 +    function to3(p) {
 +      return [Number(p[0]) || 0, Number(p[1]) || 0, (p.length >= 3 && isFinite(p[2])) ? Number(p[2]) : 0];
 +    }
 +    // 严重透视坍缩防护：若某 3D 矢量几乎正对镜头视线（夹角 < 16°，投影缩短至 < 28%），自动微调水平方位角避开视线遮挡
-+    if (is3D && vectors.length > 0) {
++    if (!fixedCamera && is3D && vectors.length > 0) {
 +      function minVecProjRatio(azD, elD) {
 +        var sa = Math.sin(azD * Math.PI / 180), ca = Math.cos(azD * Math.PI / 180);
 +        var se = Math.sin(elD * Math.PI / 180), ce = Math.cos(elD * Math.PI / 180);
@@ -19754,6 +19762,22 @@ index 0000000..2182aca
 +      var dy = (maxY - minY) || 2;
 +      minY -= dy * (is3D ? 0.14 : 0.18); maxY += dy * (is3D ? 0.12 : 0.20);
 +    }
++    if (!frame) {
++      var axes2 = spec.axes && (typeof spec.axes === 'object' ? Object.assign({}, spec.axes) : {});
++      if (axes2 && Array.isArray(axes2.origin)) axes2.origin = axes2.origin.slice();
++      frame = {
++        is3D: is3D, az: viewAzDeg, el: viewElDeg,
++        x: [minX, maxX], y: [minY, maxY], padTop: padTop, padBot: padBot,
++        axes: axes3dCfg, axes2: axes2
++      };
++      if (measure) return frame;
++      el.__dsuiSceneFrame = frame;
++    }
++    minX = frame.x[0]; maxX = frame.x[1];
++    minY = frame.y[0]; maxY = frame.y[1];
++    padTop = frame.padTop; padBot = frame.padBot;
++    axes3dCfg = frame.axes;
++
 +    var spanX = Math.max(1e-6, maxX - minX);
 +    var spanY = Math.max(1e-6, maxY - minY);
 +    var innerW = W - padX * 2;
@@ -19932,8 +19956,8 @@ index 0000000..2182aca
 +          queueLabel(lxA, lyA, ad.label, palette.text, { fontSize: 14, italic: true, pinned: true });
 +        }
 +      }
-+    } else if (spec.axes) {
-+      var ax = typeof spec.axes === 'object' ? spec.axes : {};
++    } else if (frame.axes2) {
++      var ax = frame.axes2;
 +      var ox = Array.isArray(ax.origin) ? ax.origin[0] : (minX <= 0 && maxX >= 0 ? 0 : minX);
 +      var oy = Array.isArray(ax.origin) ? ax.origin[1] : (minY <= 0 && maxY >= 0 ? 0 : minY);
 +      var opx = px(ox), opy = py(oy);
@@ -20579,9 +20603,16 @@ index 0000000..2182aca
 +  var _origPlot = DSUI.plot;
 +  DSUI.plot = function(target, spec) {
 +    if (spec === undefined && target && typeof target === 'object' && !target.nodeType) {
-+      return _origPlot(ensureAutoContainer('stage', 'ui-stage'), target);
++      spec = target;
++      target = ensureAutoContainer('stage', 'ui-stage');
 +    }
-+    return _origPlot(target, spec);
++    var el = resolveEl(target);
++    if (!el || !spec) return;
++    if (!el.__dsuiPlotFrame) el.__dsuiPlotFrame = {
++      x: spec.x && spec.x.slice(), y: spec.y && spec.y.slice(), height: spec.height,
++      xPiTicks: spec.xPiTicks, grid: spec.grid
++    };
++    return _origPlot(el, Object.assign({}, spec, el.__dsuiPlotFrame));
 +  };
 +  var _origDiagram = DSUI.diagram;
 +  DSUI.diagram = function(target, spec) {
@@ -20605,12 +20636,81 @@ index 0000000..2182aca
 +    return _origControls(target, normalizeControlParams(params), onChange, opts);
 +  };
 +
++  // 在绘制前按控件范围取样，固定视角、坐标范围与画布。复杂场景应显式提供覆盖全部状态的范围。
++  function prepareSceneFrame(el, first, spec, state, params) {
++    var frame = renderSceneSvg(el, first, true);
++    if (typeof spec.render !== 'function' || (first.x && first.y)) return frame;
++    var keys = Object.keys(params);
++    var samples = keys.map(function(k) {
++      var cfg = params[k] || {};
++      if (cfg.type === 'toggle' || cfg.type === 'checkbox') return [false, true];
++      if (cfg.type === 'select') {
++        var opts = Array.isArray(cfg.options) ? cfg.options : [];
++        return opts.slice(0, 5).map(function(opt) {
++          return opt && typeof opt === 'object' ? opt.value : opt;
++        }).concat(state[k]);
++      }
++      var min = cfg.min, max = cfg.max;
++      if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) return [state[k]];
++      var fractions = keys.length <= 3 ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
++      return fractions.map(function(r) {
++        var v = min + (max - min) * r;
++        return cfg.step > 0 ? Math.min(max, min + Math.round((v - min) / cfg.step) * cfg.step) : v;
++      });
++    });
++    function include(range, next) {
++      range[0] = Math.min(range[0], next[0]);
++      range[1] = Math.max(range[1], next[1]);
++    }
++    function test(values) {
++      try {
++        var next = spec.render(values);
++        if (!next || !next.scene) return;
++        var scene = Object.assign({ title: spec.title }, next.scene);
++        var extent = renderSceneSvg(el, scene, true, frame);
++        if (!first.x) include(frame.x, extent.x);
++        if (!first.y) include(frame.y, extent.y);
++        frame.padTop = Math.max(frame.padTop, extent.padTop);
++        frame.padBot = Math.max(frame.padBot, extent.padBot);
++        if (frame.axes && extent.axes) {
++          include(frame.axes.rx, extent.axes.rx);
++          include(frame.axes.ry, extent.axes.ry);
++          include(frame.axes.rz, extent.axes.rz);
++        }
++      } catch (e) {
++        // 采样只用于预留空间，真正的交互状态仍通过正常渲染路径报告错误。
++      }
++    }
++    var total = samples.reduce(function(n, values) { return n * values.length; }, 1);
++    if (total <= 125) {
++      for (var i = 0; i < total; i++) {
++        var stateAt = Object.assign({}, state);
++        var rest = i;
++        for (var j = 0; j < keys.length; j++) {
++          stateAt[keys[j]] = samples[j][rest % samples[j].length];
++          rest = Math.floor(rest / samples[j].length);
++        }
++        test(stateAt);
++      }
++    } else {
++      for (var i = 0; i < keys.length && i < 24; i++) {
++        for (var j = 0; j < samples[i].length; j++) {
++          var stateAt = Object.assign({}, state);
++          stateAt[keys[i]] = samples[i][j];
++          test(stateAt);
++        }
++      }
++    }
++    return frame;
++  }
++
 +  // ---- DSUI.lab: 一行式零样板交互实验室（省 60-80% token） ----
 +  DSUI.lab = function(spec) {
 +    if (!spec || typeof spec !== 'object') return;
 +    var stageEl = ensureAutoContainer('stage', 'ui-stage');
 +    var readoutEl = ensureAutoContainer('readout', 'ui-readout');
 +    var ctrlEl = spec.controls ? ensureAutoContainer('controls', 'ui-panel') : null;
++    var params = normalizeControlParams(spec.controls);
 +    readoutEl.style.display = 'none';
 +    function update(s) {
 +      var view = typeof spec.render === 'function' ? spec.render(s) : spec;
@@ -20618,6 +20718,9 @@ index 0000000..2182aca
 +      if (view.scene) {
 +        if (spec.title && !view.scene.title) view.scene.title = spec.title;
 +        if (spec.eq && !view.scene.eq) view.scene.eq = spec.eq;
++        if (ctrlEl && !stageEl.__dsuiSceneFrame) {
++          stageEl.__dsuiSceneFrame = prepareSceneFrame(stageEl, view.scene, spec, s, params);
++        }
 +        DSUI.scene(stageEl, view.scene);
 +      } else if (view.plot) {
 +        DSUI.plot(stageEl, view.plot);
@@ -20632,7 +20735,7 @@ index 0000000..2182aca
 +      }
 +    }
 +    if (spec.controls && ctrlEl) {
-+      DSUI.controls(ctrlEl, normalizeControlParams(spec.controls), update, {
++      DSUI.controls(ctrlEl, params, update, {
 +        reset: spec.reset !== false,
 +        play: spec.play,
 +      });
@@ -20686,6 +20789,7 @@ index 0000000..2182aca
 +  font-size: 14px;
 +  line-height: 1.5;
 +  overflow-x: hidden;
++  scrollbar-gutter: stable;
 +  -webkit-font-smoothing: antialiased;
 +}
 +#dsui-root {
@@ -20737,6 +20841,8 @@ index 0000000..2182aca
 +  var themeListeners = [];
 +  var lastHeight = 0;
 +  var resizeFrame = 0;
++  var lockedWidth = null;
++  var lockTimer = 0;
 +
 +  function applyTheme(nextDark) {
 +    isDark = Boolean(nextDark);
@@ -20750,18 +20856,19 @@ index 0000000..2182aca
 +    var root = document.getElementById('dsui-root') || document.body;
 +    if (!root) return 160;
 +    var rect = root.getBoundingClientRect();
-+    var h = Math.ceil(Math.max(rect.height, root.scrollHeight, document.body ? document.body.scrollHeight : 0));
++    var h = Math.ceil(Math.max(rect.height, root.scrollHeight));
 +    if (!isFinite(h) || h < 80) h = 80;
 +    if (h > 1200) h = 1200;
 +    return h;
 +  }
 +
 +  function postResize() {
-+    if (!resizeFrame) resizeFrame = window.requestAnimationFrame(sendResize);
++    if (lockedWidth !== window.innerWidth && !resizeFrame) resizeFrame = window.requestAnimationFrame(sendResize);
 +  }
 +
 +  function sendResize() {
 +    resizeFrame = 0;
++    if (lockedWidth === window.innerWidth) return;
 +    var h = measureHeight();
 +    if (Math.abs(h - lastHeight) >= 2) {
 +      lastHeight = h;
@@ -20769,6 +20876,18 @@ index 0000000..2182aca
 +        window.parent.postMessage({ type: 'dsui:resize', id: WIDGET_ID, height: h }, '*');
 +      } catch (e) {}
 +    }
++  }
++
++  function lockSize() {
++    if (lockedWidth !== window.innerWidth) {
++      sendResize();
++      lockedWidth = window.innerWidth;
++    }
++  }
++
++  function settleSize() {
++    clearTimeout(lockTimer);
++    lockTimer = setTimeout(lockSize, 250);
 +  }
 +
 +  function postError(msg) {
@@ -20832,7 +20951,7 @@ index 0000000..2182aca
 +      } catch (e) {}
 +    }
 +    setTimeout(postResize, 60);
-+    setTimeout(postResize, 250);
++    settleSize();
 +  }
 +
 +  if (document.readyState === 'loading') {
@@ -20840,7 +20959,17 @@ index 0000000..2182aca
 +  } else {
 +    startObserving();
 +  }
-+  window.addEventListener('load', postResize);
++  // 用户即使在刚显示时就操作，也先锁定尺寸再让控件更新内容。
++  function lockOnControl(ev) {
++    var target = ev.target;
++    if (target && target.closest && target.closest('input, select, button, [role="slider"]')) lockSize();
++  }
++  window.addEventListener('pointerdown', lockOnControl, true);
++  window.addEventListener('keydown', lockOnControl, true);
++  window.addEventListener('load', settleSize);
++  window.addEventListener('resize', function() {
++    if (lockedWidth !== window.innerWidth) { postResize(); settleSize(); }
++  });
 +})();
 +${DSUI_RUNTIME_SCRIPT}
 +</script>`
