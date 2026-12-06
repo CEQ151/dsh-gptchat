@@ -1,6 +1,36 @@
-# GPTChat · DeepSeek web chat inside DSH
+<h1 align="center">GPTChat</h1>
 
-[简体中文](README.md) · [Install](#install) · [Releases](https://github.com/CEQ151/dsh-gptchat/releases)
+<p align="center"><strong>ChatGPT-style interactive explanations in DeepSeek chat.</strong></p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="#intelligent-ui">Interactive demo</a> ·
+  <a href="#install">Install</a> ·
+  <a href="https://github.com/CEQ151/dsh-gptchat/releases">Releases</a>
+</p>
+
+GPTChat brings DeepSeek’s official `chat-demo` frontend to DSH Desktop. Its **DSUI** engine adds visuals you can manipulate, animate, and refine inside a reply. The project is a fork of [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh).
+
+![GPTChat in DSH Desktop with a 3D spherical coordinates diagram and three sliders](docs/assets/gptchat-desktop.jpg)
+
+*Captured in DSH Desktop. Moving the azimuth slider rotates P around the z-axis and updates the projection and readouts.*
+
+## Intelligent UI
+
+**GPTChat takes ChatGPT Intelligent UI as a reference for interactive math and science explanations.** A spherical coordinates answer can first explain the radius and angles, then let you change them and watch the point, its projections, and the numeric readouts update in the same reply. [ChatGPT’s interactive math and science examples](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
+
+| Available now | What it does |
+| --- | --- |
+| Inline interactive visuals | Show function plots and 2D or 3D scenes alongside the explanation, with Mermaid for flowcharts |
+| Sliders, live readouts, and animation | Update locally while keeping the origin, camera, and widget dimensions steady |
+| In-place refinement | View the source, reset or refine a visual, and retry a failed staged visual |
+
+The model describes the formulas, coordinates, parameters, and moving objects. **DSUI handles projection, rendering, and interaction locally**, so moving a slider does not call the model again. With reasoning enabled and a prompt that explicitly asks for both an explanation and a diagram, the current source can deliver the written answer first and generate visuals in a separate request. Time to the first answer still depends on the model and the problem.
+
+> [!NOTE]
+> **Intelligent UI is actively being refined.** Current priorities are stable layouts for complex scenes, waiting and recovery during staged generation, and consistent desktop interaction. The install section describes the available builds.
+
+## Why GPTChat exists
 
 A conversation can stop halfway through a problem when the free quota on DeepSeek’s website runs out. The web chat has no direct checkout for more quota, while the developer API has its own usage-based billing. [Reporting on web chat quotas](https://finance.sina.com.cn/tech/roll/2026-11-28/doc-inkahrcf2536718.shtml) · [DeepSeek API pricing](https://api-docs.deepseek.com/quick_start/pricing)
 
@@ -8,24 +38,12 @@ DeepSeek Harness is built to work in a project. It can read files, edit code, ru
 
 **GPTChat is a separate chat panel in DSH.** It runs DeepSeek’s open-source `chat-demo` frontend and connects to the official API using credentials from DSH. Open GPTChat from the desktop sidebar for a chat, or return to your regular Harness session for project work. [DeepSeek chat-demo](https://github.com/deepseek-ai/chat-demo)
 
-![A spherical coordinates lesson with three working sliders in GPTChat, captured in DSH Desktop](docs/assets/gptchat-desktop.jpg)
-
-*Captured in DSH Desktop. The diagram and sliders are part of the same chat reply.*
-
 ## Bring your web chat history along
 
 - **Keep the familiar frontend.** Use conversations, reasoning, web search, citations, attachments, and math through `chat-demo`. The current source uses `deepseek-flash` on the official API. Turn off Generative UI to use the base prompt from `chat-demo` for ordinary chat. View and edit the plugin’s prompts under **Settings → System prompts**.
 - **Import web conversations automatically.** Sign into DeepSeek web chat under **Settings → Experimental features** and enable automatic sync. GPTChat checks when the panel opens, when it comes back into view, and about every ten minutes while visible. Use the manual sync button to check immediately. This copies new or updated web conversations into GPTChat’s local history. To copy a regular DSH conversation, use its context menu.
 
 ![The automatic and manual web chat import settings in DSH Desktop](docs/assets/gptchat-web-sync.jpg)
-
-## Try the idea while reading the answer
-
-In a spherical coordinates lesson, the answer explains what the radius and the two angles mean. Then you can move the azimuth slider and watch the point circle the axis. The coordinates update in place, with the origin and the size of the diagram held steady.
-
-GPTChat implements several interaction patterns familiar from ChatGPT Intelligent UI, including inline diagrams, adjustable inputs, live values, animation, reset, and in-place refinement. The project’s **DSUI** engine draws function plots and 2D and 3D mathematical scenes. Mermaid handles flowcharts. [ChatGPT’s interactive math and science examples](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
-
-The model describes the coordinates, formulas, and ranges. DSUI handles projection and drawing locally, including changes made with a slider. With reasoning enabled in the current source, a prompt that explicitly asks for an explanation and a diagram can stream the written answer first and make one follow-up request for the visuals. This lets you read the explanation while waiting for the diagram. Time to the first answer still depends on the model and the problem.
 
 ## GPTChat and dsh-genui
 
@@ -57,7 +75,7 @@ To update, copy the target tarball URL from Releases, remove the current GPTChat
 
 The 1.7.0 candidate can prepare Python 3.13 with NumPy, SciPy, SymPy, and mpmath on Apple Silicon macOS and Windows 10/11 (x64 and ARM64). You can keep chatting while it sets up. Check progress or retry in **Settings → Experimental features → Python sandbox**. Once ready, DeepSeek can call it for numerical and symbolic calculations. macOS uses Seatbelt and Windows uses AppContainer. v1.6.0 provides local calculation on Apple Silicon macOS.
 
-## Development and credits
+## Development
 
 Use Node.js 22.15+, Git, and the repository’s pinned pnpm version.
 
@@ -69,4 +87,8 @@ npm pack --dry-run
 
 [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Release process](docs/release.md)
 
-GPTChat continues [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) and uses [DeepSeek chat-demo](https://github.com/deepseek-ai/chat-demo). The original MIT notice and frontend third-party licenses are included. KaTeX renders math. The managed Python runtime comes from [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone), with scientific packages from PyPI. [MIT license](LICENSE)
+## Acknowledgments
+
+**Thank you to YinkaiYu and the contributors to [chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh).** GPTChat forks that project and inherits its integration of the official chat frontend into a DSH panel. The original MIT notice and frontend third-party licenses remain in the repository. [MIT license](LICENSE)
+
+Thanks to DeepSeek for open-sourcing [chat-demo](https://github.com/deepseek-ai/chat-demo). KaTeX renders math. The managed Python runtime comes from [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone), with scientific packages from PyPI.

@@ -1,6 +1,36 @@
-# GPTChat · 把 DeepSeek 聊天页带进 DSH
+<h1 align="center">GPTChat</h1>
 
-[English](README.en.md) · [安装](#安装) · [版本下载](https://github.com/CEQ151/dsh-gptchat/releases)
+<p align="center"><strong>在 DeepSeek 聊天里，像 ChatGPT Intelligent UI 一样动手探索。</strong></p>
+
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="#智能交互">交互演示</a> ·
+  <a href="#安装">安装</a> ·
+  <a href="https://github.com/CEQ151/dsh-gptchat/releases">版本下载</a>
+</p>
+
+GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI** 引擎，让模型的解答里直接出现可以拖动、播放和修改的图形。项目从 [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 分支发展而来。
+
+![真实 DSH Desktop 中的 GPTChat，三维球坐标场景下方可调节 r、θ 和 φ](docs/assets/gptchat-desktop.jpg)
+
+*DSH Desktop 实机截图。拖动方位角 φ，点 P 围绕 z 轴移动，图中的投影和读数同步更新。*
+
+## 智能交互
+
+**GPTChat 对标 ChatGPT Intelligent UI 的数学和科学交互体验。** 以球坐标为例，一份回答先讲清极径和两个角，再让你直接改变变量，观察空间点、投影和公式读数之间的关系。图、滑块和说明都在同一条回复里。 [ChatGPT 的数学与科学交互示例](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
+
+| 现在可以用 | 具体表现 |
+| --- | --- |
+| 在回答里打开交互图 | 函数曲线、二维与三维场景可与公式和推导一起展示，流程图支持 Mermaid |
+| 调参、看读数、播放动画 | 读数与运动对象在本地更新，拖动滑块时保留坐标原点、投影视角和组件尺寸 |
+| 在原位继续修改 | 可查看代码、重置状态或精修图形，分段出图失败时可以原位重试 |
+
+模型描述公式、坐标、参数和要变化的对象，**DSUI 在本地负责投影、绘制和交互**。滑块每次移动无需发起模型请求。开启深度思考并明确要求解答与配图时，当前源码会先输出正文，再单独出图，让读者先读已经完成的解答。首段等待时间仍取决于模型和题目。
+
+> [!NOTE]
+> **Intelligent UI 正在完善。** 当前重点是复杂场景的坐标与尺寸稳定性、分段出图的等待与失败恢复，以及桌面端的交互一致性。上表记录当前实现的能力，安装包版本范围见下文。
+
+## 为什么有 GPTChat
 
 一道题讲到一半，DeepSeek 网页提示今天的免费额度用完。愿意付费把这段对话继续下去，网页里也找不到直接购买额度的入口。DeepSeek 的开放平台另有按量计费的 API，走的是另一条调用路径。 [网页限额报道](https://finance.sina.com.cn/tech/roll/2026-11-28/doc-inkahrcf2536718.shtml) · [DeepSeek API 价格](https://api-docs.deepseek.com/quick_start/pricing)
 
@@ -8,24 +38,12 @@
 
 **GPTChat 是 DSH 里的一个独立聊天面板。** 它把 DeepSeek 官方开源的 `chat-demo` 放进桌面应用，沿用熟悉的聊天界面，通过 DSH 的 DeepSeek 凭据连接官方 API。打开左栏的 GPTChat 就可以聊，平时做项目仍可用原来的 Harness 会话。 [DeepSeek chat-demo](https://github.com/deepseek-ai/chat-demo)
 
-![真实 DSH Desktop 中的 GPTChat，球坐标示意图下方可以调节极径、天顶角和方位角](docs/assets/gptchat-desktop.jpg)
-
-*实机截图：GPTChat 在 DSH Desktop 内渲染球坐标。图和滑块来自同一条聊天回复。*
-
 ## 熟悉的界面，能接着看的历史
 
 - **用官方前端继续聊天。** 多会话、深度思考、智能搜索、引用、附件和公式沿用 `chat-demo` 的使用方式。当前源码固定连接 DeepSeek 官方 API 的 `deepseek-flash`。关闭「Generative UI（交互式视图）」后，普通聊天回到 `chat-demo` 的默认基础提示词。插件提交的提示词可以在 **设置 → 系统提示词** 查看和修改。
 - **官网历史自动单向导入。** 在 **设置 → 实验性功能** 登录 DeepSeek 官网，开启「自动增量同步官网聊天记录」。面板打开和回到前台时会检查，保持可见时约每 10 分钟检查一次，也可以点「立即同步」。新会话和更新会导入本机，GPTChat 中产生的消息留在本机历史里。DSH 普通会话则通过右键菜单按需复制到 GPTChat。
 
 ![DSH Desktop 实机截图中的自动和手动增量同步选项](docs/assets/gptchat-web-sync.jpg)
-
-## 读完解释，还能亲手试一遍
-
-讲球坐标时，正文先解释极径和两个角分别控制什么。接着你可以拖动方位角，看空间点围绕轴转动，再试试只改极径。图里的读数跟着变，坐标原点和画面尺寸保持稳定。
-
-GPTChat 实现了 ChatGPT Intelligent UI 里常用的一组交互：回答内嵌图形、可调参数、即时读数、动画播放，以及原位重置和精修。函数图、二维和三维数学场景由项目自研的 **DSUI** 引擎绘制，流程图可以用 Mermaid。这些能力主要用来讲数学、物理和工程题。 [ChatGPT 的数学与科学交互示例](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
-
-模型只需要交代坐标、公式、参数范围和可动对象。投影、绘制和更新交给本地 DSUI，模型无需逐帧计算图上的像素，拖滑块也无需发起新的模型请求。在当前源码中，开启深度思考并明确要求“解释并配图”时，GPTChat 会先流式给出文字解答，正文完成后再发起一次出图请求。解题和绘图的工作拆开后，文字可以先读，首段等待时间仍取决于模型和题目。
 
 ## 与 dsh-genui 的区别
 
@@ -57,7 +75,7 @@ GPTChat 实现了 ChatGPT Intelligent UI 里常用的一组交互：回答内嵌
 
 1.7.0 候选版支持在 Apple Silicon macOS 和 Windows 10/11（x64、ARM64）上自动准备 Python 3.13、NumPy、SciPy、SymPy 和 mpmath。准备期间可以正常聊天，进度和重试在 **设置 → 实验性功能 → Python 计算沙箱**。就绪后，DeepSeek 可调工具执行数值和符号计算，macOS 使用 Seatbelt，Windows 使用 AppContainer。v1.6.0 的本地计算支持范围为 Apple Silicon macOS。
 
-## 开发与来源
+## 开发
 
 使用 Node.js 22.15+、Git 和仓库锁定的 pnpm 版本。
 
@@ -69,4 +87,8 @@ npm pack --dry-run
 
 [架构](docs/architecture.md) · [测试](docs/testing.md) · [发布流程](docs/release.md)
 
-项目从 [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 分支发展，保留原项目的 MIT 声明与前端第三方许可。聊天前端来自 [DeepSeek chat-demo](https://github.com/deepseek-ai/chat-demo)，公式排版用 KaTeX。受管 Python 运行时来自 [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone)，科学计算库来自 PyPI。 [MIT 许可证](LICENSE)
+## 致谢
+
+**感谢 YinkaiYu 和 [chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 的贡献者。** GPTChat 是原项目的 fork，继承了在 DSH 面板中运行官方聊天前端的基础。原项目的 MIT 声明和前端第三方许可随仓库保留。 [MIT 许可证](LICENSE)
+
+感谢 DeepSeek 开源 [chat-demo](https://github.com/deepseek-ai/chat-demo)。公式排版使用 KaTeX，受管 Python 来自 [Astral Python Build Standalone](https://github.com/astral-sh/python-build-standalone)，科学计算库来自 PyPI。
