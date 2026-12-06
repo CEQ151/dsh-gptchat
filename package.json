@@ -1,6 +1,6 @@
 {
   "name": "dsh-gptchat",
-  "version": "1.7.0-rc.1",
+  "version": "1.7.0-rc.2",
   "type": "module",
   "description": "DeepSeek Harness 桌面聊天插件，支持独立会话、公式、文件预览、交互图表和本地 Python 计算。",
   "license": "MIT",

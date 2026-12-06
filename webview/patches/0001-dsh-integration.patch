@@ -70,10 +70,32 @@ index c2a83a0..8491252 100644
  
    '@iconify/utils@2.3.0':
 diff --git a/rspack.config.ts b/rspack.config.ts
-index b236b4d..7c9788d 100644
+index b236b4d..0fb5be3 100644
 --- a/rspack.config.ts
 +++ b/rspack.config.ts
-@@ -25,7 +25,7 @@ type ConfigOptions = {
+@@ -1,4 +1,5 @@
+ import { readFileSync } from 'node:fs'
++import { createRequire } from 'node:module'
+ import path from 'node:path'
+ import { fileURLToPath } from 'node:url'
+ import { defineConfig } from '@rspack/cli'
+@@ -10,6 +11,15 @@ const root = path.dirname(fileURLToPath(import.meta.url))
+ const { version } = JSON.parse(
+   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
+ ) as { version: string }
++const katexDist = path.dirname(createRequire(import.meta.url).resolve('katex'))
++const widgetMath = {
++  js: readFileSync(path.join(katexDist, 'katex.min.js'), 'utf8'),
++  css: readFileSync(path.join(katexDist, 'katex.min.css'), 'utf8').replace(
++    /src:url\((fonts\/[\w.-]+\.woff2)\)[^;}]+/gu,
++    (_, font: string) =>
++      `src:url("data:font/woff2;base64,${readFileSync(path.join(katexDist, font)).toString('base64')}") format("woff2")`
++  ),
++}
+
+ const cssLoader = {
+   loader: 'builtin:lightningcss-loader',
+@@ -25,7 +35,7 @@ type ConfigOptions = {
  
  /** 创建构建配置，支持自定义 API 地址和开发服务器选项 */
  export const createConfig = ({
@@ -82,7 +104,7 @@ index b236b4d..7c9788d 100644
    devServer,
  }: ConfigOptions = {}): Configuration => ({
    mode: dev ? 'development' : 'production',
-@@ -48,6 +48,8 @@ export const createConfig = ({
+@@ -48,6 +58,8 @@ export const createConfig = ({
      extensions: ['.tsx', '.ts', '.js'],
      // 将 .js 导入路径解析到同名 .ts、.tsx 或 .js 文件
      extensionAlias: { '.js': ['.ts', '.tsx', '.js'] },
@@ -91,13 +113,20 @@ index b236b4d..7c9788d 100644
    },
    module: {
      // CSS Modules 使用默认导出：`import styles from './x.module.css'`
-@@ -82,7 +84,14 @@ export const createConfig = ({
+@@ -80,9 +92,20 @@ export const createConfig = ({
+       scriptLoading: 'defer',
+       meta: { 'application-version': version },
      }),
-     new rspack.DefinePlugin({ __API_ORIGIN__: JSON.stringify(apiOrigin) }),
+-    new rspack.DefinePlugin({ __API_ORIGIN__: JSON.stringify(apiOrigin) }),
++    new rspack.DefinePlugin({
++      __API_ORIGIN__: JSON.stringify(apiOrigin),
++      __DSUI_MATH_ASSETS__: JSON.stringify(widgetMath),
++    }),
      new rspack.CopyRspackPlugin({
 -      patterns: [{ from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' }],
 +      patterns: [
 +        { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
++        { from: path.resolve(katexDist, '..', 'LICENSE'), to: 'licenses/KaTeX-LICENSE.txt', toType: 'file' },
 +        {
 +          from: path.resolve(root, 'src/vendor/pdfjs/LICENSE'),
 +          to: 'licenses/pdfjs-LICENSE.txt',
@@ -2328,21 +2357,20 @@ index 0000000..4f26aac
 +  }
 +}
 diff --git a/src/components/markdown/CodeBlock.tsx b/src/components/markdown/CodeBlock.tsx
-index f1a0a59..1bda563 100644
+index f1a0a59..f692891 100644
 --- a/src/components/markdown/CodeBlock.tsx
 +++ b/src/components/markdown/CodeBlock.tsx
 @@ -1,5 +1,5 @@
  import { useTranslate } from '../../i18n/index.js'
 -import { memo, useEffect, useMemo, useReducer, useState } from 'react'
-+import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
++import { lazy, memo, Suspense, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
  import Prism from 'prismjs'
  import {
    getHighlightLang,
-@@ -10,33 +10,53 @@ import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
+@@ -10,33 +10,55 @@ import { IconCheckOutline16, IconCopyOutline16 } from '../base/icons.js'
  import { showToast } from '../base/toastState.js'
  import { copyText } from '../../utils/clipboard.js'
  import { MermaidDiagram } from './MermaidDiagram.js'
-+import { GenerativeUiWidget } from './GenerativeUiWidget.js'
 +import { buildStaticSvgExport, classifyGenerativeUiBlock } from '../../services/markdown/generativeUiRunner.js'
 +import { loadGenerativeUi, subscribeGenerativeUi } from '../../services/chat/generativeUi.js'
 +import { useTheme } from '../../app/theme.js'
@@ -2351,6 +2379,9 @@ index f1a0a59..1bda563 100644
  import styles from './CodeBlock.module.css'
  
 +const generativeUiEnabled = () => loadGenerativeUi().enabled
++const GenerativeUiWidget = lazy(() =>
++  import('./GenerativeUiWidget.js').then(({ GenerativeUiWidget }) => ({ default: GenerativeUiWidget }))
++)
 +
  /** 代码块标题栏：左侧语言名，右侧复制 */
  const CodeInfoRow = ({
@@ -2394,7 +2425,7 @@ index f1a0a59..1bda563 100644
            </button>
            <button
              type="button"
-@@ -50,21 +70,43 @@ const CodeInfoRow = ({
+@@ -50,21 +72,43 @@ const CodeInfoRow = ({
        ) : (
          <span className={styles.name}>{infostring}</span>
        )}
@@ -2453,7 +2484,7 @@ index f1a0a59..1bda563 100644
      </div>
    )
  }
-@@ -73,14 +115,37 @@ const CodeInfoRow = ({
+@@ -73,14 +117,37 @@ const CodeInfoRow = ({
  export const CodeBlock = memo(function CodeBlock({
    code,
    infostring,
@@ -2492,7 +2523,7 @@ index f1a0a59..1bda563 100644
    // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
    const rerender = useReducer((n: number) => n + 1, 0)[1]
    const lang = getHighlightLang(infostring)
-@@ -103,6 +168,60 @@ export const CodeBlock = memo(function CodeBlock({
+@@ -103,6 +170,60 @@ export const CodeBlock = memo(function CodeBlock({
      const name = lang !== null && loaded ? lang : 'plaintext'
      return Prism.highlight(code, Prism.languages[name], name)
    }, [code, lang, loaded])
@@ -2553,7 +2584,7 @@ index f1a0a59..1bda563 100644
    return (
      <div className="md-code-block">
        <div className="md-code-block-banner">
-@@ -110,11 +229,36 @@ export const CodeBlock = memo(function CodeBlock({
+@@ -110,11 +231,38 @@ export const CodeBlock = memo(function CodeBlock({
            code={code}
            infostring={infostring}
            showDiagram={showDiagram}
@@ -2577,26 +2608,28 @@ index f1a0a59..1bda563 100644
        {isMermaid && showDiagram ? (
          <MermaidDiagram code={code} loading={loading} />
 +      ) : genUi && showDiagram ? (
-+        <GenerativeUiWidget
-+          code={code}
-+          kind={genUi.kind}
-+          occurrence={occurrence}
-+          loading={loading}
-+          reloadKey={reloadKey}
-+          onShowCode={() => {
-+            userToggledRef.current = true
-+            setShowDiagram(false)
-+          }}
-+        />
++        <Suspense fallback={<div className="md-genui-status" role="status">{t('genUiLoading')}</div>}>
++          <GenerativeUiWidget
++            code={code}
++            kind={genUi.kind}
++            occurrence={occurrence}
++            loading={loading}
++            reloadKey={reloadKey}
++            onShowCode={() => {
++              userToggledRef.current = true
++              setShowDiagram(false)
++            }}
++          />
++        </Suspense>
        ) : (
          <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
        )}
 diff --git a/src/components/markdown/GenerativeUiWidget.tsx b/src/components/markdown/GenerativeUiWidget.tsx
 new file mode 100644
-index 0000000..d00bdf0
+index 0000000..c5c0c2f
 --- /dev/null
 +++ b/src/components/markdown/GenerativeUiWidget.tsx
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,260 @@
 +import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 +import { useTheme } from '../../app/theme.js'
 +import { useTranslate } from '../../i18n/index.js'
@@ -2609,8 +2642,11 @@ index 0000000..d00bdf0
 +  extractStreamingSvg,
 +  parseSvgAspectRatio,
 +  type GenerativeUiKind,
++  type WidgetMathAssets,
 +} from '../../services/markdown/generativeUiRunner.js'
 +import { useWidgetMessageContext } from './widgetContext.js'
++
++declare const __DSUI_MATH_ASSETS__: WidgetMathAssets
 +
 +const memoryViewState = new Map<string, Record<string, unknown>>()
 +
@@ -2732,6 +2768,7 @@ index 0000000..d00bdf0
 +      dark: initialDarkRef.current,
 +      widgetId,
 +      initialState: restored,
++      mathAssets: __DSUI_MATH_ASSETS__,
 +    })
 +    // 刻意不依赖 dark：主题切换走 postMessage 保持交互状态
 +    // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -10053,7 +10090,7 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..dc59260
+index 0000000..86daf10
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
 @@ -0,0 +1,197 @@
@@ -10157,7 +10194,7 @@ index 0000000..dc59260
 +  '沙箱已内置 .ui-card/.ui-stage/.ui-readout/.ui-panel 样式与 window.DSUI（语义色：accent, teal, success, amber, danger, purple, muted），**不要手写 CSS、不要手写 Canvas 坐标轴/滑块样板、不要用 ```html、禁止外网/CDN**：',
 +  '- DSUI.plot(sel, { x:[min,max], y:[min,max], xPiTicks?:bool, xLabel?, yLabel?, curves:[{fn:x=>y, color?, width?, dashed?, fill?, label?} | {y:c, dashed?, label?} | {parametric:t=>[x,y], t:[0,6.28]}], points:[{x,y,color?,label?,dashedToAxes?}], vectors:[{from:[x1,y1],to:[x2,y2],color?,label?}] })',
 +  '- DSUI.controls(sel, { key:{label, min, max, step, value, unit?, marks?:[{value,label}]} | {type:"stepper", steps:["步骤1","步骤2"...]} | {type:"select", options, value} | {type:"toggle", value} }, s => { ... }, { reset?:true, play?:"key" })',
-+  '- DSUI.readout(sel, [{ eq:"y = A\\cdot\\sin(\\omega x + \\varphi)" }, { label:"T", value:"6.28" }])（自动美化上下标、希腊字母与 \\frac{a}{b} 分式）',
++  '- DSUI.readout(sel, [{ eq: String.raw`y = A\\cdot\\sin(\\omega x + \\varphi)` }, { label:"T", value:"6.28" }])（eq 传入不带 `$` 的 LaTeX 原文，JS 中用 String.raw 保留反斜杠）',
 +  '- DSUI.diagram(sel, { layout?:"flow-h"|"flow-v"|"tree", title?, nodes:[{id, label, sub?, color?, col?, row?, x?, y?, shape?:"rect"|"pill"|"circle"|"diamond"}], edges:[{from,to,label?,color?,dashed?,curve?}], vectors:[...], shapes:[...] })（缺省 x/y 自动居中布局并自动裁剪画布高度）',
 +].join('\n')
 +
@@ -14211,10 +14248,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..de7ffb0
+index 0000000..56d0ffa
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,2119 @@
+@@ -0,0 +1,2159 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -14228,6 +14265,7 @@ index 0000000..de7ffb0
 + */
 +
 +export type GenerativeUiKind = 'ui' | 'svg' | 'html'
++export type WidgetMathAssets = { js: string; css: string }
 +
 +export type GenerativeUiBlockSpec = {
 +  kind: GenerativeUiKind
@@ -14508,6 +14546,8 @@ index 0000000..de7ffb0
 +  color: var(--ui-text-muted);
 +}
 +.ui-readout .ui-eq {
++  max-width: 100%;
++  overflow-x: auto;
 +  color: var(--ui-accent);
 +  font-family: 'Cambria Math', 'STIX Two Math', Georgia, var(--ui-font);
 +  font-weight: 500;
@@ -14863,7 +14903,19 @@ index 0000000..de7ffb0
 +    s = s.replace(SUB_SIMPLE_RE, '<sub>$1</sub>');
 +    return '<span class="ui-math">' + s + '</span>';
 +  }
-+  DSUI.formatMath = formatMathHtml;
++  function formatEquation(raw) {
++    if (window.katex && typeof window.katex.renderToString === 'function') {
++      try {
++        return window.katex.renderToString(String(raw), {
++          throwOnError: true, strict: 'ignore', trust: false
++        });
++      } catch (e) {
++        // Keep an escaped preview of incomplete or unsupported input.
++      }
++    }
++    return formatMathHtml(raw);
++  }
++  DSUI.formatMath = formatEquation;
 +
 +  // ---- 1. DSUI.readout(target, items) ----
 +  DSUI.readout = function(target, items) {
@@ -14879,7 +14931,7 @@ index 0000000..de7ffb0
 +        if (typeof item === 'string') {
 +          html.push('<span>' + formatMathHtml(item) + '</span>');
 +        } else if (item.eq !== undefined || item.math !== undefined) {
-+          html.push('<span class="ui-eq">' + formatMathHtml(item.eq !== undefined ? item.eq : item.math) + '</span>');
++          html.push('<span class="ui-eq">' + formatEquation(item.eq !== undefined ? item.eq : item.math) + '</span>');
 +        } else {
 +          var col = item.color ? ' style="color:' + escHtml(resolveColor(item.color)) + '"' : '';
 +          var lbl = item.label !== undefined ? item.label : (item.text || '');
@@ -15564,8 +15616,16 @@ index 0000000..de7ffb0
 +      canvas.setAttribute('data-dsui-plot', '1');
 +      el.appendChild(canvas);
 +      if (typeof ResizeObserver !== 'undefined') {
++        var resizedWidth = el.clientWidth;
++        var resizePending = false;
 +        var ro = new ResizeObserver(function() {
-+          if (el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++          if (resizePending || el.clientWidth === resizedWidth) return;
++          resizePending = true;
++          window.requestAnimationFrame(function() {
++            resizePending = false;
++            resizedWidth = el.clientWidth;
++            if (canvas.parentNode === el && el.__dsuiPlotSpec) renderPlotCanvas(el, canvas, el.__dsuiPlotSpec);
++          });
 +        });
 +        ro.observe(el);
 +      }
@@ -16140,6 +16200,7 @@ index 0000000..de7ffb0
 +  var isDark = ${darkLiteral};
 +  var themeListeners = [];
 +  var lastHeight = 0;
++  var resizeFrame = 0;
 +
 +  function applyTheme(nextDark) {
 +    isDark = Boolean(nextDark);
@@ -16160,6 +16221,11 @@ index 0000000..de7ffb0
 +  }
 +
 +  function postResize() {
++    if (!resizeFrame) resizeFrame = window.requestAnimationFrame(sendResize);
++  }
++
++  function sendResize() {
++    resizeFrame = 0;
 +    var h = measureHeight();
 +    if (Math.abs(h - lastHeight) >= 2) {
 +      lastHeight = h;
@@ -16197,7 +16263,11 @@ index 0000000..de7ffb0
 +  });
 +
 +  window.addEventListener('error', function(ev) {
-+    postError(ev && (ev.message || (ev.error && ev.error.message)) || 'Script error');
++    var message = ev && (ev.message || (ev.error && ev.error.message)) || 'Script error';
++    // The browser can defer an observer notification even when the widget's scripts succeed.
++    if (ev && !ev.error && !ev.lineno && !ev.colno && (message === 'ResizeObserver loop completed with undelivered notifications.'
++      || message === 'ResizeObserver loop limit exceeded')) return;
++    postError(message);
 +  });
 +
 +  window.addEventListener('unhandledrejection', function(ev) {
@@ -16261,17 +16331,22 @@ index 0000000..de7ffb0
 +  dark,
 +  widgetId,
 +  initialState,
++  mathAssets,
 +}: {
 +  code: string
 +  kind: GenerativeUiKind
 +  dark: boolean
 +  widgetId: string
 +  initialState?: Record<string, unknown> | null
++  mathAssets?: WidgetMathAssets
 +}): string => {
 +  const themeAttr = dark ? 'dark' : 'light'
 +  const cspTag = `<meta http-equiv="Content-Security-Policy" content="${GENERATIVE_UI_CSP}">`
 +  const baseStyleTag = `<style data-dsui-base>${RUNNER_BASE_CSS}</style>`
 +  const bridgeTag = buildBridgeScript(widgetId, dark, initialState)
++  const mathTags = kind !== 'svg' && mathAssets
++    ? `<style data-dsui-math>${mathAssets.css}</style><script>${mathAssets.js.replace(/<\/script/giu, '<\\/script')}</script>`
++    : ''
 +
 +  if (kind === 'svg') {
 +    return `<!doctype html>
@@ -16300,6 +16375,7 @@ index 0000000..de7ffb0
 +${cspTag}
 +${baseStyleTag}
 +${vhGuardStyle}
++${mathTags}
 +${bridgeTag}
 +${code}`
 +  }
@@ -16316,6 +16392,7 @@ index 0000000..de7ffb0
 +<meta name="viewport" content="width=device-width, initial-scale=1">
 +${cspTag}
 +${baseStyleTag}
++${mathTags}
 +${bridgeTag}
 +</head>
 +<body>

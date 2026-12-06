@@ -167,6 +167,48 @@ test('Runner 支持 SVG 与完整 HTML 文档注入', () => {
   assert.ok(fullDoc.includes('<p>ok</p>'))
 })
 
+test('Runner 合并同一帧的高度测量，并继续报告真实脚本错误', () => {
+  const html = runner.buildRunnerDocument({ code: '<div>plot</div>', kind: 'ui', dark: false, widgetId: 'widget' })
+  const script = html.match(/<script>([\s\S]+?)<\/script>/u)[1]
+  const events = new Map()
+  const frames = []
+  const posts = []
+  const root = { getBoundingClientRect: () => ({ height: 124 }), scrollHeight: 124 }
+  const document = {
+    readyState: 'loading', documentElement: { setAttribute() {} }, body: root,
+    getElementById: () => root, addEventListener() {},
+  }
+  const window = {
+    addEventListener: (event, callback) => events.set(event, callback),
+    requestAnimationFrame: (callback) => frames.push(callback),
+    parent: { postMessage: (data) => posts.push(data) },
+  }
+  new Function('window', 'document', script)(window, document)
+  window.DSUI.resize()
+  window.DSUI.resize()
+  assert.equal(frames.length, 1)
+  frames[0]()
+  assert.deepEqual(posts, [{ type: 'dsui:resize', id: 'widget', height: 124 }])
+  const warning = 'ResizeObserver loop completed with undelivered notifications.'
+  events.get('error')({ message: warning, filename: 'about:srcdoc', lineno: 0, colno: 0 })
+  events.get('error')({ message: warning, error: new Error(warning) })
+  assert.deepEqual(posts.slice(1), [{ type: 'dsui:error', id: 'widget', message: warning }])
+})
+
+const katexFile = path.join(project, 'webview/vendor/chat-demo/node_modules/katex/dist/katex.mjs')
+test('交互公式完整排版毕奥－萨伐尔定律的分式、向量和帽号', { skip: !existsSync(katexFile) }, async () => {
+  const { default: katex } = await import(pathToFileURL(katexFile).href)
+  const output = { classList: { contains: () => true }, innerHTML: '' }
+  const window = { DSUI: {}, katex }
+  new Function('window', 'document', runner.DSUI_RUNTIME_SCRIPT)(window, { querySelector: () => output })
+  const eq = String.raw`d\vec{B}=\frac{\mu_0}{4\pi}\frac{I\,d\vec{l}\times\hat{r}}{r^2}`
+  window.DSUI.readout('#r', [{ eq }, { label: '磁场强度', value: '181.5', unit: 'nT' }])
+  assert.equal((output.innerHTML.match(/<mfrac>/gu) ?? []).length, 2)
+  assert.equal((output.innerHTML.match(/<mover /gu) ?? []).length, 3)
+  assert.match(output.innerHTML, /181\.5 nT/u)
+  assert.match(window.DSUI.formatMath(String.raw`\notacommand{<em>}`), /&lt;em&gt;/u)
+})
+
 test('高度消息裁剪在安全范围内', () => {
   assert.equal(runner.clampWidgetHeight(20), 80)
   assert.equal(runner.clampWidgetHeight(320.2), 321)
