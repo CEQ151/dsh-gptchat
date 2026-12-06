@@ -83,11 +83,17 @@ function runIsolated({ binary, command, args, options }, timeout, signal) {
     child.once('close', (code, terminationSignal) => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
-      const diagnostics = stderr.result().split(binary).join('python3')
+      const raw = stderr.result()
+      // The Windows AppContainer can load Python even when CPython cannot resolve its final path.
+      const warning = `Failed to find real location of ${binary}\n`
+      const diagnostics = (windows && raw.startsWith(warning) ? raw.slice(warning.length) : raw)
+        .split(binary).join('python3')
+      const stopped = timedOut ? '执行超时' : aborted ? '执行已取消' : ''
       resolve({
         ok: !spawnError && !timedOut && !aborted && code === 0,
         stdout: stdout.result(),
-        stderr: diagnostics || (timedOut ? '执行超时' : aborted ? '执行已取消' : spawnError ? '无法启动本地沙箱' : terminationSignal ? `沙箱进程已终止（${terminationSignal}）` : ''),
+        stderr: [stopped, diagnostics].filter(Boolean).join('\n')
+          || (spawnError ? '无法启动本地沙箱' : terminationSignal ? `沙箱进程已终止（${terminationSignal}）` : ''),
         exitCode: code ?? -1,
         durationMs: Math.ceil(performance.now() - startedAt),
         timedOut,

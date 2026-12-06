@@ -105,16 +105,21 @@ test('计算进程读取宿主私有测试文件、写入外部目录和建立�
   const server = createServer((socket) => { connections += 1; socket.destroy() })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   context.after(() => new Promise((resolve) => server.close(resolve)))
-  const checks = [
+  for (const code of [
     `open(${JSON.stringify(sample)}).read()`,
     `open(${JSON.stringify(path.join(outside, 'write.txt'))}, 'w')`,
-    `import socket; socket.create_connection(('127.0.0.1', ${server.address().port}), timeout=1)`,
-  ]
-  for (const code of checks) {
+  ]) {
     const result = await run(code)
     assert.equal(result.ok, false)
-    assert.match(result.stderr, /PermissionError|Operation not permitted|WinError 10013/u)
+    assert.match(result.stderr, /PermissionError|Operation not permitted/u)
   }
+  // Windows network isolation may drop the connection attempt instead of returning access denied.
+  const network = await run(`import socket; socket.create_connection(('127.0.0.1', ${server.address().port}), timeout=1)`)
+  assert.equal(network.ok, false)
+  assert.equal(network.timedOut, false)
+  assert.match(network.stderr, process.platform === 'win32'
+    ? /PermissionError|WinError 10013|TimeoutError: timed out/u
+    : /PermissionError|Operation not permitted/u)
   assert.equal(connections, 0)
 })
 
