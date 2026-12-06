@@ -44,7 +44,7 @@
 - 回答操作行末尾的按钮与浮层按官网 chat 前端实现复刻：标题、徽标、金额、单价/用量/金额行、上下文进度环都来自同一份展示数据。
 - **官网同步的回答**：`history_messages` 的 `usage_breakdown` 由宿主原样转交，前端只在 `webHistory` 里保留这个可选字段；展示时按官网规则校验，结构不合法时点击提示加载失败。该字段按网页客户端版本开放，同步请求因此带上与官网一致的 `x-client-version`（当前 2.10.0）、`x-client-locale` 和 `x-client-timezone-offset`；官网升级后要同步更新版本号。
 - **插件本地生成的回答**：API 只返回 token 用量和 `service_tier`，没有计费档位和金额。前端按官方价目表（Flash/Pro，空闲价为高峰价一半）和请求开始时间估算；高峰时段为北京时间周一至周五 9:00–12:00、14:00–18:00，排除中国法定节假日，周末（含调休上班）全天空闲。节假日来自国务院办公厅 2026、2027 年通知，按年更新。
-- 本地估算没有服务端「免费」标记，因此不显示；上下文环用官方文档的 1M 上下文长度和本轮 API 用量估算，和官网服务端的累计口径存在小幅差异。自定义 `baseURL` 指向非官方网关时，实际价格可能不同，估算仍按官方价目表。
+- 本地估算没有服务端「免费」标记，因此不显示；上下文环用官方文档的 1M 上下文长度和本轮 API 用量估算，和官网服务端的累计口径存在小幅差异。旧会话如来自历史兼容网关，估算金额可能与原网关实际价格不同。
 - 展示字段只用于展示：同步摘要会剔除 `usageBreakdown` 和 `usageAt`；旧 ZIP 没有该字段，导出时原样带回归档。
 - 插件自己导出的 ZIP 额外保留本地回答的 `usage`、`model` 和 `usage_at`，重新导入后仍能按原来的模型、时段和 token 数显示估算；旧 ZIP 没有这些字段时照常导入。
 - 打开已同步但缺少明细的旧会话时，会按需读一次官网历史，只补内容能唯一对应的回答；补收在一个 IndexedDB 读写事务里读取最新会话并只补缺失项，不会把其他面板已删除或改名的旧缓存写回来，也不更新会话时间和基线。
@@ -53,11 +53,11 @@
 - 宿主改完 `html.style.zoom` 会立即向 iframe 派发 `chat-in-dsh:zoom`；浮层收到后重新计算，并先把坐标直接写到 wrapper 的 DOM 上再同步 React 状态，避免缩放瞬间先画旧位置。没有宿主事件时用 `documentElement` 的 style MutationObserver 兜底。
 - 浮层外层容器声明 `container-type: inline-size`，面板宽度上限用 `100cqw - 16px`；根元素再叠加 CSS zoom 时 `100vw` 不再等于可见宽度，窄面板放大后靠容器查询宽度守住右边缘。
 
-## 模型选择
+## 官方 API 与系统提示词
 
-- 设置页的「模型」下拉来自宿主 `GET /webchat/api/models`：宿主用 `ctx.llm.listProviders()` / `listModels()` 读 DSH 的目录，只保留能直接转发 Anthropic Messages 的 provider（DeepSeek 官方路由、opencode-go 这类网关）。
-- 请求里的模型标识是 `provider/model`。DeepSeek 路由用 DSH 账户令牌或 API Key；网关路由用 DSH 里配置的 API Key（`OPENCODE_GO_API_KEY` 等），并带上 `x-dsh-chat-session` 供网关按会话路由。
-- 附件上传仍走 DeepSeek Files API，网关模型下不可用。
+- GPTChat 的新请求固定使用 `deepseek-flash`。宿主只转发至 DeepSeek 官方 API，账户令牌与 API Key 的优先级沿用原有配置。旧会话保留原模型信息。
+- 设置的「系统提示词」显示插件发送的基础身份、答题风格、交互视图、分段出图、精修、Python 和搜索提示词。各项可单独编辑和恢复默认，本机保存，后续请求读取新的值。
+- 交互视图关闭时，普通聊天使用上游 chat-demo 的基础系统提示词。答题风格和所有自动绘图指令只在交互视图开启时附加。显式开启的搜索、Python 与自定义指令仍生效。
 
 ## 长文档链路
 
@@ -115,6 +115,8 @@
   按 `--dsh-frame-top-clearance` 减去 DSH main panel 已有的 padding，避开红绿灯；
   全屏时红绿灯隐藏但 `shell.leading` 的侧栏/新会话按钮仍在左上，插件按
   `--dsh-frame-leading-clearance` 留出左边，避免压住网页版自己的顶部按钮。
+
+- macOS 和 Windows 的 DSH Desktop 在 GPTChat 面板顶部留出 16px 的原生拖动区。拖动区由宿主主文档注册，位于聊天 iframe 上方。进入全屏后隐藏。
 
 ## 前端构建
 

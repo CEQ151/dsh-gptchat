@@ -460,12 +460,26 @@ window.__ModuleLoader__.load({
           boxSizing: 'border-box',
         },
       },
-        h('div', { style: { flex: 1, minWidth: 0 } }, h(PanelFrame, {
-          key: token,
-          reloadToken: token,
-          src: '/webchat/',
-          insets,
-        })))
+        h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } },
+          // Electron 只从主文档收集原生可拖动区域；iframe 内仍可正常点击和选字。
+          h('style', null, `
+            [data-dsh-gptchat-drag-handle] { display: none; }
+            :root:is([data-platform="darwin"], [data-platform="win32"]):not([data-fullscreen])
+            [data-dsh-gptchat-drag-handle] {
+              display: block;
+              flex: 0 0 16px;
+              -webkit-app-region: drag;
+              app-region: drag;
+              user-select: none;
+            }
+          `),
+          h('div', { 'data-dsh-gptchat-drag-handle': '', 'aria-hidden': true }),
+          h('div', { style: { flex: 1, minHeight: 0 } }, h(PanelFrame, {
+            key: token,
+            reloadToken: token,
+            src: '/webchat/',
+            insets,
+          }))))
     }
 
     /** 会话菜单里的图标：一个"导入到托盘"的线性图标，风格对齐宿主其它条目。 */

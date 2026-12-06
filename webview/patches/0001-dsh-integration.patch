@@ -2962,7 +2962,7 @@ index 0000000..d3c9bc3
 +  )
 +})
 diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
-index ce4b643..9175a69 100644
+index ce4b643..3c146a9 100644
 --- a/src/components/markdown/MarkdownAstRenderer.tsx
 +++ b/src/components/markdown/MarkdownAstRenderer.tsx
 @@ -11,7 +11,7 @@ import type {
@@ -2974,6 +2974,15 @@ index ce4b643..9175a69 100644
  
  const Html = memo(function Html({ value }: { value: string }) {
    if (/^<br\s*\/?>$/i.test(value)) {
+@@ -108,7 +108,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
+ }) {
+   switch (node.type) {
+     case 'inlineMath':
+-      return <InlineMath value={node.value} />
++      return node.data?.display ? <MathBlock value={node.value} /> : <InlineMath value={node.value} />
+     case 'break':
+       return <br />
+     case 'emphasis':
 @@ -197,6 +197,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
                key={index}
                code={node.value}
@@ -3000,7 +3009,7 @@ index ce4b643..9175a69 100644
      ),
      [className, ast.children, loading]
 diff --git a/src/components/markdown/MathFormula.tsx b/src/components/markdown/MathFormula.tsx
-index 95c9cd6..499e74e 100644
+index 95c9cd6..222961d 100644
 --- a/src/components/markdown/MathFormula.tsx
 +++ b/src/components/markdown/MathFormula.tsx
 @@ -1,4 +1,4 @@
@@ -3021,7 +3030,7 @@ index 95c9cd6..499e74e 100644
    const previousResultRef = useRef<MathHtmlResult | null>(null)
    const katexRef = useRef(ensureKatex())
    const [katex, setKatex] = useState<Katex | null>(
-@@ -34,16 +37,18 @@ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
+@@ -34,22 +37,24 @@ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
      }
      try {
        const [prefix, suffix] = KATEX_WRAPPER[isInline ? 'inline' : 'display']
@@ -3043,6 +3052,13 @@ index 95c9cd6..499e74e 100644
  }
  
  export const MathBlock = memo(function MathBlock({ value }: { value: string }) {
+   const { html, renderMode } = useMathHtml(value, false)
+   if (renderMode === 'fallback') {
+-    return <p className="ds-markdown-paragraph">{html}</p>
++    return <span className="katex-display ds-markdown-math">{html}</span>
+   }
+   return (
+     <span className="katex-display ds-markdown-math">
 diff --git a/src/components/markdown/MermaidDiagram.tsx b/src/components/markdown/MermaidDiagram.tsx
 index 72e86c9..4d46bb2 100644
 --- a/src/components/markdown/MermaidDiagram.tsx
@@ -3104,7 +3120,7 @@ index 72e86c9..4d46bb2 100644
 +  )
  })
 diff --git a/src/components/markdown/markdown.css b/src/components/markdown/markdown.css
-index 7b90b33..635c15e 100644
+index 7b90b33..00d7aea 100644
 --- a/src/components/markdown/markdown.css
 +++ b/src/components/markdown/markdown.css
 @@ -40,18 +40,29 @@
@@ -3161,7 +3177,7 @@ index 7b90b33..635c15e 100644
    color: var(--dsw-alias-label-secondary);
  }
  
-@@ -140,41 +151,39 @@
+@@ -140,41 +151,40 @@
    display: block;
    border: none;
    height: 1px;
@@ -3179,10 +3195,10 @@ index 7b90b33..635c15e 100644
  
  .ds-markdown table {
    border-collapse: collapse;
--  width: max-content;
+   width: max-content;
 -  max-width: max-content;
-+  width: 100%;
-+  margin: 14px 0;
++  max-width: 100%;
++  margin: 14px auto;
  }
  .ds-markdown th {
    text-align: start;
@@ -3211,16 +3227,24 @@ index 7b90b33..635c15e 100644
  }
  .ds-markdown td:first-child {
    padding-left: 0;
-@@ -230,7 +239,7 @@
+@@ -229,8 +239,15 @@
+   padding: 4px;
  }
  
++.ds-markdown-math.katex-display > .katex {
++  display: block;
++  width: max-content;
++  min-width: 100%;
++  text-align: center;
++}
++
  .ds-markdown > * .ds-markdown-math {
 -  margin: 16px 0;
 +  margin: 18px 0;
  }
  
  .ds-markdown > * .ds-markdown-math:first-child {
-@@ -326,6 +335,9 @@
+@@ -326,6 +343,9 @@
  }
  
  .md-code-block-banner {
@@ -3230,7 +3254,7 @@ index 7b90b33..635c15e 100644
    background: var(--dsl-code-block-banner-background-color);
    display: flex;
    justify-content: space-between;
-@@ -378,3 +390,128 @@
+@@ -378,3 +398,128 @@
    color: var(--dsw-alias-label-secondary);
    font-size: 14px;
  }
@@ -5986,10 +6010,58 @@ index 0000000..0318dee
 +}
 \ No newline at end of file
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index d21b538..0b1183b 100644
+index d21b538..36842b3 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -500,3 +500,268 @@
+@@ -1,7 +1,7 @@
+ .dialog {
+   --modal-header-gap: 7px;
+-  width: 760px;
+-  height: 500px;
++  width: 820px;
++  height: 560px;
+   max-height: calc(100vh - 32px);
+   padding: 19px 24px 22px;
+ }
+@@ -18,8 +18,8 @@
+   flex-direction: column;
+   flex-shrink: 0;
+   gap: 4px;
+-  width: 172px;
+-  margin: 6px 12px 0 -12px;
++  width: 160px;
++  margin: 6px 12px 0 -4px;
+   padding-top: 4px;
+ }
+ 
+@@ -87,7 +87,7 @@
+ .row {
+   display: flex;
+   align-items: center;
+-  gap: 8px;
++  gap: 16px;
+ }
+ 
+ .text {
+@@ -96,7 +96,7 @@
+   flex-direction: column;
+   gap: 4px;
+   min-width: 0;
+-  padding-right: 48px;
++  padding-right: 0;
+ }
+ 
+ .label {
+@@ -388,7 +388,7 @@
+   }
+ 
+   .content {
+-    padding-top: 24px;
++    padding-top: 12px;
+     padding-left: 0;
+     padding-bottom: env(safe-area-inset-bottom);
+   }
+@@ -500,3 +500,344 @@
      max-width: 100%;
    }
  }
@@ -6111,7 +6183,7 @@ index d21b538..0b1183b 100644
 +
 +.compactSwitch {
 +  width: 44px;
-+  height: 24px;
++  height: 32px;
 +  padding: 0;
 +  border: 0;
 +  background: transparent;
@@ -6258,11 +6330,99 @@ index d21b538..0b1183b 100644
 +  align-items: center;
 +  gap: 8px;
 +}
++
++.settingsGroupHeading {
++  margin: 20px 0 4px;
++  color: var(--dsw-alias-label-primary);
++  font-size: 14px;
++  font-weight: 600;
++}
++
++.promptSettings {
++  display: grid;
++  gap: 12px;
++  padding-bottom: 12px;
++}
++
++.promptIntro {
++  margin: 4px 0 0;
++  color: var(--dsw-alias-label-tertiary);
++  font-size: 13px;
++  line-height: 1.55;
++}
++
++.promptField {
++  display: grid;
++  gap: 10px;
++  padding: 12px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 12px;
++}
++
++.promptFieldHead,
++.promptActions {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.promptFieldHead {
++  justify-content: space-between;
++  font-size: 14px;
++}
++
++.promptFieldHead label {
++  display: grid;
++  gap: 4px;
++  min-width: 0;
++}
++
++.promptTextarea {
++  box-sizing: border-box;
++  width: 100%;
++  min-height: 96px;
++  padding: 9px 11px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 8px;
++  background: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 13px;
++  line-height: 1.5;
++  resize: vertical;
++}
++
++.promptTextarea:read-only {
++  background: var(--dsw-alias-interactive-bg-hover);
++  color: var(--dsw-alias-label-secondary);
++}
++
++.promptTextarea:focus-visible {
++  outline: 2px solid var(--dsw-alias-button-primary-fill);
++  outline-offset: 1px;
++}
++
++.promptActions {
++  justify-content: flex-end;
++  flex-wrap: wrap;
++}
 diff --git a/src/components/settings/Settings.module.css.d.ts b/src/components/settings/Settings.module.css.d.ts
-index 0ca43d6..e60d3cc 100644
+index 0ca43d6..e09decf 100644
 --- a/src/components/settings/Settings.module.css.d.ts
 +++ b/src/components/settings/Settings.module.css.d.ts
-@@ -36,6 +36,33 @@ declare const styles: {
+@@ -1,4 +1,11 @@
+ declare const styles: {
++  readonly "promptActions": string;
++  readonly "promptTextarea": string;
++  readonly "promptFieldHead": string;
++  readonly "promptField": string;
++  readonly "promptIntro": string;
++  readonly "promptSettings": string;
++  readonly "settingsGroupHeading": string;
+   readonly "dialog": string;
+   readonly "dialogMain": string;
+   readonly "navigation": string;
+@@ -36,6 +43,33 @@ declare const styles: {
    readonly "importConfirmText": string;
    readonly "deleteConfirm": string;
    readonly "deleteActions": string;
@@ -6297,7 +6457,7 @@ index 0ca43d6..e60d3cc 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..7e882c9 100644
+index 8032733..a6003ed 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,15 @@
@@ -6317,7 +6477,7 @@ index 8032733..7e882c9 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +17,37 @@ import {
+@@ -15,9 +17,42 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -6340,11 +6500,14 @@ index 8032733..7e882c9 100644
 +  type CustomInstructionsConfig,
 +} from '../../services/chat/customInstructions.js'
 +import {
++  GENERATIVE_UI_SYSTEM_PROMPT,
++  REFINE_SYSTEM_PROMPT,
 +  loadGenerativeUi,
 +  saveGenerativeUi,
 +  type GenerativeUiConfig,
 +} from '../../services/chat/generativeUi.js'
 +import {
++  PYTHON_SANDBOX_SYSTEM_PROMPT,
 +  fetchSandboxStatus,
 +  loadPythonSandbox,
 +  savePythonSandbox,
@@ -6352,12 +6515,14 @@ index 8032733..7e882c9 100644
 +  type PythonSandboxConfig,
 +  type SandboxStatus,
 +} from '../../services/chat/pythonSandbox.js'
-+import { fetchPanelModels, loadSelectedModel, saveSelectedModel, type PanelModel } from '../../services/chat/models.js'
++import { PHASE1_PROGRESSIVE_PROMPT, PHASE2_DELIVERY_PROMPT } from '../../services/chat/progressiveVisual.js'
++import { WEB_SEARCH_SYSTEM_PROMPT } from '../../services/chat/webSearch.js'
++import { IDENTITY_PROMPT, RESPONSE_STYLE_PROMPT, readPrompt, savePrompt, type PromptId } from '../../services/chat/systemPrompts.js'
 +import { refreshSessionsFromDb, useChatStore } from '../../services/chat/store.js'
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +63,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +68,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -6365,15 +6530,16 @@ index 8032733..7e882c9 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +83,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +88,8 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
 +  { value: 'experimental', label: 'settingDialogAsideExperimentalOptionLabel', icon: <IconExperimentOutline16 /> },
++  { value: 'prompts', label: 'systemPromptSettings', icon: <IconSettingsOutline16 /> },
  ]
  
  const SettingsContent = ({
-@@ -62,11 +92,8 @@ const SettingsContent = ({
+@@ -62,11 +98,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -6385,7 +6551,7 @@ index 8032733..7e882c9 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +106,8 @@ const SettingsContent = ({
+@@ -79,7 +112,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -6395,19 +6561,21 @@ index 8032733..7e882c9 100644
              closeSettings()
            }
          }}
-@@ -107,9 +135,10 @@ const SettingsContent = ({
+@@ -107,9 +141,12 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
 +          ) : section === 'experimental' ? (
 +            <ExperimentalSettings />
++          ) : section === 'prompts' ? (
++            <SystemPromptSettings />
            ) : (
              <>
 -              <ApiKeyField editor={apiKeyEditor} />
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +156,6 @@ const SettingsContent = ({
+@@ -127,7 +164,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -6415,13 +6583,13 @@ index 8032733..7e882c9 100644
              </>
            )}
          </div>
-@@ -138,6 +166,814 @@ const SettingsContent = ({
+@@ -138,6 +174,795 @@ const SettingsContent = ({
    )
  }
  
 +/** 实验性功能：官网登录态、导出同步；入口仅在设置里，不改变聊天主流程。 */
 +const ExperimentalSettings = () => {
-+  const controlWidth = 88
++  const t = useTranslate()
 +  const [saved, setSaved] = useState<boolean | null>(null)
 +  const [account, setAccount] = useState<{ id?: string; name?: string; avatar?: string } | null>(null)
 +  const sourceRef = useRef<string | undefined>(undefined)
@@ -6690,7 +6858,6 @@ index 8032733..7e882c9 100644
 +              variant="dangerOutlined"
 +              size="m"
 +              className={styles.cellButton}
-+              style={{ width: controlWidth }}
 +              disabled={busy !== null}
 +              onClick={() => void run('clear')}
 +            >
@@ -6701,7 +6868,6 @@ index 8032733..7e882c9 100644
 +              variant="outlined"
 +              size="m"
 +              className={styles.cellButton}
-+              style={{ width: controlWidth }}
 +              disabled={busy !== null}
 +              onClick={() => void run('login')}
 +            >
@@ -6715,61 +6881,14 @@ index 8032733..7e882c9 100644
 +        description="自动把官网的新增聊天记录同步到本地插件"
 +        status={null}
 +        action={
-+          <button
-+            type="button"
-+            role="switch"
-+            aria-checked={autoSync}
-+            aria-label="自动增量同步官网聊天记录"
-+            onClick={() => {
-+              const next = !autoSync
++          <CompactSwitch
++            checked={autoSync}
++            label="自动增量同步官网聊天记录"
++            onToggle={(next) => {
 +              setAutoSync(next)
 +              setAutoSyncEnabled(next)
 +            }}
-+            style={{
-+              width: controlWidth,
-+              height: 'var(--ds-control-height-m)',
-+              padding: 0,
-+              border: 0,
-+              background: 'transparent',
-+              display: 'inline-flex',
-+              alignItems: 'center',
-+              justifyContent: 'flex-start',
-+              flexShrink: 0,
-+              cursor: 'pointer',
-+            }}
-+          >
-+            <span
-+              aria-hidden
-+              style={{
-+                position: 'relative',
-+                display: 'block',
-+                width: controlWidth,
-+                height: 32,
-+                borderRadius: 999,
-+                background: autoSync
-+                  ? 'var(--dsw-alias-button-primary-fill)'
-+                  : 'var(--dsw-alias-border-l2)',
-+                boxShadow: autoSync
-+                  ? 'inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-button-primary-fill) 72%, #000)'
-+                  : 'inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l2) 72%, #000)',
-+                transition: 'background .18s ease, box-shadow .18s ease',
-+              }}
-+            >
-+              <span
-+                style={{
-+                  position: 'absolute',
-+                  top: 3,
-+                  left: autoSync ? controlWidth - 49 : 3,
-+                  width: 46,
-+                  height: 26,
-+                  borderRadius: 13,
-+                  background: '#fff',
-+                  boxShadow: '0 1px 3px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.03)',
-+                  transition: 'left .2s cubic-bezier(.2,0,0,1)',
-+                }}
-+              />
-+            </span>
-+          </button>
++          />
 +        }
 +      />
 +      <SettingCell
@@ -6781,7 +6900,6 @@ index 8032733..7e882c9 100644
 +            variant="outlined"
 +            size="m"
 +            className={styles.cellButton}
-+            style={{ width: controlWidth }}
 +            disabled={busy !== null || syncQueued || saved !== true}
 +            onClick={requestSync}
 +          >
@@ -6789,7 +6907,7 @@ index 8032733..7e882c9 100644
 +          </Button>
 +        }
 +      />
-+      <ModelSetting />
++      <h3 className={styles.settingsGroupHeading}>{t('chatFeatureSettings')}</h3>
 +      <CustomInstructionsSetting />
 +      <GenerativeUiSetting />
 +      <PythonSandboxSetting />
@@ -6803,7 +6921,6 @@ index 8032733..7e882c9 100644
 +              variant="outlined"
 +              size="m"
 +              className={styles.cellButton}
-+              style={{ width: controlWidth }}
 +              disabled={busy !== null}
 +              onClick={() => setConflictOpen(true)}
 +            >
@@ -6894,6 +7011,80 @@ index 8032733..7e882c9 100644
 +  )
 +}
 +
++const promptSettings: { id: PromptId; label: TranslationKey; hint: TranslationKey; text: string }[] = [
++  { id: 'identity', label: 'promptIdentity', hint: 'promptIdentityHint', text: IDENTITY_PROMPT },
++  { id: 'style', label: 'promptStyle', hint: 'promptStyleHint', text: RESPONSE_STYLE_PROMPT },
++  { id: 'interactive', label: 'promptInteractive', hint: 'promptInteractiveHint', text: GENERATIVE_UI_SYSTEM_PROMPT },
++  { id: 'visualPlanning', label: 'promptVisualPlanning', hint: 'promptVisualPlanningHint', text: PHASE1_PROGRESSIVE_PROMPT },
++  { id: 'visualDelivery', label: 'promptVisualDelivery', hint: 'promptVisualDeliveryHint', text: PHASE2_DELIVERY_PROMPT },
++  { id: 'refine', label: 'promptRefine', hint: 'promptRefineHint', text: REFINE_SYSTEM_PROMPT },
++  { id: 'python', label: 'promptPython', hint: 'promptPythonHint', text: PYTHON_SANDBOX_SYSTEM_PROMPT },
++  { id: 'search', label: 'promptSearch', hint: 'promptSearchHint', text: WEB_SEARCH_SYSTEM_PROMPT },
++]
++
++const SystemPromptSettings = () => {
++  const t = useTranslate()
++  return (
++    <div className={styles.promptSettings}>
++      <p className={styles.promptIntro}>{t('promptSettingsIntro')}</p>
++      {promptSettings.map((item) => <PromptField key={item.id} item={item} />)}
++    </div>
++  )
++}
++
++const PromptField = ({ item }: { item: (typeof promptSettings)[number] }) => {
++  const t = useTranslate()
++  const [value, setValue] = useState(() => readPrompt(item.id, item.text))
++  const [draft, setDraft] = useState<string | null>(null)
++  const [saveError, setSaveError] = useState(false)
++  const editor = useRef<HTMLTextAreaElement>(null)
++  const editing = draft !== null
++  useEffect(() => {
++    if (editing) editor.current?.focus()
++  }, [editing])
++  const save = () => {
++    if (draft === null) return
++    if (!savePrompt(item.id, draft === item.text ? null : draft)) {
++      setSaveError(true)
++      return
++    }
++    setValue(readPrompt(item.id, item.text))
++    setDraft(null)
++    setSaveError(false)
++  }
++  return (
++    <section className={styles.promptField}>
++      <div className={styles.promptFieldHead}>
++        <label htmlFor={`system-prompt-${item.id}`}>
++          <strong>{t(item.label)}</strong>
++          <span className={styles.description}>{t(item.hint)}</span>
++        </label>
++        {!editing ? (
++          <Button variant="outlined" size="s" onClick={() => setDraft(value)}>{t('promptEdit')}</Button>
++        ) : null}
++      </div>
++      <textarea
++        ref={editor}
++        id={`system-prompt-${item.id}`}
++        className={styles.promptTextarea}
++        rows={4}
++        readOnly={!editing}
++        value={draft ?? value}
++        onChange={(event) => setDraft(event.currentTarget.value)}
++        spellCheck={false}
++      />
++      {editing ? (
++        <div className={styles.promptActions}>
++          <Button variant="outlined" size="s" onClick={() => setDraft(item.text)}>{t('promptRestore')}</Button>
++          <Button variant="outlined" size="s" onClick={() => { setDraft(null); setSaveError(false) }}>{t('cancel')}</Button>
++          <Button variant="primary" size="s" onClick={save}>{t('promptSave')}</Button>
++        </div>
++      ) : null}
++      {saveError ? <p role="alert" className={styles.error}>{t('promptSaveFailed')}</p> : null}
++    </section>
++  )
++}
++
 +/** 紧凑开关：用于实验性功能行内与二级弹窗。 */
 +const CompactSwitch = ({
 +  checked,
@@ -6922,48 +7113,6 @@ index 8032733..7e882c9 100644
 +    </span>
 +  </button>
 +)
-+
-+/** 实验性功能：Python 计算沙箱开关与本机环境状态探测。 */
-+/** 模型选择：目录来自宿主转发的 DSH 模型列表。 */
-+const ModelSetting = () => {
-+  const [models, setModels] = useState<PanelModel[]>([])
-+  const [selected, setSelected] = useState(() => loadSelectedModel())
-+  useEffect(() => {
-+    let active = true
-+    void fetchPanelModels().then((list) => {
-+      if (active) setModels(list)
-+    })
-+    return () => {
-+      active = false
-+    }
-+  }, [])
-+  const options = models.some((model) => model.ref === selected)
-+    ? models
-+    : [{ ref: selected, provider: '', id: selected, name: selected }, ...models]
-+  return (
-+    <SettingCell
-+      label="模型"
-+      description={models.length === 0 ? '正在读取 DSH 的模型列表…' : `来自 DSH 模型设置 · ${models.length} 个可用`}
-+      status={null}
-+      action={
-+        <select
-+          value={selected}
-+          onChange={(event) => {
-+            saveSelectedModel(event.target.value)
-+            setSelected(event.target.value)
-+          }}
-+          style={{ maxWidth: 220 }}
-+        >
-+          {options.map((model) => (
-+            <option key={model.ref} value={model.ref}>
-+              {model.name}
-+            </option>
-+          ))}
-+        </select>
-+      }
-+    />
-+  )
-+}
 +
 +const PythonSandboxSetting = () => {
 +  const [config, setConfig] = useState<PythonSandboxConfig>(() => loadPythonSandbox())
@@ -7112,11 +7261,6 @@ index 8032733..7e882c9 100644
 +        status={null}
 +        action={
 +          <div className={styles.customInstructionsRowActions}>
-+            <CompactSwitch
-+              checked={config.enabled}
-+              label="启用自定义指令"
-+              onToggle={toggleEnabled}
-+            />
 +            <Button
 +              variant="outlined"
 +              size="m"
@@ -7125,6 +7269,11 @@ index 8032733..7e882c9 100644
 +            >
 +              编辑
 +            </Button>
++            <CompactSwitch
++              checked={config.enabled}
++              label="启用自定义指令"
++              onToggle={toggleEnabled}
++            />
 +          </div>
 +        }
 +      />
@@ -7230,7 +7379,7 @@ index 8032733..7e882c9 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1254,7 @@ const SettingCell = ({
+@@ -418,7 +1243,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -7239,7 +7388,7 @@ index 8032733..7e882c9 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1278,17 @@ const SettingCell = ({
+@@ -442,7 +1267,17 @@ const SettingCell = ({
    )
  }
  
@@ -7258,7 +7407,7 @@ index 8032733..7e882c9 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1302,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1291,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -7276,7 +7425,7 @@ index 8032733..7e882c9 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1323,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1312,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -7287,13 +7436,13 @@ index 8032733..7e882c9 100644
      confirm,
    }
  }
-@@ -608,3 +1450,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1439,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
 +
 diff --git a/src/components/settings/settingsDialogState.ts b/src/components/settings/settingsDialogState.ts
-index 8435577..854a91f 100644
+index 8435577..144e1aa 100644
 --- a/src/components/settings/settingsDialogState.ts
 +++ b/src/components/settings/settingsDialogState.ts
 @@ -1,8 +1,8 @@
@@ -7303,7 +7452,7 @@ index 8435577..854a91f 100644
 -/** 设置弹窗的分组：通用设置 / 数据管理 */
 -export type SettingsSection = 'general' | 'data'
 +/** 设置弹窗的分组：通用设置 / 数据管理 / 实验性功能 */
-+export type SettingsSection = 'general' | 'data' | 'experimental'
++export type SettingsSection = 'general' | 'data' | 'experimental' | 'prompts'
  
  /** 设置弹窗：侧边栏底部、没有 API Key 时的操作与 401 提示都可以打开；section 为打开时选中的分组 */
  export const useSettingsDialog = create(() => ({
@@ -8871,10 +9020,37 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..f6c1647 100644
+index 2d49027..ba9df1f 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
-@@ -5,6 +5,10 @@ export const en = {
+@@ -1,10 +1,37 @@
+ import type { zh } from './zh.js'
+ 
+ export const en = {
++  systemPromptSettings: 'System prompts',
++  chatFeatureSettings: 'Chat features',
++  promptSettingsIntro: 'These are the prompts GPTChat sends. Saved edits apply to future requests on this device. DeepSeek manages its server-side prompts.',
++  promptIdentity: 'Base system prompt',
++  promptIdentityHint: 'Used in chat, title generation, and visual requests.',
++  promptStyle: 'Answer style',
++  promptStyleHint: 'Used in chat when interactive views are enabled.',
++  promptInteractive: 'Interactive views',
++  promptInteractiveHint: 'Used when generating, staging, or refining interactive content.',
++  promptVisualPlanning: 'Staged visuals · Answer',
++  promptVisualPlanningHint: 'Used for the written solution and the visual brief.',
++  promptVisualDelivery: 'Staged visuals · Generation',
++  promptVisualDeliveryHint: 'Used to generate requested visual components and retry failed ones.',
++  promptRefine: 'Visual refinement',
++  promptRefineHint: 'Sent when you refine a visual.',
++  promptPython: 'Python calculation',
++  promptPythonHint: 'Sent when the Python tool is enabled and available.',
++  promptSearch: 'Web search',
++  promptSearchHint: 'Sent when web search is enabled.',
++  promptEdit: 'Edit',
++  promptRestore: 'Restore default',
++  promptSave: 'Save',
++  promptSaveFailed: 'The prompt could not be saved on this device.',
+   welcomeMessageChat250808: 'How can I help you?',
    contentCaveat: 'AI-generated, for reference only',
    expandSiderbarButton: 'Open sidebar',
    collapseSiderbarButton: 'Close sidebar',
@@ -8885,7 +9061,7 @@ index 2d49027..f6c1647 100644
    newChat: 'New chat',
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
-@@ -14,19 +18,36 @@ export const en = {
+@@ -14,19 +41,36 @@ export const en = {
      'Chats or attachments have not been saved locally. Retry before closing this page.',
    sessionDeleteFailed: 'Unable to delete this chat. Please try again.',
    settings: 'Settings',
@@ -8923,7 +9099,7 @@ index 2d49027..f6c1647 100644
    copy: 'Copy',
    copied: 'Copied',
    copyFailed: 'Copy failed. Please long-press or select the text to copy.',
-@@ -42,12 +63,30 @@ export const en = {
+@@ -42,12 +86,30 @@ export const en = {
    previousVersion: 'Previous version',
    nextVersion: 'Next version',
    searchResult: 'Search results',
@@ -8954,7 +9130,7 @@ index 2d49027..f6c1647 100644
    toolSearchIntro: 'Searching for',
    messageSearching: 'Searching...',
    imageSearching: 'Searching by image...',
-@@ -69,11 +108,30 @@ export const en = {
+@@ -69,11 +131,30 @@ export const en = {
    toolFindFailTooltip: 'No related content found',
    readingLink: 'Reading',
    commonNetworkErrorToast: 'Network Error. Please check your network status.',
@@ -8985,7 +9161,7 @@ index 2d49027..f6c1647 100644
    unknownError: 'Unknown error',
    replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
    messageThinkDuration: 'Thought for {count} second',
-@@ -99,6 +157,7 @@ export const en = {
+@@ -99,6 +180,7 @@ export const en = {
    settingsLocationRegion: 'Select country or region',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
@@ -8993,7 +9169,7 @@ index 2d49027..f6c1647 100644
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
    avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
    avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
-@@ -119,8 +178,10 @@ export const en = {
+@@ -119,8 +201,10 @@ export const en = {
      'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
    historyImportedOne: 'Imported 1 chat',
    historyImported: 'Imported {count} chats',
@@ -9006,7 +9182,7 @@ index 2d49027..f6c1647 100644
    historyExportFailed: 'Export failed: {message}',
    exportAllLabel: 'Export all chats',
    historyExportDescription:
-@@ -147,6 +208,9 @@ export const en = {
+@@ -147,6 +231,9 @@ export const en = {
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
@@ -9016,7 +9192,7 @@ index 2d49027..f6c1647 100644
    uploadFileStatusUploading: 'Uploading...',
    uploadServerBusy: 'Server busy',
    uploadParseFailed: 'Parsing failed',
-@@ -154,7 +218,11 @@ export const en = {
+@@ -154,7 +241,11 @@ export const en = {
    uploadStorageLimit: 'Uploaded file storage limit reached ({limit} GB). ',
    uploadDeleteFiles: 'Delete files',
    dragFileToUpload: 'Drop files here to upload',
@@ -9029,7 +9205,7 @@ index 2d49027..f6c1647 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -174,8 +242,35 @@ export const en = {
+@@ -174,8 +265,35 @@ export const en = {
    ttsStop: 'Stop reading',
    ttsUnavailable: 'This answer cannot be read aloud right now',
    ttsFailed: 'Failed to read aloud. Please try again later.',
@@ -9066,10 +9242,35 @@ index 2d49027..f6c1647 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..794bbaa 100644
+index d99f058..373c58f 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
-@@ -3,6 +3,10 @@ export const zh = {
+@@ -1,8 +1,35 @@
+ export const zh = {
++  systemPromptSettings: '系统提示词',
++  chatFeatureSettings: '聊天功能',
++  promptSettingsIntro: '这里显示 GPTChat 发送的提示词。修改保存在本机，保存后用于后续请求。DeepSeek 服务端提示词由官网管理。',
++  promptIdentity: '基础系统提示词',
++  promptIdentityHint: '用于聊天、生成标题和绘图请求。',
++  promptStyle: '答题风格',
++  promptStyleHint: '交互视图开启时用于聊天正文。',
++  promptInteractive: '交互视图',
++  promptInteractiveHint: '用于直接生成交互内容、独立出图和图形精修。',
++  promptVisualPlanning: '分段出图 · 文字解答',
++  promptVisualPlanningHint: '用于需要分段出图的文字解答和绘图交接。',
++  promptVisualDelivery: '分段出图 · 图形生成',
++  promptVisualDeliveryHint: '用于按图规生成组件和重试出图。',
++  promptRefine: '图形精修',
++  promptRefineHint: '点击图形的「精修」时发送。',
++  promptPython: 'Python 计算',
++  promptPythonHint: '计算沙箱可用且请求已启用 Python 工具时发送。',
++  promptSearch: '智能搜索',
++  promptSearchHint: '开启智能搜索时发送。',
++  promptEdit: '编辑',
++  promptRestore: '恢复默认',
++  promptSave: '保存',
++  promptSaveFailed: '提示词未能保存到本机。',
+   welcomeMessageChat250808: '今天有什么可以帮到你？',
    contentCaveat: '内容由 AI 生成，请仔细甄别',
    expandSiderbarButton: '打开边栏',
    collapseSiderbarButton: '收起边栏',
@@ -9080,7 +9281,7 @@ index d99f058..794bbaa 100644
    newChat: '开启新对话',
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
-@@ -11,18 +15,35 @@ export const zh = {
+@@ -11,18 +38,35 @@ export const zh = {
    sessionSaveFailed: '对话或附件尚未保存到本机，关闭页面可能丢失，请重试',
    sessionDeleteFailed: '删除对话失败，请重试',
    settings: '设置',
@@ -9117,7 +9318,7 @@ index d99f058..794bbaa 100644
    copy: '复制',
    copied: '已复制',
    copyFailed: '复制失败，请长按或选中文本后复制',
-@@ -38,12 +59,30 @@ export const zh = {
+@@ -38,12 +82,30 @@ export const zh = {
    previousVersion: '上一个版本',
    nextVersion: '下一个版本',
    searchResult: '搜索结果',
@@ -9148,7 +9349,7 @@ index d99f058..794bbaa 100644
    toolSearchIntro: '搜索',
    messageSearching: '搜索中...',
    imageSearching: '图像搜索中...',
-@@ -66,9 +105,28 @@ export const zh = {
+@@ -66,9 +128,28 @@ export const zh = {
    readingLink: '正在阅读',
    commonNetworkErrorToast: '网络异常，请检查你的网络状况',
    replyInvalidApiKey: 'API Key 无效或已被删除，请更换后重试',
@@ -9177,7 +9378,7 @@ index d99f058..794bbaa 100644
    unknownError: '未知错误',
    replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
    messageThinkDuration: '已思考（用时 {count} 秒）',
-@@ -94,6 +152,7 @@ export const zh = {
+@@ -94,6 +175,7 @@ export const zh = {
    settingsLocationRegion: '请选择国家或地区',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
@@ -9185,7 +9386,7 @@ index d99f058..794bbaa 100644
    avatarMenuSettingsDialogThemeItemLabel: '主题',
    avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
    avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
-@@ -112,8 +171,10 @@ export const zh = {
+@@ -112,8 +194,10 @@ export const zh = {
    historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
    historyImportedOne: '已导入 1 个对话',
    historyImported: '已导入 {count} 个对话',
@@ -9198,7 +9399,7 @@ index d99f058..794bbaa 100644
    historyExportFailed: '导出失败：{message}',
    exportAllLabel: '导出所有历史对话',
    historyExportDescription:
-@@ -130,7 +191,7 @@ export const zh = {
+@@ -130,7 +214,7 @@ export const zh = {
      '上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。',
    uploadFileStatusFailed: '上传失败',
    uploadRetry: '{message}，点击重试',
@@ -9207,7 +9408,7 @@ index d99f058..794bbaa 100644
    deactivatedThinkTooltip: '先思考后回答，解决推理问题',
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
-@@ -139,6 +200,9 @@ export const zh = {
+@@ -139,6 +223,9 @@ export const zh = {
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
@@ -9217,7 +9418,7 @@ index d99f058..794bbaa 100644
    uploadFileStatusUploading: '上传中...',
    uploadServerBusy: '服务器繁忙',
    uploadParseFailed: '解析失败',
-@@ -146,7 +210,11 @@ export const zh = {
+@@ -146,7 +233,11 @@ export const zh = {
    uploadStorageLimit: '已上传文件占用空间达到上限（{limit}GB），可 ',
    uploadDeleteFiles: '删除文件',
    dragFileToUpload: '文件拖动到此处即可上传',
@@ -9230,7 +9431,7 @@ index d99f058..794bbaa 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
-@@ -165,7 +233,33 @@ export const zh = {
+@@ -165,7 +256,33 @@ export const zh = {
    ttsStop: '停止朗读',
    ttsUnavailable: '这条回答暂时无法朗读',
    ttsFailed: '朗读失败，请稍后再试',
@@ -9278,18 +9479,10 @@ index 91df5f9..0a812a9 100644
    <body>
      <div id="root"></div>
 diff --git a/src/services/api/client.ts b/src/services/api/client.ts
-index 5f6883c..324a739 100644
+index 5f6883c..1e03145 100644
 --- a/src/services/api/client.ts
 +++ b/src/services/api/client.ts
-@@ -2,6 +2,7 @@ import { translate, type TranslationMessage } from '../../i18n/index.js'
- import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
- import { readMessageEvent } from './parseEvent.js'
- import { readServerSentEvents } from './sse.js'
-+import { chatSessionId } from '../chat/models.js'
- import type {
-   ApiErrorBody,
-   CreateMessageRequest,
-@@ -35,7 +36,9 @@ export class ApiError extends Error {
+@@ -35,7 +35,9 @@ export class ApiError extends Error {
    constructor(
      readonly kind: ApiErrorKind,
      message: string | TranslationMessage,
@@ -9300,7 +9493,7 @@ index 5f6883c..324a739 100644
    ) {
      super(typeof message === 'string' ? message : translate(message.key, message.params))
      this.name = 'ApiError'
-@@ -56,15 +59,17 @@ const readErrorResponse = async (
+@@ -56,15 +58,17 @@ const readErrorResponse = async (
  ): Promise<ApiError> => {
    const text = await response.text().catch(() => '')
    let message = text || fallback
@@ -9319,16 +9512,15 @@ index 5f6883c..324a739 100644
  }
  
  export const request = async (url: string, init: RequestInit): Promise<Response> => {
-@@ -86,6 +91,8 @@ export const request = async (url: string, init: RequestInit): Promise<Response>
+@@ -86,6 +90,7 @@ export const request = async (url: string, init: RequestInit): Promise<Response>
  const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string> => ({
    // DeepSeek 兼容接口的鉴权方式，也可使用 Authorization: Bearer。
    'x-api-key': apiKey,
 +  // 网关按会话路由；官方端点忽略这个头。
-+  'x-dsh-chat-session': chatSessionId(),
    // Files API 和通过 file_id 引用图片时必传；纯文本聊天无需携带。
    ...(beta ? { 'anthropic-beta': FILES_BETA } : {}),
  })
-@@ -101,26 +108,35 @@ export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promis
+@@ -101,26 +106,35 @@ export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promis
  
  /**
   * POST /anthropic/v1/files 上传附件（不设过期时间，会话里的历史附件一直可用）。
@@ -9371,7 +9563,7 @@ index 5f6883c..324a739 100644
  }
  
  /** DELETE /anthropic/v1/files/{file_id} */
-@@ -171,7 +187,12 @@ export async function* streamMessage(
+@@ -171,7 +185,12 @@ export async function* streamMessage(
        }
      }
      if (isErrorBody(payload)) {
@@ -10936,10 +11128,10 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..d663122
+index 0000000..6361ffc
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,189 @@
 +/**
 + * 实验性功能：Generative UI（生成式交互界面与矢量图）。
 + * - ```svg：白板风格矢量示意图，支持流式「一笔一画」实时渲染；
@@ -11037,20 +11229,22 @@ index 0000000..d663122
 +
 +export const appendGenerativeUiPrompt = (
 +  baseSystem: string | undefined,
-+  config: GenerativeUiConfig
++  config: GenerativeUiConfig,
++  prompt = GENERATIVE_UI_SYSTEM_PROMPT
 +): string | undefined => {
 +  if (!config.enabled) {
 +    return baseSystem
 +  }
-+  return baseSystem
-+    ? `${baseSystem}\n\n${GENERATIVE_UI_SYSTEM_PROMPT}`
-+    : GENERATIVE_UI_SYSTEM_PROMPT
++  return [baseSystem, prompt].filter(Boolean).join('\n\n') || undefined
 +}
 +
 +export const resolveGenerativeUiPrompt = (
 +  baseSystem: string | undefined,
 +  storage: StorageLike | undefined = defaultStorage()
 +): string | undefined => appendGenerativeUiPrompt(baseSystem, loadGenerativeUi(storage))
++
++export const REFINE_SYSTEM_PROMPT =
++  '核查当前图形表达的数学或物理结论，逐项检查方向、坐标、几何和参数关系。改善布局与可读性，保持正文中已经确认的数值和公式。'
 +
 +/** 构建「一键深度精修」提示词：仅针对当前这张图做物理/数学核查与高质量重绘。 */
 +export const buildRefineWidgetPrompt = ({
@@ -11072,7 +11266,6 @@ index 0000000..d663122
 +      : '2. **精准重构**：优先用 `DSUI.scene`/`lab`/`plot`/`diagram` 精简实现；关键点复用常量，同一矢量不重复画，能 2D 不 3D，3D 避开正对镜头视线，标签用 Unicode、公式放 `eq`。'
 +  const parts = [
 +    `核查并高质量重绘下方图形（只输出一个完整 \`\`\`${targetLang} 代码块，不写解释）：`,
-+    '1. **科学精准**：逐项核验矢量方向、右手定则/叉乘、坐标与几何关系，修正概念或符号错误。',
 +    layoutRule,
 +  ]
 +  if (question) {
@@ -11481,74 +11674,20 @@ index f7aae72..6631ab0 100644
    const images = new Map<string, string>()
 diff --git a/src/services/chat/models.ts b/src/services/chat/models.ts
 new file mode 100644
-index 0000000..1dcbef0
+index 0000000..277a25d
 --- /dev/null
 +++ b/src/services/chat/models.ts
-@@ -0,0 +1,56 @@
-+/**
-+ * 模型选择：目录来自宿主 `/webchat/api/models`（DSH 的 provider 目录），
-+ * 选择保存在 localStorage。请求里用 `provider/model` 标识，宿主据此选择转发落点。
-+ */
-+
-+export type PanelModel = {
-+  ref: string
-+  provider: string
-+  id: string
-+  name: string
-+}
-+
-+const MODEL_KEY = 'chat-demo:model'
-+const SESSION_KEY = 'chat-demo:session-id'
-+export const DEFAULT_MODEL_REF = 'deepseek-flash'
-+
-+export const loadSelectedModel = (): string => {
-+  try {
-+    const value = localStorage.getItem(MODEL_KEY)
-+    return value !== null && value.trim() !== '' ? value : DEFAULT_MODEL_REF
-+  } catch {
-+    return DEFAULT_MODEL_REF
-+  }
-+}
-+
-+export const saveSelectedModel = (ref: string): void => {
-+  try {
-+    localStorage.setItem(MODEL_KEY, ref)
-+  } catch {
-+    // 无痕或存储受限时忽略
-+  }
-+}
-+
-+export const fetchPanelModels = async (): Promise<PanelModel[]> => {
-+  try {
-+    const response = await fetch('/webchat/api/models', { cache: 'no-store' })
-+    if (!response.ok) return []
-+    const data = (await response.json()) as { models?: PanelModel[] }
-+    return Array.isArray(data.models) ? data.models : []
-+  } catch {
-+    return []
-+  }
-+}
-+
-+/** 网关按会话路由；同一标签页内的请求共用一个标识。 */
-+export const chatSessionId = (): string => {
-+  try {
-+    const existing = sessionStorage.getItem(SESSION_KEY)
-+    if (existing !== null && existing !== '') return existing
-+    const created = Math.random().toString(36).slice(2) + Date.now().toString(36)
-+    sessionStorage.setItem(SESSION_KEY, created)
-+    return created
-+  } catch {
-+    return ''
-+  }
-+}
+@@ -0,0 +1 @@
++export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..3c6dc59
+index 0000000..d83e630
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,812 @@
+@@ -0,0 +1,816 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
-+import { appendGenerativeUiPrompt } from './generativeUi.js'
++import { appendGenerativeUiPrompt, GENERATIVE_UI_SYSTEM_PROMPT } from './generativeUi.js'
++import { readPrompt } from './systemPrompts.js'
 +import { buildSvgDataUri, extractStreamingSvg } from '../markdown/generativeUiRunner.js'
 +
 +export type VisualArtifactKind = 'svg' | 'ui' | 'mermaid'
@@ -12002,7 +12141,10 @@ index 0000000..3c6dc59
 +    targetIds && targetIds.length > 0
 +      ? spec.items.filter((item) => targetIds.includes(item.id))
 +      : spec.items
-+  const system = `${appendGenerativeUiPrompt(baseSystem, { enabled: true }) ?? baseSystem}\n\n${PHASE2_DELIVERY_PROMPT}`
++  const system = [
++    appendGenerativeUiPrompt(baseSystem, { enabled: true }, readPrompt('interactive', GENERATIVE_UI_SYSTEM_PROMPT)),
++    readPrompt('visualDelivery', PHASE2_DELIVERY_PROMPT),
++  ].filter(Boolean).join('\n\n')
 +  const userContent = [
 +    '根据原题、已确认正文与图规生成目标组件：',
 +    '',
@@ -13384,16 +13526,16 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..d46dc6f 100644
+index 4e37a75..a0ee4c2 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -3,16 +3,59 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+@@ -3,16 +3,60 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
  import { createId } from '../../utils/id.js'
  import { ApiError, streamMessage } from '../api/client.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
 -import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
-+import { loadSelectedModel } from './models.js'
-+import { loadFile } from './db.js'
++import { DEFAULT_MODEL } from './models.js'
++import { composeChatSystemPrompt, getSystemPrompt, readPrompt } from './systemPrompts.js'
 +import {
 +  extractFileIds,
 +  getFileErrorCode,
@@ -13418,10 +13560,11 @@ index 4e37a75..d46dc6f 100644
 +import { resolveSystemPrompt } from './customInstructions.js'
 +import {
 +  appendGenerativeUiPrompt,
++  GENERATIVE_UI_SYSTEM_PROMPT,
++  REFINE_SYSTEM_PROMPT,
 +  buildRefineWidgetPrompt,
 +  extractRefinedCodeBlock,
 +  loadGenerativeUi,
-+  resolveGenerativeUiPrompt,
 +  rewriteCodeFence,
 +} from './generativeUi.js'
 +import {
@@ -13448,7 +13591,7 @@ index 4e37a75..d46dc6f 100644
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,13 +65,35 @@ import {
+@@ -22,13 +66,35 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -13467,7 +13610,7 @@ index 4e37a75..d46dc6f 100644
 +import {
 +  WEB_SEARCH_TOOL,
 +  WEB_SEARCH_TOOL_NAME,
-+  appendWebSearchPrompt,
++  WEB_SEARCH_SYSTEM_PROMPT,
 +  execWebSearch,
 +  formatSearchToolResult,
 +} from './webSearch.js'
@@ -13475,7 +13618,7 @@ index 4e37a75..d46dc6f 100644
 +  MAX_TOOL_ROUNDS,
 +  RUN_PYTHON_TOOL,
 +  RUN_PYTHON_TOOL_NAME,
-+  appendPythonSandboxPrompt,
++  PYTHON_SANDBOX_SYSTEM_PROMPT,
 +  execPythonSandbox,
 +  fetchSandboxStatus,
 +  formatSandboxToolResult,
@@ -13484,24 +13627,14 @@ index 4e37a75..d46dc6f 100644
  import {
    toSessionSummary,
    type AssistantMessage,
-@@ -39,32 +104,38 @@ import {
+@@ -39,32 +105,26 @@ import {
    type UserMessage,
  } from './types.js'
  
 -/** deepseek-flash 同时支持深度思考与图片输入 */
 -const MODEL: ChatModel = 'deepseek-flash'
-+/** 默认模型；用户在设置里选择后以本地保存的选择为准。 */
-+const currentModel = (): ChatModel => loadSelectedModel()
- /** 所有生成请求统一携带的助手身份说明 */
- const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
-+/** 主对话回答风格要求 */
-+const RESPONSE_STYLE_PROMPT = [
-+  '【表达风格】',
-+  '- 结论先行：首段直给核心结论，再按逻辑展开推导或解释；不写“接下来我将…”等过渡套话，不重复总结。',
-+  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。',
-+  '- 公式排版：独立公式用 `$$...$$`，行内分式/积分/求和/极限统一用 `\\dfrac` 或 `\\displaystyle` 大号显示。',
-+  '- 可视化优先：空间几何、多步流程或参数联动优先配图/交互组件，不画装饰性配图。',
-+].join('\n')
+-/** 所有生成请求统一携带的助手身份说明 */
+-const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
  /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
  const SESSION_CACHE_LIMIT = 5
 -/** 安全审核固定开启，所有请求都走扩展模式 */
@@ -13537,7 +13670,7 @@ index 4e37a75..d46dc6f 100644
  
  type ChatState = {
    ready: boolean
-@@ -104,6 +175,23 @@ const getSession = (id: string) => {
+@@ -104,6 +164,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -13561,7 +13694,7 @@ index 4e37a75..d46dc6f 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +204,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +193,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -13576,7 +13709,7 @@ index 4e37a75..d46dc6f 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +282,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +271,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -13585,7 +13718,7 @@ index 4e37a75..d46dc6f 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -195,7 +291,7 @@ const persist = (sessionId: string) => {
+@@ -195,7 +280,7 @@ const persist = (sessionId: string) => {
      }
      const epoch = historyEpoch
      const files = pendingFiles.get(sessionId)
@@ -13594,7 +13727,7 @@ index 4e37a75..d46dc6f 100644
        .saveSession(session, files)
        .then(() => {
          if (epoch !== historyEpoch || !getSession(sessionId)) {
-@@ -214,7 +310,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +299,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -13618,7 +13751,7 @@ index 4e37a75..d46dc6f 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -223,11 +334,17 @@ const persist = (sessionId: string) => {
+@@ -223,11 +323,17 @@ const persist = (sessionId: string) => {
          }
        })
    }
@@ -13638,28 +13771,11 @@ index 4e37a75..d46dc6f 100644
    }
  }
  
-@@ -260,14 +377,31 @@ export const bindChatPersistence = () => {
+@@ -260,14 +366,14 @@ export const bindChatPersistence = () => {
    }
  }
  
 -/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
-+const blobToBase64 = async (blob: Blob): Promise<string> => {
-+  const bytes = new Uint8Array(await blob.arrayBuffer())
-+  let binary = ''
-+  const chunk = 0x8000
-+  for (let index = 0; index < bytes.length; index += chunk) {
-+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
-+  }
-+  return btoa(binary)
-+}
-+
-+/** 网关模型用：把本地原件内联成 base64。 */
-+const loadInlineFile = async (file: FileAttachment): Promise<{ media_type: string; data: string } | null> => {
-+  const blob = await loadFile(file.id)
-+  if (!blob) return null
-+  return { media_type: blob.type || file.mimeType, data: await blobToBase64(blob) }
-+}
-+
 +/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制联网搜索工具。 */
  const createReply = (): AssistantMessage => {
    const { thinking, search } = useSettings.getState()
@@ -13668,11 +13784,11 @@ index 4e37a75..d46dc6f 100644
      role: 'assistant',
      createdAt: Date.now(),
 -    model: MODEL,
-+    model: currentModel(),
++    model: DEFAULT_MODEL,
      thinking,
      search,
      prefix: true,
-@@ -278,20 +412,291 @@ const createReply = (): AssistantMessage => {
+@@ -278,20 +384,291 @@ const createReply = (): AssistantMessage => {
  
  /** 仍在生成中的回复（页面关闭或导出时未结束）按「已停止」处理 */
  const settleInterrupted = (session: Session): Session => {
@@ -13974,7 +14090,7 @@ index 4e37a75..d46dc6f 100644
    }
  }
  
-@@ -306,6 +711,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +683,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -13982,7 +14098,7 @@ index 4e37a75..d46dc6f 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -339,7 +745,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -339,7 +717,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
    sessionLoads.set(id, load)
    load.promise = (async () => {
      try {
@@ -14004,7 +14120,7 @@ index 4e37a75..d46dc6f 100644
        if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
          return
        }
-@@ -350,13 +769,14 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -350,13 +741,14 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
        if (!stored) {
          throw new Error(`Session ${id} is missing from local storage`)
        }
@@ -14022,7 +14138,7 @@ index 4e37a75..d46dc6f 100644
        }
        trimSessionCache()
      } catch (error) {
-@@ -423,6 +843,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +815,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -14030,7 +14146,7 @@ index 4e37a75..d46dc6f 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +884,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +856,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -14105,7 +14221,7 @@ index 4e37a75..d46dc6f 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +960,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +932,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -14215,7 +14331,7 @@ index 4e37a75..d46dc6f 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -546,7 +1124,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
+@@ -546,7 +1096,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
    }
  }
  
@@ -14250,7 +14366,7 @@ index 4e37a75..d46dc6f 100644
  
  /**
   * 提交指定会话的最新草稿；null 表示新建会话。
-@@ -561,6 +1165,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1137,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -14269,7 +14385,7 @@ index 4e37a75..d46dc6f 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1211,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1183,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -14278,7 +14394,7 @@ index 4e37a75..d46dc6f 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1220,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1192,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -14286,7 +14402,7 @@ index 4e37a75..d46dc6f 100644
      })),
      createdAt: now,
    }
-@@ -641,6 +1258,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
+@@ -641,6 +1230,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
      return
    }
    const history = path.slice(0, index - 1)
@@ -14297,7 +14413,7 @@ index 4e37a75..d46dc6f 100644
    const reply = createReply()
    updateSession(sessionId, (s) => ({
      ...appendBranch(s, question.id, [reply]),
-@@ -694,6 +1315,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1287,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -14342,16 +14458,16 @@ index 4e37a75..d46dc6f 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -718,7 +1377,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
+@@ -718,7 +1349,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
    const reply: AssistantMessage = {
      ...previous,
      // 未记录请求配置的回复，续写时使用默认模型和当前开关。
 -    model: previous.model ?? MODEL,
-+    model: previous.model ?? currentModel(),
++    model: DEFAULT_MODEL,
      thinking: previous.thinking ?? thinking,
      search: previous.search ?? search,
      status: 'pending',
-@@ -917,6 +1576,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1548,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -14383,7 +14499,7 @@ index 4e37a75..d46dc6f 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,34 +1663,217 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,34 +1635,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -14431,7 +14547,7 @@ index 4e37a75..d46dc6f 100644
 +      useSettings.getState().apiKey ?? '',
 +      {
 +        model,
-+        system: SYSTEM_PROMPT,
++        system: getSystemPrompt(),
 +        messages,
 +        thinking: { type: 'disabled' },
 +        title: { enabled: true },
@@ -14563,11 +14679,12 @@ index 4e37a75..d46dc6f 100644
 +  /** 命中 32k 上限后只降级一次，用普通模式重发同一批消息。 */
 +  let dropExtensions = false
 +  let includePythonTool = loadPythonSandbox().enabled && (await fetchSandboxStatus()).available
++  const interactive = loadGenerativeUi().enabled
 +  const twoPhase = shouldUseTwoPhaseVisual({
 +    question: request.question.content,
 +    thinking: initial.thinking ?? false,
-+    generativeUiEnabled: loadGenerativeUi().enabled && Boolean(navigator.locks),
-+    model: initial.model ?? currentModel(),
++    generativeUiEnabled: interactive && Boolean(navigator.locks),
++    model: DEFAULT_MODEL,
 +    isPrefixContinuation: Boolean(request.prefix),
 +  })
 +  if (twoPhase) {
@@ -14603,25 +14720,27 @@ index 4e37a75..d46dc6f 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1014,53 +1881,275 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1014,53 +1854,272 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          reply = { ...reply, latestReminder }
          updateReply(sessionId, reply)
          persist(sessionId)
 -        const messages = toRequestMessages(
-+        // 网关模型不接受 DeepSeek 的 file_id，附件改为内联 base64。
-+        const inlineFiles = (initial.model ?? currentModel()).includes('/')
 +        const messages = await toRequestMessages(
            prepared.history,
            prepared.question,
            prepared.prefix,
            initial.thinking ?? false,
--          latestReminder
-+          latestReminder,
-+          inlineFiles ? loadInlineFile : undefined
+           latestReminder
          )
 -        const events = streamMessage(
 -          useSettings.getState().apiKey ?? '',
--          {
++        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
++        const usePythonTool = includePythonTool && !dropExtensions
++        const search = initial.search ?? false
++        const systemPrompt = composeChatSystemPrompt(
++          resolveSystemPrompt(getSystemPrompt(), sessionCreatedAt),
++          { interactive, staged: twoPhase, python: usePythonTool, search },
+           {
 -            model: initial.model ?? MODEL,
 -            system: SYSTEM_PROMPT,
 -            messages,
@@ -14631,16 +14750,9 @@ index 4e37a75..d46dc6f 100644
 -            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
 -          },
 -          controller.signal
-+        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
-+        const usePythonTool = includePythonTool && !dropExtensions
-+        const search = initial.search ?? false
-+        const basePrompt = `${resolveSystemPrompt(SYSTEM_PROMPT, sessionCreatedAt)}\n\n${RESPONSE_STYLE_PROMPT}`
-+        const withVisualPrompt = twoPhase
-+          ? `${basePrompt}\n\n${PHASE1_PROGRESSIVE_PROMPT}`
-+          : resolveGenerativeUiPrompt(basePrompt)
-+        const systemPrompt = appendWebSearchPrompt(
-+          appendPythonSandboxPrompt(withVisualPrompt, { enabled: usePythonTool }),
-+          search
++            interactive: GENERATIVE_UI_SYSTEM_PROMPT, visualPlanning: PHASE1_PROGRESSIVE_PROMPT,
++            python: PYTHON_SANDBOX_SYSTEM_PROMPT, search: WEB_SEARCH_SYSTEM_PROMPT,
++          }
          )
 -        const blockIndexes = new Map<number, number>()
 -        for await (const event of events) {
@@ -14657,7 +14769,7 @@ index 4e37a75..d46dc6f 100644
 +          const events = streamMessage(
 +            useSettings.getState().apiKey ?? '',
 +            {
-+              model: initial.model ?? currentModel(),
++              model: DEFAULT_MODEL,
 +              system: systemPrompt,
 +              messages: loopMessages,
 +              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
@@ -14726,9 +14838,7 @@ index 4e37a75..d46dc6f 100644
 +          )
 +          if (toolCalls.length === 0) {
 +            break
-           }
--          reply = applyEvent(reply, event, Date.now(), blockIndexes)
--          if (document.visibilityState === 'hidden') {
++          }
 +          if (toolRound >= MAX_TOOL_ROUNDS) {
 +            // 达到调用上限：工具仍保持声明（否则上游会把调用当成 DSML 正文返回），但不再执行。
 +            for (const call of toolCalls) {
@@ -14738,7 +14848,9 @@ index 4e37a75..d46dc6f 100644
 +              })
 +            }
 +            break
-+          }
+           }
+-          reply = applyEvent(reply, event, Date.now(), blockIndexes)
+-          if (document.visibilityState === 'hidden') {
 +
 +          const toolResults: {
 +            type: 'tool_result'
@@ -14824,8 +14936,8 @@ index 4e37a75..d46dc6f 100644
 +
 +            // 正文保存结束后同步认领资格。等待期间的停止操作可以撤销资格。
 +            const visualRequest = buildVisualPhaseRequest({
-+              model: initial.model ?? currentModel(),
-+              baseSystem: SYSTEM_PROMPT,
++              model: DEFAULT_MODEL,
++              baseSystem: getSystemPrompt(),
 +              question: request.question.content,
 +              answerText: specResult.visibleText,
 +              spec: specResult.spec,
@@ -14878,7 +14990,7 @@ index 4e37a75..d46dc6f 100644
 +        if (dropExtensions && titleRequests.has(controller)) {
 +          void requestTitleAfterFallback(
 +            sessionId,
-+            initial.model ?? currentModel(),
++            DEFAULT_MODEL,
 +            request.question,
 +            getReplyText(reply),
 +            controller.signal
@@ -14909,7 +15021,7 @@ index 4e37a75..d46dc6f 100644
            break
          }
          if (preparing) {
-@@ -1072,6 +2161,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +2131,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -14934,7 +15046,7 @@ index 4e37a75..d46dc6f 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1086,15 +2193,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1086,15 +2163,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            continue
          }
          if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -15025,7 +15137,7 @@ index 4e37a75..d46dc6f 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1104,16 +2279,328 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1104,16 +2249,333 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          break
        }
      }
@@ -15168,8 +15280,8 @@ index 4e37a75..d46dc6f 100644
 +  }
 +
 +  const requestBody = buildVisualPhaseRequest({
-+    model: target.model ?? currentModel(),
-+    baseSystem: SYSTEM_PROMPT,
++    model: DEFAULT_MODEL,
++    baseSystem: getSystemPrompt(),
 +    question: questionText,
 +    answerText,
 +    spec: phase.spec,
@@ -15213,6 +15325,11 @@ index 4e37a75..d46dc6f 100644
 +}
 +
 +/** 对独立交付的单个图形组件发起原位深度精修，只更新目标 ID 的代码。 */
++const refineSystemPrompt = () => [
++  appendGenerativeUiPrompt(getSystemPrompt(), { enabled: true }, readPrompt('interactive', GENERATIVE_UI_SYSTEM_PROMPT)),
++  readPrompt('refine', REFINE_SYSTEM_PROMPT),
++].filter(Boolean).join('\n\n')
++
 +export const refineVisualArtifact = async (
 +  sessionId: string,
 +  messageId: string,
@@ -15238,8 +15355,8 @@ index 4e37a75..d46dc6f 100644
 +  const events = streamMessage(
 +    useSettings.getState().apiKey ?? '',
 +    {
-+      model: target.model ?? currentModel(),
-+      system: appendGenerativeUiPrompt(SYSTEM_PROMPT, { enabled: true }),
++      model: DEFAULT_MODEL,
++      system: refineSystemPrompt(),
 +      messages: [{ role: 'user', content: prompt }],
 +      thinking: { type: 'enabled' },
 +    } as CreateMessageRequest,
@@ -15314,8 +15431,8 @@ index 4e37a75..d46dc6f 100644
 +  const events = streamMessage(
 +    useSettings.getState().apiKey ?? '',
 +    {
-+      model: target.model ?? currentModel(),
-+      system: appendGenerativeUiPrompt(SYSTEM_PROMPT, { enabled: true }),
++      model: DEFAULT_MODEL,
++      system: refineSystemPrompt(),
 +      messages: [{ role: 'user', content: prompt }],
 +      thinking: { type: 'enabled' },
 +    } as CreateMessageRequest,
@@ -15874,6 +15991,63 @@ index 0000000..02e2088
 +    return 'update'
 +  }
 +  return localDigest === remoteDigest ? 'adopt' : 'conflict'
++}
+diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
+new file mode 100644
+index 0000000..e304590
+--- /dev/null
++++ b/src/services/chat/systemPrompts.ts
+@@ -0,0 +1,51 @@
++const prefix = 'chat-demo:system-prompt:'
++
++export type PromptId = 'identity' | 'style' | 'interactive' | 'visualPlanning' |
++  'visualDelivery' | 'python' | 'search' | 'refine'
++
++export const IDENTITY_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
++
++export const RESPONSE_STYLE_PROMPT = [
++  '【表达风格】',
++  '- 结论先行：首段直给核心结论，再按逻辑展开推导或解释；不写“接下来我将…”等过渡套话，不重复总结。',
++  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。',
++  '- 公式排版：独立公式用 `$$...$$`，行内分式/积分/求和/极限统一用 `\\dfrac` 或 `\\displaystyle` 大号显示。',
++  '- 可视化优先：空间几何、多步流程或参数联动优先配图/交互组件，不画装饰性配图。',
++].join('\n')
++
++export const readPrompt = (id: PromptId, fallback: string): string => {
++  try {
++    return localStorage.getItem(prefix + id) ?? fallback
++  } catch {
++    return fallback
++  }
++}
++
++export const savePrompt = (id: PromptId, text: string | null): boolean => {
++  try {
++    if (text === null) localStorage.removeItem(prefix + id)
++    else localStorage.setItem(prefix + id, text.trim())
++    return true
++  } catch {
++    return false
++  }
++}
++
++export const getSystemPrompt = (): string => readPrompt('identity', IDENTITY_PROMPT)
++
++export const composeChatSystemPrompt = (
++  base: string | undefined,
++  options: { interactive: boolean; staged: boolean; python: boolean; search: boolean },
++  defaults: { interactive: string; visualPlanning: string; python: string; search: string }
++): string | undefined => {
++  const parts = [base]
++  if (options.interactive) {
++    parts.push(readPrompt('style', RESPONSE_STYLE_PROMPT))
++    parts.push(options.staged
++      ? readPrompt('visualPlanning', defaults.visualPlanning)
++      : readPrompt('interactive', defaults.interactive))
++  }
++  if (options.python) parts.push(readPrompt('python', defaults.python))
++  if (options.search) parts.push(readPrompt('search', defaults.search))
++  return parts.filter(Boolean).join('\n\n') || undefined
 +}
 diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
 index 932ff04..46b9dcd 100644
@@ -21041,7 +21215,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..50277e2 100644
+index 2c7cca2..27cc4b0 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -21058,7 +21232,7 @@ index 2c7cca2..50277e2 100644
  
  /** 正文里的 [citation:N]，已换成对应来源 */
  export interface CitationNode extends MdAstNode {
-@@ -21,6 +22,10 @@ declare module 'mdast' {
+@@ -21,6 +22,16 @@ declare module 'mdast' {
    interface PhrasingContentMap {
      citation: CitationNode
    }
@@ -21066,10 +21240,16 @@ index 2c7cca2..50277e2 100644
 +  interface CodeData {
 +    occurrence?: number
 +  }
++}
++
++declare module 'mdast-util-math' {
++  interface InlineMathData {
++    display?: boolean
++  }
  }
  
  const text = (value: string): Text => ({ type: 'text', value })
-@@ -33,9 +38,14 @@ const text = (value: string): Text => ({ type: 'text', value })
+@@ -33,9 +44,14 @@ const text = (value: string): Text => ({ type: 'text', value })
   */
  export function toMdAst(
    input: string,
@@ -21086,7 +21266,7 @@ index 2c7cca2..50277e2 100644
      extensions: [
        // codeIndented 语法导致有前导空格的列表无法正常渲染
        { ...gfm(), disable: { null: ['codeIndented'] } },
-@@ -57,13 +67,21 @@ export function toMdAst(
+@@ -57,13 +73,24 @@ export function toMdAst(
        { ignore: ['linkReference'] }
      )
    }
@@ -21099,6 +21279,9 @@ index 2c7cca2..50277e2 100644
        ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
      }
      switch (node.type) {
++      case 'inlineMath':
++        if (raw(node).startsWith('$$')) node.data = { ...node.data, display: true }
++        return [node]
 +      case 'code': {
 +        const key = JSON.stringify([node.lang?.toLowerCase(), node.value.trim()])
 +        const occurrence = occurrences.get(key) ?? 0
@@ -21109,7 +21292,7 @@ index 2c7cca2..50277e2 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -85,3 +103,18 @@ export function toMdAst(
+@@ -85,3 +112,18 @@ export function toMdAst(
    simplify(ast)
    return ast
  }

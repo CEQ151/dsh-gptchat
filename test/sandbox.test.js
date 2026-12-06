@@ -22,7 +22,7 @@ const run = (code, options = {}) => executePython({ home, code, ...options })
 test.before(async () => {
   if (!provision) return
   home = await mkdtemp(path.join(os.tmpdir(), '计算 test-'))
-  const handler = createWebview({ get: () => ({ requestRejection: () => undefined }) }, {}, home)
+  const handler = createWebview({ get: () => ({ requestRejection: () => undefined }) }, home)
   const server = createHttpServer(handler)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {

@@ -23,9 +23,10 @@ function mountClient({ native = false } = {}) {
 
   function MenuItemButton() {}
   const react = {
-    createElement: (type, props, label) => ({ type, props, label }),
+    createElement: (type, props, ...children) => ({ type, props, label: children[0], children }),
     useState: (initial) => [legacyState ?? initial, (value) => { legacyState = value }],
     useRef: () => inFlight,
+    useEffect: () => {},
   }
   const window = {
     __ModuleLoader__: {
@@ -202,4 +203,20 @@ test('菜单服务迟到或卸载时只切换导入菜单，插件卸载后不�
   assert.equal(client.slots.size, 0)
   assert.equal(client.getNativeMenu(), undefined)
   assert.equal(client.window.__dshPanelMic, undefined)
+})
+
+test('GPTChat 的原生拖动区域与 iframe 分开，限定于桌面非全屏', () => {
+  const client = mountClient()
+  try {
+    const panel = client.slots.get('main')()
+    const [style, handle, content] = panel.children[0].children
+    assert.equal(style.type, 'style')
+    assert.match(style.label, /data-platform="darwin".*data-platform="win32".*:not\(\[data-fullscreen\]\)/)
+    assert.match(style.label, /-webkit-app-region: drag/)
+    assert.equal(handle.type, 'div')
+    assert.ok(Object.hasOwn(handle.props, 'data-dsh-gptchat-drag-handle'))
+    assert.equal(content.children[0].type.name, 'PanelFrame')
+  } finally {
+    client.dispose()
+  }
 })

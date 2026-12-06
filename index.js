@@ -17,11 +17,10 @@ export const inject = ['webServer']
 /**
  * 插件入口。
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ baseURL?: string }} config
  */
-export function apply(ctx, config = {}) {
+export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
-  const webview = createWebview(ctx, config, home)
+  const webview = createWebview(ctx, home)
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/webchat',

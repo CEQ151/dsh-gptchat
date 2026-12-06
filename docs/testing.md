@@ -16,7 +16,7 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Win
 - `test/dsh-import.test.js`：DSH 日志解析、导入暂存与 `importId` ACK 匹配
 - `test/frontend-compat.test.js`：扫描已打补丁的 vendor 源码和 `webview/dist`，禁止旧内核不支持的 ES2023 数组方法；CI 也执行这一项
 - `test/request-tools.test.js`：工具声明只含客户端工具、每轮声明一致、调用上限那一轮不摘工具、只开搜索时循环仍执行
-- `test/models.test.js`：`provider/model` 拆分、可服务 provider 白名单、目录合并与去重
+- `test/models.test.js`：官方模型和旧别名、拒绝第三方模型、实际转发域名
 - `test/web-search.test.js`：宿主搜索请求形状、结果去重与截断、错误文案
 - `test/client-menu.test.js`：新旧宿主的导入菜单、菜单服务晚启动与卸载、导入失败后的重试
 - `test/usage-breakdown.test.js`：官网 `usage_breakdown` 规范化、本地估算金额与官网样本逐项比对、时段/节假日边界、同步摘要剔除和整条接线；CI 没有 vendor 时从集成补丁还原 TS 源码执行
@@ -36,6 +36,7 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Win
 - 真实 DSH 桌面/Go 宿主里的视觉效果和交互
 - DSH 桌面兼容：在 `0.1.7-alpha.1`、`0.2.0-rc.2`、`0.2.1-rc.4` 和 `0.2.2-rc.5` 检查安装、登录后发消息和会话导入；新版检查菜单、键盘与通知
 - Apple Silicon macOS 和 Windows 的计算验收各从没有受管 Python 的 DSH Desktop 测试配置安装候选包，打开 GPTChat 并等待自动准备，再通过一轮实际对话触发 SymPy 计算。
+- 窗口拖动：在 macOS 与 Windows 的 DSH Desktop 中，从 GPTChat 面板顶部空白处拖动窗口，检查全屏和窗口控制按钮。
 - macOS 窗口控制：侧栏收起时打开插件，非全屏红绿灯不压住网页版 logo；全屏时 DSH 左上侧栏/新会话按钮不压住网页版顶部按钮；Windows 外观不回归
 - 真实 DeepSeek 服务的端到端对话
 - 本轮消耗额度：

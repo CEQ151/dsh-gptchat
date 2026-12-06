@@ -22,7 +22,7 @@ import { startPythonRuntime } from './python-runtime.js'
 import { runWebSyncAction } from './web-sync-actions.js'
 import { webArchivePath, webFetchFile } from './web-sync-store.js'
 import { buildSearchRequest, describeSearchError, parseSearchResponse } from './web-search.js'
-import { PROVIDER_ROUTES, mergeModelCatalog, parseModelRef, resolveGatewayKey, stripDeepseekExtensions } from './models.js'
+import { officialModel } from './models.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
 const DIST = fileURLToPath(new URL('../webview/dist/', import.meta.url))
@@ -145,42 +145,8 @@ export async function resolveUpstreamAuth(ctx, baseURL) {
   return { source: 'api-key', headers: { 'x-api-key': key } }
 }
 
-/**
- * 面板模型目录：只列出能直接转发 Anthropic Messages 的 provider。
- * 模型标识是 `provider/model`，转发时按 provider 选择落点与凭据。
- */
-async function listPanelModels(ctx) {
-  const llm = ctx.get('llm')
-  if (llm === undefined || typeof llm.listProviders !== 'function') return []
-  const catalogs = []
-  for (const provider of llm.listProviders()) {
-    if (typeof provider?.id !== 'string' || !Object.hasOwn(PROVIDER_ROUTES, provider.id)) continue
-    try {
-      const models = await llm.listModels(provider.id)
-      catalogs.push({ provider: provider.id, models })
-    } catch {
-      // 单个 provider 的目录不可用时跳过，不影响其他模型
-    }
-  }
-  return mergeModelCatalog(catalogs)
-}
-
-/** 解析这次请求的模型路由；不认识的 provider 返回 undefined。 */
-function resolveRequestRoute(ctx, modelValue, config) {
-  const parsed = parseModelRef(modelValue)
-  if (parsed === undefined) {
-    return { kind: 'deepseek', model: modelValue, baseURL: config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL }
-  }
-  const route = PROVIDER_ROUTES[parsed.provider]
-  if (route === undefined) return undefined
-  if (route.kind === 'deepseek') {
-    return { kind: 'deepseek', model: parsed.id, baseURL: config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL }
-  }
-  return { kind: 'gateway', model: parsed.id, baseURL: route.baseURL, route }
-}
-
 /** 上游请求原样转发，鉴权换成 DSH 的账户凭据或 API Key；SSE 直接透传。 */
-export async function proxyMessages(ctx, config, req, res) {
+export async function proxyMessages(ctx, req, res) {
   const controller = new AbortController()
   const onClose = () => {
     if (!res.writableEnded) controller.abort()
@@ -196,76 +162,27 @@ export async function proxyMessages(ctx, config, req, res) {
       sendJson(res, { error: { message: '请求体不是合法 JSON' } }, 400)
       return
     }
-    const target = resolveRequestRoute(ctx, parsedBody.model, config)
-    if (target === undefined) {
-      sendJson(res, { error: { message: `DSH 里没有可用的模型路由：${String(parsedBody.model)}` } }, 400)
+    const model = officialModel(parsedBody?.model)
+    if (!model) {
+      sendJson(res, { error: { message: 'GPTChat 只支持 DeepSeek 官方模型' } }, 400)
       return
     }
-    let body
-    if (target.kind === 'gateway') {
-      const key = await resolveGatewayKey(ctx, target.route)
-      if (controller.signal.aborted) return
-      if (key === undefined) {
-        sendJson(res, { error: { message: '这个模型路由没有配置 API Key：请在 DSH 模型设置里填写' } }, 401)
-        return
-      }
-      parsedBody.model = target.model
-      stripDeepseekExtensions(parsedBody)
-      body = Buffer.from(JSON.stringify(parsedBody))
-      const beta = req.headers['anthropic-beta']
-      const session = req.headers['x-dsh-chat-session']
-      const upstream = await fetch(`${target.baseURL.replace(/\/+$/u, '')}/v1/messages`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'text/event-stream',
-          'anthropic-version': '2023-06-01',
-          'x-api-key': key,
-          authorization: `Bearer ${key}`,
-          ...(typeof beta === 'string' && beta.length > 0 ? { 'anthropic-beta': beta } : {}),
-          ...(target.route.sessionHeader
-            ? { 'x-opencode-session': typeof session === 'string' && session.length > 0 ? session : randomBytes(16).toString('hex') }
-            : {}),
-        },
-        body,
-        signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-      if (!upstream.ok || upstream.body === null) {
-        const text = await upstream.text().catch(() => '')
-        if (!res.headersSent) {
-          res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
-        }
-        return
-      }
-      res.writeHead(200, {
-        'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-      })
-      await pipeline(Readable.fromWeb(upstream.body), res)
-      return
-    }
-    const baseURL = target.baseURL
+    const baseURL = DEFAULT_BASE_URL
     const auth = await resolveUpstreamAuth(ctx, baseURL)
     if (controller.signal.aborted) return
     if (auth === undefined) {
       sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
       return
     }
-    // DeepSeek 路由要把 provider 前缀去掉再转发；未带前缀时原样发送。
-    if (target.model === parsedBody.model) {
-      body = raw
-    } else {
-      parsedBody.model = target.model
-      body = Buffer.from(JSON.stringify(parsedBody))
-    }
+    const body = model === parsedBody.model
+      ? raw
+      : Buffer.from(JSON.stringify({ ...parsedBody, model }))
     // 带附件的请求要原样带上浏览器发的 anthropic-beta（files-api-…），
     // 少了它上游会直接 400：Missing or invalid anthropic-beta header。
     const beta = req.headers['anthropic-beta']
     const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
@@ -303,8 +220,8 @@ export async function proxyMessages(ctx, config, req, res) {
  * 联网搜索：用同一份凭据发一次独立的 Messages 请求，只把搜索结果的标题/链接/摘要回给前端。
  * 前端把它当作客户端工具结果，主对话请求因此不带服务端工具，可用满 1M 上下文。
  */
-async function proxySearch(ctx, config, req, res) {
-  const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+async function proxySearch(ctx, req, res) {
+  const baseURL = DEFAULT_BASE_URL
   const auth = await resolveUpstreamAuth(ctx, baseURL)
   if (auth === undefined) {
     sendJson(res, { ok: false, error: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' }, 401)
@@ -323,6 +240,7 @@ async function proxySearch(ctx, config, req, res) {
   try {
     const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'content-type': 'application/json',
         accept: 'application/json',
@@ -352,28 +270,16 @@ async function proxySearch(ctx, config, req, res) {
 }
 
 /** 附件上传转发：multipart 原样送到官方 Files API。 */
-async function proxyFiles(ctx, config, req, res, pathname) {
-  const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+async function proxyFiles(ctx, req, res, pathname) {
+  const baseURL = DEFAULT_BASE_URL
   const auth = await resolveUpstreamAuth(ctx, baseURL)
   if (auth === undefined) {
     sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
     return
   }
   const suffix = pathname.slice('/webchat/anthropic/v1'.length)
-  // Anthropic 兼容的 /anthropic/v1/files 网关对 64MiB 以上请求返回 413；
-  // 官方 Files API 根路径能接收 100MiB，因此只在已知官方端点改走根 /files。
-  // 自定义兼容网关可能只实现 /anthropic/v1/files，必须保留原路径。
-  let officialRoot
-  try {
-    const parsed = new URL(baseURL)
-    if (parsed.hostname === 'api.deepseek.com') {
-      officialRoot = parsed.origin
-    }
-  } catch {
-    // 非 URL 配置按自定义网关处理。
-  }
-  const useRootFiles = officialRoot !== undefined && suffix.startsWith('/files')
-  const target = useRootFiles ? `${officialRoot}${suffix}` : `${apiRoot(baseURL)}${suffix}`
+  // 官方根 /files 支持 100MiB 上传。
+  const target = `${new URL(baseURL).origin}${suffix}`
   // 优先沿用浏览器发来的 beta 版本，没带时才用已知可用的那个。
   const clientBeta = req.headers['anthropic-beta']
   const headers = {
@@ -381,10 +287,10 @@ async function proxyFiles(ctx, config, req, res, pathname) {
     'anthropic-beta': typeof clientBeta === 'string' && clientBeta.length > 0 ? clientBeta : 'files-api-2025-04-14',
     ...auth.headers,
   }
-  if (useRootFiles && auth.source === 'api-key') {
+  if (auth.source === 'api-key') {
     headers.authorization = `Bearer ${auth.headers['x-api-key']}`
   }
-  const init = { method: req.method, headers }
+  const init = { method: req.method, headers, redirect: 'error' }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     const contentType = req.headers['content-type']
     if (typeof contentType === 'string') headers['content-type'] = contentType
@@ -403,8 +309,8 @@ async function proxyFiles(ctx, config, req, res, pathname) {
 }
 
 /** 语音接口转发：ASR 收 multipart、TTS 回 PCM 流，浏览器不持有凭据。 */
-async function proxyTools(ctx, config, req, res, pathname) {
-  const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+async function proxyTools(ctx, req, res, pathname) {
+  const baseURL = DEFAULT_BASE_URL
   const auth = await resolveUpstreamAuth(ctx, baseURL)
   if (auth === undefined) {
     sendJson(res, { error: { message: 'DSH 里没有可用的 DeepSeek 凭据：请登录 DeepSeek 账户，或在模型设置里配置 DeepSeek API Key' } }, 401)
@@ -424,7 +330,7 @@ async function proxyTools(ctx, config, req, res, pathname) {
   const contentType = req.headers['content-type']
   if (typeof contentType === 'string') headers['content-type'] = contentType
   if (typeof req.headers.accept === 'string') headers.accept = req.headers.accept
-  const init = { method: req.method, headers, signal: controller.signal }
+  const init = { method: req.method, headers, redirect: 'error', signal: controller.signal }
   if (req.method !== 'GET' && req.method !== 'HEAD') init.body = await readBody(req)
   const upstream = await fetch(target, init)
   res.writeHead(upstream.status, {
@@ -439,7 +345,7 @@ async function proxyTools(ctx, config, req, res, pathname) {
 }
 
 /** 自检：入口页、静态资源、一次真实生成。 */
-async function selfTest(ctx, config) {
+async function selfTest(ctx) {
   const checks = []
   const add = (name, ok, detail) => checks.push({ name, ok, detail })
   try {
@@ -456,11 +362,12 @@ async function selfTest(ctx, config) {
   })()
   add('static', main !== undefined && fs.existsSync(path.join(DIST, main)), main ?? 'not found')
   try {
-    const baseURL = config.baseURL || process.env.DEEPSEEK_BASE_URL || DEFAULT_BASE_URL
+    const baseURL = DEFAULT_BASE_URL
     const auth = await resolveUpstreamAuth(ctx, baseURL)
     if (auth === undefined) throw new Error('没有可用的 DeepSeek 凭据：账户未登录且未配置 API Key')
     const response = await fetch(`${apiRoot(baseURL)}/messages`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
@@ -468,7 +375,7 @@ async function selfTest(ctx, config) {
         ...auth.headers,
       },
       body: JSON.stringify({
-        model: auth.source === 'api-key' ? 'deepseek-chat' : 'deepseek-flash',
+        model: 'deepseek-flash',
         messages: [{ role: 'user', content: '只回复两个字：收到' }],
         thinking: { type: 'disabled' },
         stream: true,
@@ -518,10 +425,9 @@ function sandboxAdmission(ctx, req, token) {
 /**
  * 建立请求处理器（Node 原生 req/res）。
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ baseURL?: string }} config
  * @param {string} home DSH_HOME，用来读 DSH 会话与存放待导入暂存
  */
-export function createWebview(ctx, config, home) {
+export function createWebview(ctx, home) {
   const runtimeToken = randomBytes(24).toString('base64url')
   return async function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -614,7 +520,7 @@ export function createWebview(ctx, config, home) {
     }
     if (pathname === '/webchat/api/self-test' && isGet) {
       try {
-        sendJson(res, await selfTest(ctx, config))
+        sendJson(res, await selfTest(ctx))
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500)
       }
@@ -624,7 +530,7 @@ export function createWebview(ctx, config, home) {
     // 联网搜索：与消息转发同一份凭据，结果按模型 token 计费。
     if (pathname === '/webchat/api/search' && method === 'POST') {
       try {
-        await proxySearch(ctx, config, req, res)
+        await proxySearch(ctx, req, res)
       } catch (error) {
         if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 502)
         else res.destroy()
@@ -686,18 +592,9 @@ export function createWebview(ctx, config, home) {
       return
     }
 
-    if (pathname === '/webchat/api/models' && isGet) {
-      try {
-        sendJson(res, { models: await listPanelModels(ctx) })
-      } catch (error) {
-        sendJson(res, { models: [], error: String(error?.message ?? error) }, 500)
-      }
-      return
-    }
-
     if (pathname === '/webchat/anthropic/v1/messages' && method === 'POST') {
       try {
-        await proxyMessages(ctx, config, req, res)
+        await proxyMessages(ctx, req, res)
       } catch (error) {
         if (!res.headersSent) sendJson(res, { error: { message: String(error?.message ?? error) } }, 502)
         else res.destroy()
@@ -707,7 +604,7 @@ export function createWebview(ctx, config, home) {
 
     if (pathname.startsWith('/webchat/anthropic/v1/files')) {
       try {
-        await proxyFiles(ctx, config, req, res, pathname)
+        await proxyFiles(ctx, req, res, pathname)
       } catch (error) {
         if (!res.headersSent) sendJson(res, { error: { message: String(error?.message ?? error) } }, 502)
         else res.destroy()
@@ -718,7 +615,7 @@ export function createWebview(ctx, config, home) {
     // 语音输入 / 回答朗读：/webchat/v1/tools/asr、/webchat/v1/tools/tts
     if (pathname.startsWith('/webchat/v1/tools/') && method === 'POST') {
       try {
-        await proxyTools(ctx, config, req, res, pathname)
+        await proxyTools(ctx, req, res, pathname)
       } catch (error) {
         if (!res.headersSent) sendJson(res, { error: { message: String(error?.message ?? error) } }, 502)
         else res.destroy()

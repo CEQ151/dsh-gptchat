@@ -6,7 +6,6 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { stripDeepseekExtensions } from '../src/models.js'
 import { proxyMessages } from '../src/webview.js'
 import * as frontendHooks from './fixtures/frontend-module-loader.mjs'
 
@@ -53,7 +52,7 @@ test('宿主 proxyMessages：下游在响应头到达前关闭时立即中止上
       res.writableEnded = true
     }
 
-    const pending = proxyMessages(ctx, {}, req, res)
+    const pending = proxyMessages(ctx, req, res)
     // 等待 fetch 被调用
     await new Promise((r) => setTimeout(r, 15))
     assert.ok(capturedSignal, 'proxyMessages 必须向 fetch 传递 AbortSignal')
@@ -68,15 +67,46 @@ test('宿主 proxyMessages：下游在响应头到达前关闭时立即中止上
   }
 })
 
-test('网关转发会剥离 output_config，避免向未验证网关发送未知字段', () => {
-  const body = {
-    model: 'deepseek-v4-pro',
-    messages: [{ role: 'user', content: 'hi' }],
-    thinking: { type: 'enabled' },
-    output_config: { effort: 'low' },
+test('交互关闭时正文使用上游基础提示词，局部编辑按功能和开关生效', async (t) => {
+  const prompts = await loadVendor('services/chat/systemPrompts.ts')
+  if (!prompts) return t.skip('vendor 源码不存在')
+
+  const storage = new Map()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  })
+  try {
+    const defaults = { interactive: '绘图', visualPlanning: '图规', python: '计算', search: '搜索' }
+    const off = { interactive: false, staged: false, python: false, search: false }
+    const compose = (options) => prompts.composeChatSystemPrompt(prompts.getSystemPrompt(), options, defaults)
+    assert.equal(compose(off), '该助手为DeepSeek，由深度求索公司创造。')
+    assert.equal(prompts.savePrompt('interactive', '新绘图指令'), true)
+    assert.equal(compose(off), prompts.IDENTITY_PROMPT)
+    assert.match(compose({ ...off, interactive: true }), /新绘图指令/)
+    assert.doesNotMatch(compose({ ...off, interactive: true, staged: true }), /新绘图指令/)
+    assert.equal(compose({ ...off, python: true, search: true }), prompts.IDENTITY_PROMPT + '\n\n计算\n\n搜索')
+    assert.equal(prompts.savePrompt('interactive', null), true)
+    assert.equal(prompts.readPrompt('interactive', defaults.interactive), '绘图')
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
   }
-  stripDeepseekExtensions(body)
-  assert.equal('output_config' in body, false)
+})
+
+test('双美元公式标记为块级渲染，单美元公式和代码保留原行为', async (t) => {
+  const markdown = await loadVendor('services/markdown/parse.ts')
+  if (!markdown) return t.skip('vendor 源码不存在')
+  const ast = markdown.toMdAst('前 $$a$$ 后 $b$ 和 `$$code$$`\n\n$$c$$', { disableLink: false })
+  const inline = ast.children[0].children.filter((node) => node.type === 'inlineMath')
+  assert.deepEqual(inline.map((node) => [node.value, node.data?.display]), [['a', true], ['b', undefined]])
+  assert.equal(ast.children[0].children.find((node) => node.type === 'inlineCode').value, '$$code$$')
+  assert.equal(ast.children[1].children[0].data.display, true)
 })
 
 test('触发分类：毕奥–萨伐尔配交互图触发，否定句/引用原文/纯画图/关闭思考或续写时不触发', async (t) => {
@@ -143,10 +173,7 @@ test('触发分类：毕奥–萨伐尔配交互图触发，否定句/引用原�
     mod.shouldUseTwoPhaseVisual({ ...base, question: '图解毕奥–萨伐尔定律' }),
     true
   )
-  assert.equal(
-    mod.shouldUseTwoPhaseVisual({ ...base, model: 'opencode-go/claude-sonnet', question: '解释毕奥–萨伐尔定律，画图并附交互滑块' }),
-    true
-  )
+
 })
 
 test('图规分离与校验：跨包切分隐藏标记、提取合法毕奥–萨伐尔图规、拒绝重复/截断/缺字段', async (t) => {
