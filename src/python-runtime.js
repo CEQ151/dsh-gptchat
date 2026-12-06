@@ -90,51 +90,62 @@ async function verifyIsolatedRuntime(runtime) {
   }
 }
 
-const downloadError = 'Python 环境安装失败。请确认可访问 GitHub 和 PyPI 后重试。'
-const isolationError = 'Python 隔离环境自检失败。请检查系统是否允许启动计算沙箱后重试。'
 const digestError = 'Python 安装包的 SHA-256 不匹配'
 
 async function provision(destination) {
-  const parent = path.dirname(destination)
-  await mkdir(parent, { recursive: true, mode: 0o700 })
-  const staging = await mkdtemp(path.join(parent, '.install-'))
+  let stage = '创建安装目录'
+  let staging
   try {
+    const parent = path.dirname(destination)
+    await mkdir(parent, { recursive: true, mode: 0o700 })
+    staging = await mkdtemp(path.join(parent, '.install-'))
     const [target, digest] = build
     const asset = `cpython-${version}%2B${release}-${target}-install_only.tar.gz`
     const url = `https://github.com/astral-sh/python-build-standalone/releases/download/${release}/${asset}`
-    const archive = path.join(staging, 'python.tar.gz')
+    // Windows 的系统 curl 和 tar 可能不支持命令行参数中的非 ASCII 路径。
+    const archive = 'python.tar.gz'
     const options = { cwd: staging, env: downloadEnv(staging), maxBuffer: 1024 * 1024, windowsHide: true }
+    stage = '从 GitHub 下载 Python'
     await exec(systemBinary('curl'), [
       '-q', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
       '--proto-redir', '=https', '--max-time', '120', '--max-filesize', '60000000',
       '--output', archive, url,
     ], { ...options, timeout: 125_000 })
-    await verifyDigest(archive, digest)
-    await exec(systemBinary('tar'), ['-xzf', archive, '-C', staging], { ...options, timeout: 45_000 })
+    stage = '校验 Python 安装包'
+    await verifyDigest(path.join(staging, archive), digest)
+    stage = '解包 Python'
+    await exec(systemBinary('tar'), ['-xzf', archive], { ...options, timeout: 45_000 })
     const unpacked = path.join(staging, 'python')
     const python = pythonBinary(unpacked)
+    stage = '从 PyPI 安装计算库'
     await exec(python, [
       '-I', '-m', 'pip', '--disable-pip-version-check', '--no-input', '--no-cache-dir',
       'install', '--index-url', 'https://pypi.org/simple', '--only-binary=:all:',
       '--require-hashes', '-r', requirements,
     ], { ...options, timeout: 150_000 })
-    try {
-      if (windows) {
-        const env = { ...options.env, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE }
-        await exec(python, appContainerSetup(unpacked, destination), { ...options, env, timeout: 20_000 })
-      }
-      await verifyIsolatedRuntime({ home: unpacked, binary: python, destination })
-    } catch {
-      throw new Error(isolationError)
+    if (windows) {
+      stage = '配置 Windows AppContainer'
+      const env = { ...options.env, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE }
+      await exec(python, appContainerSetup(unpacked, destination), { ...options, env, timeout: 20_000 })
     }
+    stage = '在系统沙箱中自检'
+    await verifyIsolatedRuntime({ home: unpacked, binary: python, destination })
+    stage = '启用已安装的 Python'
     try {
       await rename(unpacked, destination)
     } catch (error) {
       // 另一宿主可能已经安装并原子替换好了同一个固定版本。
       if (!await executable(pythonBinary(destination))) throw error
     }
+  } catch (error) {
+    if (error.message === digestError) throw error
+    // 保留退出码或系统错误编号，避免把子进程的命令、代理配置和本地路径暴露给前端。
+    const winError = error.stderr?.match(/\b(?:WinError (\d+)|(?:AppContainerProfile|FromAppContainerName): (0x[0-9a-f]+))\b/iu)
+    const code = winError?.[1] ?? winError?.[2] ?? error.code
+    const detail = /^(?:\d+|0x[0-9a-f]+|E[A-Z0-9_]+)$/u.test(String(code)) ? `（${code}）` : ''
+    throw new Error(`Python 准备失败，步骤为「${stage}」${detail}。`)
   } finally {
-    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    if (staging) await rm(staging, { recursive: true, force: true }).catch(() => undefined)
   }
 }
 
@@ -145,9 +156,7 @@ export async function startPythonRuntime(home, { retry = false } = {}) {
   if (!installations.has(destination)) {
     failures.delete(destination)
     const pending = provision(destination).catch((error) => {
-      // 子进程错误可能包含下载地址或代理配置，只在可控范围内对前端报告原因。
-      const message = [digestError, isolationError].includes(error.message) ? error.message : downloadError
-      failures.set(destination, message)
+      failures.set(destination, error.message)
     }).finally(() => installations.delete(destination))
     installations.set(destination, pending)
   }
