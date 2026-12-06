@@ -11,18 +11,26 @@
 
 GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI** 引擎，让模型的解答里直接出现可以拖动、播放和修改的图形。项目从 [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh) 分支发展而来。
 
-![DSH Desktop 中，GPTChat 在球坐标解答下方嵌入三维示意图](docs/assets/gptchat-desktop.png)
+<table>
+  <thead>
+    <tr>
+      <th width="62%">回答中的交互图</th>
+      <th width="38%">图形、读数与控件近景</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td valign="top"><img src="docs/assets/gptchat-desktop.png" alt="GPTChat 在 DSH Desktop 展示球坐标解答和三维图" width="100%"></td>
+      <td valign="top"><img src="docs/assets/gptchat-spherical-controls.png" alt="球坐标交互图的投影、读数和参数滑块" width="100%"></td>
+    </tr>
+  </tbody>
+</table>
 
-*DSH Desktop 实机截图。球坐标的核心结论与三维交互图出现在同一条回复中。*
+*DSH Desktop 实机截图。左侧是球坐标解答，右侧是另一幅交互视图的近景。拖动方位角 φ 时，点 P 的位置、投影和读数一起更新。*
 
 ## 智能交互
 
 **GPTChat 对标 ChatGPT Intelligent UI 的数学和科学交互体验。** 以球坐标为例，一份回答先讲清极径和两个角，再让你直接改变变量，观察空间点、投影和公式读数之间的关系。图、滑块和说明都在同一条回复里。 [ChatGPT 的数学与科学交互示例](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
-
-
-![球坐标交互视图近景，展示点 P 的三维位置、坐标读数和参数滑块](docs/assets/gptchat-spherical-controls.png)
-
-*交互视图近景。拖动方位角 φ，点 P 围绕 z 轴移动，图中的投影和读数同步更新。*
 
 | 现在可以用 | 具体表现 |
 | --- | --- |
@@ -30,7 +38,11 @@ GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI
 | 调参、看读数、播放动画 | 读数与运动对象在本地更新，拖动滑块时保留坐标原点、投影视角和组件尺寸 |
 | 在原位继续修改 | 可查看代码、重置状态或精修图形，分段出图失败时可以原位重试 |
 
-模型描述公式、坐标、参数和要变化的对象，**DSUI 在本地负责投影、绘制和交互**。滑块每次移动无需发起模型请求。开启深度思考并明确要求解答与配图时，当前源码会先输出正文，再单独出图，让读者先读已经完成的解答。首段等待时间仍取决于模型和题目。
+### 为什么能快，还能把图画清楚
+
+拿球坐标来说，模型只需给出 `r`、`θ`、`φ` 的范围、点 P 的坐标和投影关系。**坐标轴、三维投影、箭头、标签避让、图例和主题配色都由 DSUI 绘制。** 这些决定沉淀在引擎里，每道题只需要输出它特有的数学关系。换一个方位角时，浏览器直接按公式重算，坐标系和画幅保持稳定。
+
+**对标 ChatGPT 的速度，先看读者什么时候能开始读、什么时候能开始拖。** 深度思考下明确要求配图时，GPTChat 先交付文字解答，再单独生成图；交互组件就绪后，滑块在本地更新，拖动时没有模型往返。截图中的「6 秒」是该轮界面显示的思考时间。端到端速度仍有待用同题比较首段可读解答和首张可操作图的到达时间。
 
 > [!NOTE]
 > **Intelligent UI 正在完善。** 当前重点是复杂场景的坐标与尺寸稳定性、分段出图的等待与失败恢复，以及桌面端的交互一致性。上表记录当前实现的能力，安装包版本范围见下文。
@@ -48,16 +60,19 @@ GPTChat 把 DeepSeek 官方 `chat-demo` 带进 DSH Desktop，并用自研 **DSUI
 - **用官方前端继续聊天。** 多会话、深度思考、智能搜索、引用、附件和公式沿用 `chat-demo` 的使用方式。当前源码固定连接 DeepSeek 官方 API 的 `deepseek-flash`。关闭「Generative UI（交互式视图）」后，普通聊天回到 `chat-demo` 的默认基础提示词。插件提交的提示词可以在 **设置 → 系统提示词** 查看和修改。
 - **官网历史自动单向导入。** 在 **设置 → 实验性功能** 登录 DeepSeek 官网，开启「自动增量同步官网聊天记录」。面板打开和回到前台时会检查，保持可见时约每 10 分钟检查一次，也可以点「立即同步」。新会话和更新会导入本机，GPTChat 中产生的消息留在本机历史里。DSH 普通会话则通过右键菜单按需复制到 GPTChat。
 
-## 与 dsh-genui 的区别
+## DSUI 与 dsh-genui
 
-| | GPTChat | dsh-genui |
+**如果目标是尽快给数学、物理题配一张好看且可以动手试的图，GPTChat 更切题。** DSUI 允许模型用同一套场景描述表达三维坐标轴、向量、夹角和投影，由引擎统一排版。dsh-genui 的长处是把丰富的交互组件放进 DSH 原生会话。
+
+| 比较维度 | GPTChat · DSUI | dsh-genui |
 | --- | --- | --- |
-| 使用入口 | DSH 左侧的独立 DeepSeek 聊天面板，有自己的历史和官网增量导入 | 在 DSH 原生会话的回复中渲染交互组件 |
-| 擅长的内容 | 随解答展示函数图、数学与物理场景，支持调参、动画和原位精修 | 数据看板、可筛选表格、表单、测验、媒体、交互式工作台等 |
-| 交互方式 | `ui` 代码块在沙箱中运行，DSUI 在本地计算与绘图 | `dsh-ui` 组件协议支持本地交互，也可以把指定操作发回模型触发下一轮 |
-| 生成时机 | 深度思考且明确要求配图时，可以先完成正文再出图 | 组件可随 DSH 回复的流式输出逐步挂载 |
+| 出图时模型要描述什么 | 在 `DSUI.scene` / `DSUI.lab` 中给出几何关系和参数。内建投影、标注与图例可直接复用 | 用 `dsh-ui` 组合声明式组件，涵盖函数图、ECharts、3D 场景，也可嵌入自定义视觉内容 |
+| 图形的默认完成度 | 对坐标图和物理示意图提供专门的绘制逻辑，统一处理箭头、标签避让、配色和固定画幅 | 提供适合看板、表格和表单的通用组件与布局，已有组件也能本地更新 |
+| 用户何时开始看 | 对明确要求解答和配图的深度思考请求，先交付可读正文，再出图 | 组件可随 DSH 原生回复流式挂载 |
+| 拖动参数后 | DSUI 本地重算，复用固定坐标和画幅 | 排序、筛选和函数图滑块可本地更新，指定操作可发回模型 |
+| 入口 | 独立的 DeepSeek 聊天面板，可自动导入官网历史 | DSH 原生会话，适合看板、表单、测验和工作台 |
 
-想在熟悉的 DeepSeek 聊天页里看公式和做演示，可以用 GPTChat。想给 Harness 的工作区对话加数据看板、表单或带模型回传的操作，可以用 dsh-genui。 [dsh-genui 功能说明](https://github.com/omdsh-dev/dsh-genui#-capability-matrix)
+[dsh-genui 功能说明](https://github.com/omdsh-dev/dsh-genui#-capability-matrix) · [DSUI 绘制实现](webview/patches/0001-dsh-integration.patch)
 
 ## 安装
 

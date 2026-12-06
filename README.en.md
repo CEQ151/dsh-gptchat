@@ -11,18 +11,26 @@
 
 GPTChat brings DeepSeek’s official `chat-demo` frontend to DSH Desktop. Its **DSUI** engine adds visuals you can manipulate, animate, and refine inside a reply. The project is a fork of [YinkaiYu/chat-in-dsh](https://github.com/YinkaiYu/chat-in-dsh).
 
-![GPTChat in DSH Desktop showing a spherical coordinates explanation and an inline 3D diagram](docs/assets/gptchat-desktop.png)
+<table>
+  <thead>
+    <tr>
+      <th width="62%">Interactive visuals inside a reply</th>
+      <th width="38%">Diagram, readouts, and controls</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td valign="top"><img src="docs/assets/gptchat-desktop.png" alt="GPTChat showing a spherical coordinates explanation and 3D diagram in DSH Desktop" width="100%"></td>
+      <td valign="top"><img src="docs/assets/gptchat-spherical-controls.png" alt="A close-up of projections, numeric readouts, and spherical-coordinate sliders" width="100%"></td>
+    </tr>
+  </tbody>
+</table>
 
-*Captured in DSH Desktop. The explanation and the interactive diagram appear in the same reply.*
+*Captured in DSH Desktop. The left shows a spherical coordinates explanation. The right shows another interactive view up close. Moving the azimuth slider updates P, its projection, and the readouts together.*
 
 ## Intelligent UI
 
 **GPTChat takes ChatGPT Intelligent UI as a reference for interactive math and science explanations.** A spherical coordinates answer can first explain the radius and angles, then let you change them and watch the point, its projections, and the numeric readouts update in the same reply. [ChatGPT’s interactive math and science examples](https://openai.com/index/new-ways-to-learn-math-and-science-in-chatgpt/)
-
-
-![Close-up of the spherical coordinates visual with point P, numeric readouts, and parameter sliders](docs/assets/gptchat-spherical-controls.png)
-
-*Moving the azimuth slider rotates P around the z-axis and updates the projection and readouts.*
 
 | Available now | What it does |
 | --- | --- |
@@ -30,7 +38,11 @@ GPTChat brings DeepSeek’s official `chat-demo` frontend to DSH Desktop. Its **
 | Sliders, live readouts, and animation | Update locally while keeping the origin, camera, and widget dimensions steady |
 | In-place refinement | View the source, reset or refine a visual, and retry a failed staged visual |
 
-The model describes the formulas, coordinates, parameters, and moving objects. **DSUI handles projection, rendering, and interaction locally**, so moving a slider does not call the model again. With reasoning enabled and a prompt that explicitly asks for both an explanation and a diagram, the current source can deliver the written answer first and generate visuals in a separate request. Time to the first answer still depends on the model and the problem.
+### How DSUI makes a polished chart faster to produce
+
+For spherical coordinates, the model supplies the ranges for `r`, `θ`, and `φ`, the coordinates of P, and the projection relationships. **DSUI supplies the axes, 3D projection, arrowheads, label placement, legend, and theme colors.** The engine makes those drawing decisions once, so each problem can focus on its own math. Change the azimuth and the browser recomputes the point locally while the axes and viewport stay stable.
+
+**The ChatGPT speed target has two milestones: when you can start reading and when you can start interacting.** For explicit visual tasks in reasoning mode, GPTChat delivers the explanation first and generates the visual in a separate request. Once the visual is available, dragging a slider takes no model round trip. The “6 seconds” in the screenshot is the thinking time displayed for that turn. A matched end-to-end comparison still needs to measure when a readable solution and the first usable visual arrive.
 
 > [!NOTE]
 > **Intelligent UI is actively being refined.** Current priorities are stable layouts for complex scenes, waiting and recovery during staged generation, and consistent desktop interaction. The install section describes the available builds.
@@ -48,16 +60,19 @@ DeepSeek Harness is built to work in a project. It can read files, edit code, ru
 - **Keep the familiar frontend.** Use conversations, reasoning, web search, citations, attachments, and math through `chat-demo`. The current source uses `deepseek-flash` on the official API. Turn off Generative UI to use the base prompt from `chat-demo` for ordinary chat. View and edit the plugin’s prompts under **Settings → System prompts**.
 - **Import web conversations automatically.** Sign into DeepSeek web chat under **Settings → Experimental features** and enable automatic sync. GPTChat checks when the panel opens, when it comes back into view, and about every ten minutes while visible. Use the manual sync button to check immediately. This copies new or updated web conversations into GPTChat’s local history. To copy a regular DSH conversation, use its context menu.
 
-## GPTChat and dsh-genui
+## DSUI and dsh-genui
 
-| | GPTChat | dsh-genui |
+**When the goal is a polished, interactive visual for a math or physics explanation, GPTChat is the better fit.** A single DSUI scene can describe 3D axes, vectors, angles, and projections, with the engine handling their presentation. dsh-genui offers a broader set of components inside native DSH conversations.
+
+| | GPTChat · DSUI | dsh-genui |
 | --- | --- | --- |
-| Where it runs | A separate DeepSeek chat panel inside DSH, with its own history and incremental import from web chat | Interactive components inside native DSH assistant replies |
-| Typical use | Function plots, math and physics demonstrations, and refinable visuals alongside explanations | Dashboards, filterable tables, forms, quizzes, media, and interactive work surfaces |
-| Interaction | Sandboxed `ui` blocks with local calculations and rendering in DSUI | Declarative `dsh-ui` components with local interactions and optional actions that send an event back to the model |
-| When visuals appear | Can finish the explanation before making a separate visual request for explicit visual tasks | Components can mount as the native DSH reply streams |
+| What the model supplies | Geometry and parameters in `DSUI.scene` or `DSUI.lab`, with reusable projection, labeling, and legends | Declarative `dsh-ui` components, including function plots, ECharts, 3D scenes, and custom visuals |
+| Built-in presentation | Purpose-built drawing for math and physics diagrams, with consistent arrowheads, label placement, themes, and a stable viewport | General-purpose components and layouts for dashboards, tables, and forms, with local updates available |
+| When readers can start | Explicit visual tasks in reasoning mode deliver a readable explanation before generating the visual | Components can mount as the native DSH reply streams |
+| Moving a slider | DSUI recalculates locally and keeps the coordinate frame and viewport steady | Sorting, filtering, and plot sliders can run locally. Designated actions can reach the model |
+| Where it runs | A dedicated DeepSeek chat panel with incremental history import | Native DSH conversations with dashboards, forms, quizzes, and work surfaces |
 
-Use GPTChat for the familiar DeepSeek conversation view with diagrams and formulas. Use dsh-genui to add structured work surfaces and model-connected actions to your Harness sessions. [dsh-genui capability matrix](https://github.com/omdsh-dev/dsh-genui#-capability-matrix)
+[dsh-genui capability matrix](https://github.com/omdsh-dev/dsh-genui#-capability-matrix) · [DSUI rendering implementation](webview/patches/0001-dsh-integration.patch)
 
 ## Install
 
