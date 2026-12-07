@@ -11964,7 +11964,7 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..5e0b096
+index 0000000..d447e7e
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
 @@ -0,0 +1,838 @@
@@ -12097,7 +12097,7 @@ index 0000000..5e0b096
 +  /(?:解释|讲解|阐述|推导|说明|分析|原理|定律|公式|计算|证明|求解|比较|对比|区别|联系|为什么|如何|怎么|是什么|介绍|总结|含义|意义|例子|实例|案例|\b(?:explain|derive|prove|solve|analyz\w*|compare|contrast|why|how|what is|law|theorem|principle|equation|formula|calculate)\b)/iu
 +
 +const VISUAL_REQUEST_RE =
-+  /(?:(?:^|[，。！？；;、+]\s*|并|请|用|以|再|同时|顺便|然后|需要|要|帮我|给我|可以)\s*(?:画图|绘图|配图|附图|图解)|图文并茂|画一[个张幅份]|画个|画张|画幅)|(?:画|绘制|绘出|生成|制作|给出|提供|做|画出|加上|附上|配上|结合|带)[^\n，。！？;；]{0,12}(?:示意图|矢量图|交互图|交互组件|交互滑块|交互式|滑块|模拟器|动态演示|可视化|函数图|曲线图|流程图|时序图|状态图|图表|图示|svg|mermaid)|\b(?:draw|plot|visualiz(?:e|ise)|diagram)\s+(?:it|this|the|a|an|[xy])\b|用[^\n，。！？;；]{0,12}(?:示意图|图表|图示|流程图|交互组件|交互滑块|mermaid\s*画|svg\s*画)|\b(?:draw|plot|create|make|provide|add|include|show|generate|with)\s+(?:[\w-]+\s+){0,4}(?:diagram|plot|chart|figure|svg|mermaid|slider|simulation|visualization|flowchart|interactive (?:widget|component|demo))s?\b/iu
++  /(?:(?:^|[，。！？；;、+]\s*|并|请|用|以|再|同时|顺便|然后|需要|要|帮我|给我|可以)\s*(?:画图|绘图|配图|附图|图解)|图文并茂|画一[个张幅份]|画个|画张|画幅)|(?:画|绘制|绘出|生成|制作|给出|提供|做|画出|加上|附上|配上|结合|带)[^\n，。！？;；]{0,12}(?:示意图|矢量图|交互图|交互组件|交互滑块|交互式|滑块|模拟器|动态演示|可视化|函数图|曲线图|流程图|时序图|状态图|图表|图示|svg|mermaid)|\b(?:draw|plot|visualiz(?:e|ise)|diagram)\s+(?:it|this|the|a|an|[xy])\b|用[^\n，。！？;；]{0,12}(?:示意图|图表|图示|流程图|交互图|交互组件|交互滑块|图文讲解|图文解释|mermaid\s*画|svg\s*画)|\b(?:draw|plot|create|make|provide|add|include|show|generate|with)\s+(?:[\w-]+\s+){0,4}(?:diagram|plot|chart|figure|svg|mermaid|slider|simulation|visualization|flowchart|interactive (?:widget|component|demo))s?\b/iu
 +
 +const PURE_DIAGRAM_ONLY_RE =
 +  /^(?:请)?(?:只|仅|直接)?(?:帮我|给我)?(?:画|绘制|生成|做)(?:一[个张幅份])?[^\n，。！？;；]{0,20}(?:图|流程图|示意图|图表|矢量图|svg|mermaid)[。！!\s]*$|^(?:please\s+)?(?:just|only)\s+(?:draw|plot|generate|make|create)\b/iu
@@ -12140,7 +12140,7 @@ index 0000000..5e0b096
 +export const PHASE1_PROGRESSIVE_PROMPT = [
 +  VISUAL_CARD_PROMPT,
 +  '【原位图与复杂出图交接】',
-+  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示，逐项配图，把每张放在对应解释旁。有限矩阵切换用 dsh-visual，普通流程用 Mermaid，简单箭头链用 SVG。交付后闭合围栏。',
++  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示，逐项配图，把每张放在对应解释旁。有限矩阵切换用 dsh-visual，普通流程用 Mermaid，节点里的公式、括号和标点放在引号内，例如 A["det(A) ≠ 0"]。简单箭头链用 SVG。交付后闭合围栏。',
 +  '2. 需要连续参数或复杂交互时，正文必须给出参数和关键结果，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
 +  '3. 有原位槽位时，正文末尾必须附下列交接块，ID 与槽位一致。交互只写图规，本轮不写 ui 代码。已直接交付的图不列入清单。',
 +  `${VISUAL_SPEC_START}`,

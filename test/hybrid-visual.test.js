@@ -58,6 +58,8 @@ test('不执行未启用或嵌套的围栏，失败、过量及重复卡片局�
 test('无图与代码示例的明确请求维持普通 Markdown', ready, async () => {
   const { allowsInlineVisual } = await load('services/chat/progressiveVisual.ts')
   assert.equal(allowsInlineVisual(jordanQuestion), true)
+  assert.equal(allowsInlineVisual('用图文讲解三阶 Jordan 块'), true)
+  assert.equal(allowsInlineVisual('用交互图讲解电流与磁场微元'), true)
   assert.equal(allowsInlineVisual('讲解 Jordan，不要画图'), false)
   assert.equal(allowsInlineVisual('只给原始 JSON 代码'), false)
   assert.equal(allowsInlineVisual('讲解 Jordan 块'), false)
