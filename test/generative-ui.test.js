@@ -214,10 +214,11 @@ test('交互公式完整排版毕奥－萨伐尔定律的分式、向量和帽�
   const window = { DSUI: {}, katex }
   new Function('window', 'document', runner.DSUI_RUNTIME_SCRIPT)(window, { querySelector: () => output })
   const eq = String.raw`d\vec{B}=\frac{\mu_0}{4\pi}\frac{I\,d\vec{l}\times\hat{r}}{r^2}`
-  window.DSUI.readout('#r', [{ eq }, { label: '磁场强度', value: '181.5', unit: 'nT' }])
+  window.DSUI.readout('#r', [{ eq }, { label: '磁场强度', value: '181.5', unit: 'nT' }, ['方向', '+z']])
   assert.equal((output.innerHTML.match(/<mfrac>/gu) ?? []).length, 2)
   assert.equal((output.innerHTML.match(/<mover /gu) ?? []).length, 3)
   assert.match(output.innerHTML, /181\.5 nT/u)
+  assert.match(output.innerHTML, /方向.*<b>\+z<\/b>/u)
   assert.match(window.DSUI.formatMath(String.raw`\notacommand{<em>}`), /&lt;em&gt;/u)
 })
 

@@ -11405,7 +11405,7 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..d5829fd
+index 0000000..829334b
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
 @@ -0,0 +1,195 @@
@@ -11493,7 +11493,7 @@ index 0000000..d5829fd
 +export const GENERATIVE_UI_RENDERING_PROMPT = [
 +  '【可视化与交互组件（Generative UI）】',
 +  '纯文字定义、简单算术或常规代码不出图；仅在空间几何/受力/场线、≥3 步流程/递归、或参数联动曲线时四路选一：',
-+  '1. 流程/时序/状态机 → ```mermaid。',
++  '1. 流程/时序/状态机 → ```mermaid（节点与边标签含括号、等号或标点时加双引号，例如 B{"det(A) = 0?"}）。',
 +  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
 +  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
 +  '4. 拓扑/树/分步算法 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
@@ -11964,10 +11964,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..d447e7e
+index 0000000..a5612fb
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,838 @@
+@@ -0,0 +1,844 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12140,9 +12140,13 @@ index 0000000..d447e7e
 +export const PHASE1_PROGRESSIVE_PROMPT = [
 +  VISUAL_CARD_PROMPT,
 +  '【原位图与复杂出图交接】',
-+  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示，逐项配图，把每张放在对应解释旁。有限矩阵切换用 dsh-visual，普通流程用 Mermaid，节点里的公式、括号和标点放在引号内，例如 A["det(A) ≠ 0"]。简单箭头链用 SVG。交付后闭合围栏。',
-+  '2. 需要连续参数或复杂交互时，正文必须给出参数和关键结果，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
-+  '3. 有原位槽位时，正文末尾必须附下列交接块，ID 与槽位一致。交互只写图规，本轮不写 ui 代码。已直接交付的图不列入清单。',
++  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示、对比或交互，必须逐项交付对应的图形块，每张紧跟所属解释段落，不得省略任何一项或仅用纯公式/文字代替。',
++  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
++  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual 卡片（不同 id）；',
++  '   - 流程/条件分支/状态机 → ```mermaid；凡含括号、等号、不等号、冒号或公式的节点与边标签一律加双引号，例如 A["给定方阵 A"]、B{"det(A) = 0?"}、B -->|"否"| C["可逆"]；',
++  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
++  '3. 需要连续滑块或复杂动态交互时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
++  '4. 仅在正文放了原位槽位时，才在正文末尾附下列严格合法的 JSON 交接块（ID 与槽位一一对应，items 至少 1 项）；若本轮已全部原位交付且没有原位槽位，严禁输出 DS_VISUAL_SPEC 块或空 items: []。本轮不写 ui 代码；已直接交付的图不列入清单。JSON 字符串内禁止未转义的反斜杠（符号请直接写 Unicode 如 μ₀、θ、dℓ、≠，避免写原始 \\mu 等）：',
 +  `${VISUAL_SPEC_START}`,
 +  '{"version":1,"items":[{"id":"scene-1","kind":"ui","title":"标题","goal":"核心关系","facts":["与正文严格一致的方向/坐标/公式约束"],"coords":"可选","variables":["可选"],"params":{"可选":"初值/范围"}}]}',
 +  `${VISUAL_SPEC_END}`,
@@ -12151,13 +12155,14 @@ index 0000000..d447e7e
 +
 +/** 阶段二出图交付格式约束。 */
 +export const PHASE2_DELIVERY_PROMPT = [
-+  '【阶段二分组件交付】',
-+  '从给定的第一行 DS_VISUAL_ITEM 注释开始，逐项输出。原题与正文只供核对内容。不要重复讲解，不要写外部 HTML，不要省略每项前的 ID 注释或结束围栏：',
++  '【阶段二分组件交付（严禁输出正文）】',
++  '回复的第一个字符必须是 `<!-- DS_VISUAL_ITEM: <id> -->`。严禁在围栏前、围栏间或围栏后输出任何前言、解释、标题、列表或建议。',
++  '必须严格按清单顺序逐项输出，每项前保留 ID 注释且闭合围栏：',
 +  '<!-- DS_VISUAL_ITEM: id -->',
 +  '```<kind>',
 +  '...完整代码...',
 +  '```',
-+  '要求：`id` 与围栏类型（`ui`/`svg`/`mermaid`）严格匹配清单；100% 保真 `facts` 中的方向、坐标、符号与参数范围。',
++  '要求：`id` 与围栏类型（`ui`/`svg`/`mermaid`）严格匹配清单；100% 保真 `facts` 中的方向、坐标、符号与参数范围；带滑块或控件的交互图优先使用 `DSUI.lab({ title, eq, controls, render: (s) => ({ scene, readout: [{ label, value, unit? }] }) })`，严禁调用不存在的 `DSUI.render` 或省略回调。',
 +].join('\n')
 +
 +/** 完整图规移除整个区间，未闭合的图规隐藏到正文末尾。 */
@@ -12461,6 +12466,7 @@ index 0000000..d447e7e
 +      '```',
 +      '',
 +    ]),
++    `请直接从第一行 \`<!-- DS_VISUAL_ITEM: ${targets[0]?.id ?? 'id'} -->\` 开始输出，禁止在首个注释前或最后一个围栏后添加任何文字。`,
 +  ].join('\n')
 +
 +  const thinkingConfig = selectVisualThinkingConfig(model, effort)
@@ -17739,10 +17745,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..580e761
+index 0000000..8a4dfbc
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,3649 @@
+@@ -0,0 +1,3654 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -18463,6 +18469,11 @@ index 0000000..580e761
 +        if (item === null || item === undefined) return;
 +        if (typeof item === 'string') {
 +          html.push('<span>' + formatMathHtml(item) + '</span>');
++        } else if (Array.isArray(item)) {
++          var tcol = item[2] ? ' style="color:' + escHtml(resolveColor(item[2])) + '"' : '';
++          var tlbl = item[0] !== undefined ? String(item[0]) : '';
++          var tval = escHtml(item[1] !== undefined ? String(item[1]) : '');
++          html.push('<span>' + formatMathHtml(tlbl) + (tlbl ? ' ' : '') + '<b' + tcol + '>' + tval + '</b></span>');
 +        } else if (item.eq !== undefined || item.math !== undefined) {
 +          html.push('<span class="ui-eq">' + formatEquation(item.eq !== undefined ? item.eq : item.math) + '</span>');
 +        } else {
@@ -21842,7 +21853,7 @@ index 2c7cca2..bf6fd85 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..327b035
+index 0000000..7ab0f8a
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
 @@ -0,0 +1,100 @@
@@ -21940,11 +21951,11 @@ index 0000000..327b035
 +}
 +
 +export const VISUAL_CARD_PROMPT = [
-+  '【矩阵讲解卡片】仅在用户明确要求配图或交互，且有限档位的矩阵比较有助于理解时使用。',
-+  '先在正文写清结论和依据。紧接解释，单独一行用不缩进的三反引号围栏（语言 dsh-visual）包一个 JSON 对象。不要在要求查看代码或明确不要图时使用该围栏。',
++  '【矩阵讲解卡片】仅在用户明确要求配图或交互，且有限档位的矩阵对比或有限步矩阵累加/截断有助于理解时使用。',
++  '先在正文写清结论和依据。紧接对应段落，单独一行用不缩进的三反引号围栏（语言 dsh-visual）包一个合法 JSON 对象。同一回复有多个独立矩阵主题（如结构切换与逐项截断）时，各自使用独立卡片并配唯一 id。不要在要求查看代码或明确不要图时使用该围栏。',
 +  '最小示例：{"v":1,"id":"compare-1","kind":"matrix","title":"比较矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。',
-+  '每答最多 4 块，每块最多 4 档。所有档位尺寸相同，最多 6×6。每档给完整矩阵，格子用不带美元符的 LaTeX，JSON 内反斜线须转义。方阵可选 diagonalBlocks，正整数之和等于矩阵阶数。',
-+  '只写示例中列出的字段。ID 用小写字母开头，可用小写字母、数字和连字符。defaultId 必须对应一个选项。代码围栏必须闭合。',
++  '每答最多 4 块，每块最多 4 档。所有档位尺寸相同，最多 6×6。每档给完整矩阵，格子用不带美元符的 LaTeX，JSON 内反斜线须双写转义（如 "\\\\lambda"、"\\\\frac{t^2}{2}"）。方阵可选 diagonalBlocks，正整数之和等于矩阵阶数。',
++  '顶层只允许 v、id、kind、title、defaultId、options 六个键（禁止在顶层写 note）；每个 option 内只允许 id、label、rows 及可选的 diagonalBlocks、metrics、note。ID 用小写字母开头，可用小写字母、数字和连字符。defaultId 必须对应一个选项。逐格核对每档矩阵元素、分块和指标与正文公式完全一致，并闭合代码围栏。',
 +].join('\n')
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts
 new file mode 100644

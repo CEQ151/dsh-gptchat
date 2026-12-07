@@ -56,12 +56,22 @@ test('不执行未启用或嵌套的围栏，失败、过量及重复卡片局�
 })
 
 test('无图与代码示例的明确请求维持普通 Markdown', ready, async () => {
-  const { allowsInlineVisual } = await load('services/chat/progressiveVisual.ts')
+  const { allowsInlineVisual, shouldUseTwoPhaseVisual, PHASE1_PROGRESSIVE_PROMPT } = await load('services/chat/progressiveVisual.ts')
   assert.equal(allowsInlineVisual(jordanQuestion), true)
   assert.equal(allowsInlineVisual('用图文讲解三阶 Jordan 块'), true)
   assert.equal(allowsInlineVisual('用交互图讲解电流与磁场微元'), true)
   assert.equal(allowsInlineVisual('讲解 Jordan，不要画图'), false)
   assert.equal(allowsInlineVisual('只给原始 JSON 代码'), false)
   assert.equal(allowsInlineVisual('讲解 Jordan 块'), false)
+  assert.equal(shouldUseTwoPhaseVisual({
+    question: '用图文讲解三阶 Jordan 块', thinking: true, generativeUiEnabled: false, model: 'deepseek-flash',
+  }), false)
+  assert.equal(shouldUseTwoPhaseVisual({
+    question: '讲解 Jordan，不要画图', thinking: true, generativeUiEnabled: true, model: 'deepseek-flash',
+  }), false)
+  assert.match(PHASE1_PROGRESSIVE_PROMPT, /逐项交付/)
+  assert.match(PHASE1_PROGRESSIVE_PROMPT, /双引号/)
+  assert.match(PHASE1_PROGRESSIVE_PROMPT, /viewBox/)
+  assert.match(PHASE1_PROGRESSIVE_PROMPT, /反斜杠/)
   assert.equal(replay('未定义 mock'), null)
 })
