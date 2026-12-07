@@ -12,6 +12,7 @@
 | [release.md](release.md) | 维护者 | 版本、发布流程、发布前门槛 |
 | [dsh-gptchat 首次发布计划](plans/dsh-gptchat-release.md) | 维护者 | 首次发布的实施顺序和验收记录 |
 | [v3.0.0 混合图文讲解](plans/v3-hybrid-explanations.md) | 产品 / 开发 | Jordan 故障基线、混合渲染设计与验收 |
+| [v3 混合渲染实施与真机验收](plans/v3-rendering-implementation.md) | 开发 / 测试 | 分阶段任务、模型协议与三个宿主回放样例 |
 
 ## 维护规则
 
