@@ -3011,14 +3011,15 @@ index a420f2d..911690e 100644
    return ast ? (
      <MarkdownAstRenderer
 diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
-index ce4b643..4bc77d2 100644
+index ce4b643..eb2122d 100644
 --- a/src/components/markdown/MarkdownAstRenderer.tsx
 +++ b/src/components/markdown/MarkdownAstRenderer.tsx
-@@ -9,9 +9,11 @@ import type {
+@@ -9,9 +9,12 @@ import type {
    Table as TableNode,
  } from 'mdast'
  import { CitationLink } from '../search/CitationLink.js'
 +import { useTranslate } from '../../i18n/index.js'
++import { VisualComparisonCard } from './VisualComparisonCard.js'
 +import { VisualMatrixCard } from './VisualMatrixCard.js'
  import { CodeBlock } from './CodeBlock.js'
  import { ImageAsLink, Link } from './Link.js'
@@ -3027,7 +3028,7 @@ index ce4b643..4bc77d2 100644
  
  const Html = memo(function Html({ value }: { value: string }) {
    if (/^<br\s*\/?>$/i.test(value)) {
-@@ -108,7 +110,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
+@@ -108,7 +111,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
  }) {
    switch (node.type) {
      case 'inlineMath':
@@ -3036,7 +3037,7 @@ index ce4b643..4bc77d2 100644
      case 'break':
        return <br />
      case 'emphasis':
-@@ -163,6 +165,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -163,6 +166,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
      nodes: Array<BlockContent | DefinitionContent>
      loading: boolean
    }) {
@@ -3044,14 +3045,19 @@ index ce4b643..4bc77d2 100644
      return nodes.map((node, index) => {
        switch (node.type) {
          case 'math':
-@@ -191,15 +194,26 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -191,15 +195,31 @@ const MarkdownBlockContentOrDefinitionContent = memo(
                <MarkdownPhrasingContent nodes={node.children} />
              </p>
            )
 -        case 'code':
 +        case 'code': {
 +          const visual = node.data?.visualCard
-+          if (visual?.ok) return <VisualMatrixCard key={visual.card.id} card={visual.card} />
++          if (visual?.ok) {
++            const { card } = visual
++            return card.kind === 'matrix'
++              ? <VisualMatrixCard key={card.id} card={card} />
++              : <VisualComparisonCard key={card.id} card={card} />
++          }
 +          if (visual) {
 +            return visual.reason === 'incomplete' && loading ? null : (
 +              <div key={index} className="ds-visual-card-unavailable" data-visual-error={visual.reason}>
@@ -3072,7 +3078,7 @@ index ce4b643..4bc77d2 100644
          case 'table':
            return <Table node={node} key={index} />
          case 'list':
-@@ -236,10 +250,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
+@@ -236,10 +256,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
      () => (
        <div className={clsx('ds-markdown', className)}>
          {/* 解析器在根节点下产出块级内容。 */}
@@ -3200,18 +3206,53 @@ index 72e86c9..4d46bb2 100644
 +    </div>
 +  )
  })
+diff --git a/src/components/markdown/VisualComparisonCard.tsx b/src/components/markdown/VisualComparisonCard.tsx
+new file mode 100644
+index 0000000..274d8f6
+--- /dev/null
++++ b/src/components/markdown/VisualComparisonCard.tsx
+@@ -0,0 +1,29 @@
++import { memo, useId } from 'react'
++import type { ComparisonCard } from '../../services/markdown/visualCard.js'
++import { MathBlock } from './MathFormula.js'
++import './visualComparisonCard.css'
++
++export const VisualComparisonCard = memo(function VisualComparisonCard({ card }: { card: ComparisonCard }) {
++  const labelId = useId()
++
++  return (
++    <section className="ds-visual-comparison" data-visual-id={card.id} aria-labelledby={labelId}>
++      <div className="ds-visual-comparison-title" id={labelId}>{card.title}</div>
++      <div className="ds-visual-comparison-items" data-layout={card.layout} role="list">
++        {card.items.map(({ label, note, math }, index) => (
++          <div className="ds-visual-comparison-item" key={index} role="listitem">
++            <div>
++              <div className="ds-visual-comparison-label">{label}</div>
++              {note && <div className="ds-visual-comparison-note">{note}</div>}
++            </div>
++            {math && (
++              <div className="ds-visual-comparison-math">
++                {math.map((formula, formulaIndex) => <MathBlock key={formulaIndex} value={formula} />)}
++              </div>
++            )}
++          </div>
++        ))}
++      </div>
++    </section>
++  )
++})
 diff --git a/src/components/markdown/VisualMatrixCard.tsx b/src/components/markdown/VisualMatrixCard.tsx
 new file mode 100644
-index 0000000..6021ac9
+index 0000000..e9ee624
 --- /dev/null
 +++ b/src/components/markdown/VisualMatrixCard.tsx
 @@ -0,0 +1,63 @@
 +import { memo, useId, useState } from 'react'
-+import type { VisualCard } from '../../services/markdown/visualCard.js'
++import type { MatrixCard } from '../../services/markdown/visualCard.js'
 +import { InlineMath } from './MathFormula.js'
 +import './visualMatrixCard.css'
 +
-+export const VisualMatrixCard = memo(function VisualMatrixCard({ card }: { card: VisualCard }) {
++export const VisualMatrixCard = memo(function VisualMatrixCard({ card }: { card: MatrixCard }) {
 +  const labelId = useId()
 +  const [selected, setSelected] = useState(card.defaultId)
 +  const option = card.options.find(({ id }) => id === selected) ??
@@ -3534,6 +3575,90 @@ index 7b90b33..00d7aea 100644
 +  cursor: pointer;
 +}
 \ No newline at end of file
+diff --git a/src/components/markdown/visualComparisonCard.css b/src/components/markdown/visualComparisonCard.css
+new file mode 100644
+index 0000000..6b66c86
+--- /dev/null
++++ b/src/components/markdown/visualComparisonCard.css
+@@ -0,0 +1,78 @@
++.ds-visual-comparison {
++  --comparison-line: var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  container-type: inline-size;
++  margin-block: 16px;
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++
++.ds-visual-comparison-title {
++  border-inline-start: 3px solid var(--ds-theme, #4263eb);
++  padding-inline-start: 10px;
++  font-weight: 600;
++  margin-bottom: 10px;
++}
++
++.ds-visual-comparison-items {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++}
++
++.ds-visual-comparison-items[data-layout="rows"] {
++  border-block: 1px solid var(--comparison-line);
++}
++
++.ds-visual-comparison-items[data-layout="rows"] > * + * {
++  border-top: 1px solid var(--comparison-line);
++}
++
++.ds-visual-comparison-items[data-layout="grid"] {
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
++  gap: 10px;
++}
++
++.ds-visual-comparison-item {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  align-content: start;
++  gap: 6px 16px;
++  padding: 12px 14px;
++}
++
++.ds-visual-comparison-items[data-layout="grid"] > .ds-visual-comparison-item {
++  border: 1px solid var(--comparison-line);
++  border-radius: 10px;
++  background: color-mix(in srgb, currentColor 3%, transparent);
++}
++
++.ds-visual-comparison-label {
++  font-weight: 600;
++}
++
++.ds-visual-comparison-note {
++  margin-top: 4px;
++  font-size: .9em;
++}
++
++.ds-visual-comparison .ds-visual-comparison-math > .ds-markdown-math.katex-display {
++  margin-block: 4px;
++}
++
++@container (min-width: 32rem) {
++  .ds-visual-comparison-items[data-layout="rows"] > .ds-visual-comparison-item:has(.ds-visual-comparison-math) {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++  }
++
++  .ds-visual-comparison-items[data-layout="rows"] .ds-visual-comparison-item > :first-child {
++    flex: 1 0 42%;
++    min-inline-size: 0;
++  }
++
++  .ds-visual-comparison-items[data-layout="rows"] .ds-visual-comparison-math {
++    flex: 1 0 auto;
++    min-inline-size: 51%;
++    max-inline-size: 100%;
++  }
++}
 diff --git a/src/components/markdown/visualMatrixCard.css b/src/components/markdown/visualMatrixCard.css
 new file mode 100644
 index 0000000..3c3be98
@@ -11405,7 +11530,7 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..829334b
+index 0000000..b3f171e
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
 @@ -0,0 +1,195 @@
@@ -11492,8 +11617,8 @@ index 0000000..829334b
 +
 +export const GENERATIVE_UI_RENDERING_PROMPT = [
 +  '【可视化与交互组件（Generative UI）】',
-+  '纯文字定义、简单算术或常规代码不出图；仅在空间几何/受力/场线、≥3 步流程/递归、或参数联动曲线时四路选一：',
-+  '1. 流程/时序/状态机 → ```mermaid（节点与边标签含括号、等号或标点时加双引号，例如 B{"det(A) = 0?"}）。',
++  '纯文字定义、简单算术或常规代码不出图；按当前段落要解释的关系选择图形；同一答复中不同关系可用不同结构。明确要求纯文字或源代码时遵循用户要求：',
++  '1. 解法选择/多步流程/时序/状态机 → ```mermaid（节点与边标签含括号、等号或标点时加双引号，例如 B{"det(A) = 0?"}）。',
 +  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
 +  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
 +  '4. 拓扑/树/分步算法 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
@@ -11964,10 +12089,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..a5612fb
+index 0000000..c8b946c
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,844 @@
+@@ -0,0 +1,846 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12106,7 +12231,8 @@ index 0000000..a5612fb
 +export function allowsInlineVisual(question: string): boolean {
 +  const text = stripQuotedSegments(question).trim()
 +  const wantsSource = /(?:只|仅|直接|原始|原样)[^\n，。！？]{0,12}(?:代码|JSON|围栏)|(?:示例|演示)[^\n，。！？]{0,6}(?:代码|围栏)|\b(?:raw|only|example)\s+(?:code|source|json)\b/iu.test(text)
-+  return !wantsSource && !VISUAL_NEGATION_RE.test(text) && VISUAL_REQUEST_RE.test(text)
++  return !wantsSource && !VISUAL_NEGATION_RE.test(text) &&
++    (VISUAL_REQUEST_RE.test(text) || TEXT_EXPLAIN_RE.test(text))
 +}
 +
 +export type TwoPhaseTriggerInput = {
@@ -12142,7 +12268,8 @@ index 0000000..a5612fb
 +  '【原位图与复杂出图交接】',
 +  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示、对比或交互，必须逐项交付对应的图形块，每张紧跟所属解释段落，不得省略任何一项或仅用纯公式/文字代替。',
 +  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
-+  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual 卡片（不同 id）；',
++  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
++  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
 +  '   - 流程/条件分支/状态机 → ```mermaid；凡含括号、等号、不等号、冒号或公式的节点与边标签一律加双引号，例如 A["给定方阵 A"]、B{"det(A) = 0?"}、B -->|"否"| C["可逆"]；',
 +  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
 +  '3. 需要连续滑块或复杂动态交互时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
@@ -16314,7 +16441,7 @@ index 0000000..02e2088
 +}
 diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
 new file mode 100644
-index 0000000..e304590
+index 0000000..ff973fc
 --- /dev/null
 +++ b/src/services/chat/systemPrompts.ts
 @@ -0,0 +1,51 @@
@@ -16328,9 +16455,9 @@ index 0000000..e304590
 +export const RESPONSE_STYLE_PROMPT = [
 +  '【表达风格】',
 +  '- 结论先行：首段直给核心结论，再按逻辑展开推导或解释；不写“接下来我将…”等过渡套话，不重复总结。',
-+  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。',
++  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。按提问范围约束内容，依赖额外条件的结论要同时写出条件。',
 +  '- 公式排版：独立公式用 `$$...$$`，行内分式/积分/求和/极限统一用 `\\dfrac` 或 `\\displaystyle` 大号显示。',
-+  '- 可视化优先：空间几何、多步流程或参数联动优先配图/交互组件，不画装饰性配图。',
++  '- 可视化优先：解法分支多时，在展开细节前用路线图；几种条件下的结果需要同时看时，把短说明和公式对齐；需要观察参数如何改变结果时才加控件。',
 +].join('\n')
 +
 +export const readPrompt = (id: PromptId, fallback: string): string => {
@@ -21671,7 +21798,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..bf6fd85 100644
+index 2c7cca2..69bf30f 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -21757,7 +21884,7 @@ index 2c7cca2..bf6fd85 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -83,5 +117,93 @@ export function toMdAst(
+@@ -83,5 +117,102 @@ export function toMdAst(
      }
    }
    simplify(ast)
@@ -21846,17 +21973,26 @@ index 2c7cca2..bf6fd85 100644
 +    if (start === undefined || end === undefined) continue
 +    const result = node.data.visualCard
 +    output += source.slice(cursor, start)
-+    if (result.ok) output += result.card.title
++    if (result.ok) {
++      const { card } = result
++      output += card.title
++      if (card.kind === 'comparison') {
++        output += '\n\n' + card.items.map(({ label, note, math }) => [
++          '- ' + label + (note ? ' — ' + note : ''),
++          ...(math ?? []).map((formula) => '$' + formula.replace(/\s*\n\s*/g, ' ') + '$'),
++        ].join('  ')).join('\n')
++      }
++    }
 +    cursor = end
 +  }
 +  return output + source.slice(cursor)
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..7ab0f8a
+index 0000000..f5d4362
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,137 @@
 +export const VISUAL_CARD_LANG = 'dsh-visual'
 +export const MAX_VISUAL_CARDS = 4
 +
@@ -21871,7 +22007,7 @@ index 0000000..7ab0f8a
 +  note?: string
 +}
 +
-+export type VisualCard = {
++export type MatrixCard = {
 +  v: 1
 +  id: string
 +  kind: 'matrix'
@@ -21879,6 +22015,23 @@ index 0000000..7ab0f8a
 +  defaultId: string
 +  options: MatrixOption[]
 +}
++
++type ComparisonItem = {
++  label: string
++  note?: string
++  math?: string[]
++}
++
++export type ComparisonCard = {
++  v: 1
++  id: string
++  kind: 'comparison'
++  title: string
++  layout: 'rows' | 'grid'
++  items: ComparisonItem[]
++}
++
++export type VisualCard = MatrixCard | ComparisonCard
 +
 +export type VisualCardError = 'incomplete' | 'too_large' | 'invalid_json' |
 +  'invalid_schema' | 'unsupported_version' | 'duplicate_id' | 'too_many'
@@ -21922,6 +22075,15 @@ index 0000000..7ab0f8a
 +      isText(metric.label, 80) && isText(metric.value, 80)))
 +}
 +
++function isComparisonItem(value: unknown): value is ComparisonItem {
++  if (!isRecord(value) || !hasOnly(value, ['label', 'note', 'math']) || !isText(value.label, 80)) return false
++  const { note, math } = value
++  if (note === undefined && math === undefined) return false
++  if (note !== undefined && !isText(note, 280)) return false
++  return math === undefined || (Array.isArray(math) && math.length >= 1 && math.length <= 2 &&
++    math.every((formula) => isText(formula, 400)))
++}
++
 +export function parseVisualCard(raw: string): VisualCardResult {
 +  if (new TextEncoder().encode(raw).length > 8192) return { ok: false, reason: 'too_large' }
 +  let value: unknown
@@ -21933,9 +22095,20 @@ index 0000000..7ab0f8a
 +
 +  if (!isRecord(value)) return { ok: false, reason: 'invalid_schema' }
 +  if (value.v !== 1) return { ok: false, reason: 'unsupported_version' }
-+  const { id, kind, title, defaultId, options } = value
++  const { id, kind, title } = value
++  if (!isId(id) || !isText(title, 80)) return { ok: false, reason: 'invalid_schema' }
++  if (kind === 'comparison') {
++    const { layout, items } = value
++    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'layout', 'items']) ||
++      (layout !== 'rows' && layout !== 'grid') ||
++      !Array.isArray(items) || items.length < 2 || items.length > 4 ||
++      !items.every(isComparisonItem)) return { ok: false, reason: 'invalid_schema' }
++    return { ok: true, card: { v: 1, id, kind, title, layout, items } }
++  }
++
++  const { defaultId, options } = value
 +  if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'defaultId', 'options']) ||
-+    kind !== 'matrix' || !isId(id) || !isText(title, 80) || !isId(defaultId) ||
++    kind !== 'matrix' || !isId(defaultId) ||
 +    !Array.isArray(options) || options.length < 1 || options.length > 4 ||
 +    !options.every(isMatrixOption)) return { ok: false, reason: 'invalid_schema' }
 +
@@ -21951,11 +22124,11 @@ index 0000000..7ab0f8a
 +}
 +
 +export const VISUAL_CARD_PROMPT = [
-+  '【矩阵讲解卡片】仅在用户明确要求配图或交互，且有限档位的矩阵对比或有限步矩阵累加/截断有助于理解时使用。',
-+  '先在正文写清结论和依据。紧接对应段落，单独一行用不缩进的三反引号围栏（语言 dsh-visual）包一个合法 JSON 对象。同一回复有多个独立矩阵主题（如结构切换与逐项截断）时，各自使用独立卡片并配唯一 id。不要在要求查看代码或明确不要图时使用该围栏。',
-+  '最小示例：{"v":1,"id":"compare-1","kind":"matrix","title":"比较矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。',
-+  '每答最多 4 块，每块最多 4 档。所有档位尺寸相同，最多 6×6。每档给完整矩阵，格子用不带美元符的 LaTeX，JSON 内反斜线须双写转义（如 "\\\\lambda"、"\\\\frac{t^2}{2}"）。方阵可选 diagonalBlocks，正整数之和等于矩阵阶数。',
-+  '顶层只允许 v、id、kind、title、defaultId、options 六个键（禁止在顶层写 note）；每个 option 内只允许 id、label、rows 及可选的 diagonalBlocks、metrics、note。ID 用小写字母开头，可用小写字母、数字和连字符。defaultId 必须对应一个选项。逐格核对每档矩阵元素、分块和指标与正文公式完全一致，并闭合代码围栏。',
++  '【段落内的结构化讲解】先用正文回答问题，再按信息关系选择结构：条件与路径用流程图；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix（用户明确要求配图或交互时）。',
++  '即使用户没说“画图”，解法选择、分类和推导也可在对应段落用静态图或 comparison。把路线图放在第一次选路径的位置，把对照放在解释差异的位置；正文、图和表不逐字重复。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
++  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复最多 4 块，所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
++  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
++  'matrix 示例：{"v":1,"id":"matrix-1","kind":"matrix","title":"观察矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。每块 1–4 档，同尺寸、最大 6×6。defaultId 指向已有档位。diagonalBlocks、metrics、note 均可省略；diagonalBlocks 只用于方阵，正整数之和等于矩阵阶数。逐格核对卡片与正文的公式、含义和数值。',
 +].join('\n')
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts
 new file mode 100644

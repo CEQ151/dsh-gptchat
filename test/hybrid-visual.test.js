@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import * as frontendHooks from './fixtures/frontend-module-loader.mjs'
-import { chooseHybridReplay, jordanQuestion, branchQuestion, failureQuestion, fieldQuestion } from './fixtures/hybrid-visuals.mjs'
+import { chooseHybridReplay, odeQuestion, jordanQuestion, branchQuestion, failureQuestion, fieldQuestion } from './fixtures/hybrid-visuals.mjs'
 
 registerHooks(frontendHooks)
 const vendor = new URL('../webview/vendor/chat-demo/src/', import.meta.url)
@@ -62,7 +62,11 @@ test('无图与代码示例的明确请求维持普通 Markdown', ready, async (
   assert.equal(allowsInlineVisual('用交互图讲解电流与磁场微元'), true)
   assert.equal(allowsInlineVisual('讲解 Jordan，不要画图'), false)
   assert.equal(allowsInlineVisual('只给原始 JSON 代码'), false)
-  assert.equal(allowsInlineVisual('讲解 Jordan 块'), false)
+  assert.equal(allowsInlineVisual('讲解 Jordan 块'), true)
+  assert.equal(allowsInlineVisual(odeQuestion), true)
+  assert.equal(shouldUseTwoPhaseVisual({
+    question: odeQuestion, thinking: true, generativeUiEnabled: true, model: 'deepseek-flash',
+  }), false)
   assert.equal(shouldUseTwoPhaseVisual({
     question: '用图文讲解三阶 Jordan 块', thinking: true, generativeUiEnabled: false, model: 'deepseek-flash',
   }), false)
@@ -74,4 +78,29 @@ test('无图与代码示例的明确请求维持普通 Markdown', ready, async (
   assert.match(PHASE1_PROGRESSIVE_PROMPT, /viewBox/)
   assert.match(PHASE1_PROGRESSIVE_PROMPT, /反斜杠/)
   assert.equal(replay('未定义 mock'), null)
+})
+
+
+test('矩阵 ODE 回放在同一正文内混排流程图、公式对照、普通表格', ready, async () => {
+  const { toMdAst, summarizeVisualCards } = await load('services/markdown/parse.ts')
+  const { parseVisualCard } = await load('services/markdown/visualCard.ts')
+  const response = replay(odeQuestion).chunks.join('')
+  const ast = toMdAst(response, astOptions)
+  assert.deepEqual(cards(ast).map(({ card }) => [card.layout, card.items.length]), [['rows', 3], ['grid', 2]])
+  assert.deepEqual(ast.children.filter((node) => ['code', 'table'].includes(node.type))
+    .map((node) => node.type === 'code' ? node.lang : node.type), ['mermaid', 'dsh-visual', 'dsh-visual', 'table'])
+
+  const projected = summarizeVisualCards(response)
+  assert.match(projected, /AM = 3，GM = 1/)
+  assert.ok(projected.includes(String.raw`\frac{t^2}{2}`))
+  assert.ok(!projected.includes('"layout"'))
+
+  const payload = cards(ast)[0].card
+  for (const invalid of [
+    { ...payload, layout: 'tabs' },
+    { ...payload, items: [payload.items[0]] },
+    { ...payload, items: [{ label: '空项' }, payload.items[0]] },
+    { ...payload, items: [{ ...payload.items[0], html: '<img>' }, payload.items[0]] },
+    { ...payload, items: [{ label: '公式过多', math: ['a', 'b', 'c'] }, payload.items[0]] },
+  ]) assert.equal(parseVisualCard(JSON.stringify(invalid)).reason, 'invalid_schema')
 })

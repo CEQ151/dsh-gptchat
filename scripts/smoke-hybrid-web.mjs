@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { jordanQuestion, branchQuestion, fieldQuestion, failureQuestion, runnerFailureQuestion } from '../test/fixtures/hybrid-visuals.mjs'
+import { odeQuestion, jordanQuestion, branchQuestion, fieldQuestion, failureQuestion, runnerFailureQuestion } from '../test/fixtures/hybrid-visuals.mjs'
 
 const [hostLog, out, dependencyDir, executablePath] = process.argv.slice(2)
 if (!hostLog || !out || !dependencyDir || !executablePath) {
@@ -197,6 +197,52 @@ try {
  await restoreWidth()
  assert.equal(evidence.responses.filter(r=>['field','field-widget'].includes(r.replay)).length,2)
  evidence.checks.push('连续滑块 0/5/10 A、方向、键盘、主题保持状态、两阶段请求')
+
+ let odePromptDelivered = false
+ page.on('request', (request) => {
+   if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/webchat/anthropic/v1/messages') return
+   const body = request.postDataJSON()
+   if (JSON.stringify(body.messages).includes(odeQuestion)) {
+     const system = JSON.stringify(body.system)
+     odePromptDelivered = system.includes('comparison') && system.includes('路线图')
+   }
+ })
+ await ask(odeQuestion)
+ const odeRows = frame.locator('[data-visual-id="ode-blocks"]')
+ const odeGrid = frame.locator('[data-visual-id="ode-exponents"]')
+ const odeTable = frame.locator('.markdown-table-wrapper table')
+ await odeTable.waitFor()
+ assert.equal(await odeRows.getByRole('listitem').count(), 3)
+ assert.equal(await odeGrid.getByRole('listitem').count(), 2)
+ assert.equal(await odeGrid.locator('math').count(), 4)
+ assert.ok((await odeGrid.locator('annotation').last().textContent()).includes(String.raw`\frac{t^2}{2}`))
+ assert.match(await diagram.textContent(), /广义特征向量链/)
+ assert.equal(await odeTable.getByRole('row').count(), 4)
+ const sections = await frame.locator('.ds-markdown').evaluateAll(nodes => [...nodes.flatMap(root =>
+   [...root.querySelectorAll('.md-mermaid-canvas svg, [data-visual-id], .markdown-table-wrapper table')].map(node =>
+     node.getAttribute('data-visual-id') ?? node.tagName.toLowerCase()))])
+ assert.deepEqual(sections, ['svg', 'ode-blocks', 'ode-exponents', 'table'])
+ const gridColumns = () => odeGrid.getByRole('list').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)
+ assert.equal(await gridColumns(), 2)
+ assert.ok(odePromptDelivered, 'the request must carry the new prompt')
+ assert.equal(evidence.responses.filter(r=>r.replay==='ode').length, 1)
+ await diagram.scrollIntoViewIfNeeded()
+ await screenshot('16-ode-flow-dsh.png','矩阵 ODE 的解法流程位于分类推导之前')
+ await odeRows.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+ await screenshot('20-ode-rows.png','三种 Jordan 结构逐行对照', odeRows)
+ await odeGrid.scrollIntoViewIfNeeded()
+ await screenshot('17-ode-compare-dsh.png','矩阵 ODE 的行式结构与双栏公式对照')
+ await page.emulateMedia({colorScheme:'dark'})
+ await frame.locator('body.dark').waitFor({state:'attached'})
+ await screenshot('18-ode-compare-dark.png','矩阵指数双栏对照，深色', odeGrid)
+ const narrowOde = await narrow()
+ assert.equal(await gridColumns(), 1)
+ assert.ok(await odeGrid.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'comparison has no horizontal overflow')
+ await screenshot('19-ode-compare-narrow.png','宽度 ' + narrowOde + 'px 时，矩阵指数对照切到一栏', odeGrid)
+ await restoreWidth()
+ await page.emulateMedia({colorScheme:'light'})
+ await frame.locator('body.light').waitFor({state:'attached'})
+ evidence.checks.push('矩阵 ODE 发送新提示词，单轮按序渲染流程图、三行与两栏 KaTeX 对照、速查表；窄屏折为单栏')
 
  await ask(runnerFailureQuestion)
  await frame.getByText('bad-controls',{exact:true}).waitFor()
