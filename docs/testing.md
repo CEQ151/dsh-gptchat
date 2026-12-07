@@ -24,6 +24,31 @@ CI 先运行 `npm run prepare:webview` 和前端类型检查。macOS ARM64、Win
 
 新增可自动化的逻辑时，优先补对应 `test/*.test.js`，不要先在文档里写一套“让 Agent 自己看”的验收标准。
 
+## 混合图文宿主回放
+
+在 macOS 上用独立 DSH Web 配置重放固定 Messages SSE。先构建当前前端，再把测试包安装至临时配置。测试包保留现有宿主和 GPTChat 面板入口，仅替换 Messages 代理调用。未定义的请求返回 422，测试包用于本地回放。
+
+```bash
+npm run build:webview
+qa_dir="$(mktemp -d)"
+node scripts/prepare-hybrid-web-replay.mjs "$qa_dir/bundle"
+DSH_HOME="$qa_dir/home" dsh plugin --profile web add "link:$qa_dir/bundle"
+mkdir -p "$qa_dir/browser-tools"
+npm install --prefix "$qa_dir/browser-tools" --no-audit --no-fund --ignore-scripts playwright-core
+DSH_HOME="$qa_dir/home" dsh web --no-open --host 127.0.0.1 --port 0 > "$qa_dir/host.log" 2>&1 &
+qa_host_pid=$!
+```
+
+启动日志出现本地 URL 后，在同一终端运行以下命令。日志包含临时登录 URL，请保存在隔离测试目录。完成后停止该测试宿主。
+
+```bash
+node scripts/smoke-hybrid-web.mjs "$qa_dir/host.log" "$qa_dir/screenshots" \
+  "$qa_dir/browser-tools" '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+kill "$qa_host_pid"
+```
+
+结果保存 PNG 和 `evidence.json`。回放检查 Jordan 卡片流式提交和选中状态、分支 Mermaid、毕奥–萨伐尔沙箱滑块、窄面板、双主题、故障隔离和重开读取。完整条件见[实施计划](plans/v3-rendering-implementation.md)。
+
 ## 系统自检
 
 - `GET /webchat/api/self-test`：入口页、静态资源、一次真实生成

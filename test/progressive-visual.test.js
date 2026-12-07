@@ -279,6 +279,8 @@ test('阶段二思考强度与请求构造：默认 low 且不含工具/标题/b
   const userText = String(retryReq.messages[0].content)
   assert.ok(userText.includes('"id": "sim-1"'))
   assert.ok(!userText.includes('"id": "fig-1"'))
+  assert.ok(userText.includes('<!-- DS_VISUAL_ITEM: sim-1 -->\n```ui'))
+  assert.ok(!userText.includes('<!-- DS_VISUAL_ITEM: fig-1 -->'))
 })
 
 test('组件级增量解析与稳定挂载：首个组件闭合即交付，后续流式更新保持已交付组件引用不变', async (t) => {
