@@ -4392,7 +4392,7 @@ index 31f7b73..6e876f8 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
-index 6b8c0e9..b278d94 100644
+index 6b8c0e9..36589ca 100644
 --- a/src/components/messages/MessageList.tsx
 +++ b/src/components/messages/MessageList.tsx
 @@ -1,5 +1,8 @@
@@ -4518,7 +4518,7 @@ index 6b8c0e9..b278d94 100644
                    sessionId={session.id}
                    message={message}
                    isLast={index === lastIndex}
-+                  visualCards={allowsInlineVisual(previous?.role === 'user' ? previous.content : '')}
++                  visualCards={previous?.role === 'user' && allowsInlineVisual(previous.content)}
                    streaming={streaming && index === lastIndex}
                    busy={streaming}
                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
@@ -9626,7 +9626,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..8fbdcf8 100644
+index 2d49027..b7c53ba 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -1,10 +1,37 @@
@@ -9639,7 +9639,7 @@ index 2d49027..8fbdcf8 100644
 +  promptIdentity: 'Base system prompt',
 +  promptIdentityHint: 'Used in chat, title generation, and visual requests.',
 +  promptStyle: 'Answer style',
-+  promptStyleHint: 'Used in chat when interactive views are enabled.',
++  promptStyleHint: 'Used for chat responses independently of interactive views.',
 +  promptInteractive: 'Interactive views',
 +  promptInteractiveHint: 'Used when generating, staging, or refining interactive content.',
 +  promptVisualPlanning: 'Staged visuals · Answer',
@@ -9850,7 +9850,7 @@ index 2d49027..8fbdcf8 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..1e413c8 100644
+index d99f058..6ed42e0 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -1,8 +1,35 @@
@@ -9861,7 +9861,7 @@ index d99f058..1e413c8 100644
 +  promptIdentity: '基础系统提示词',
 +  promptIdentityHint: '用于聊天、生成标题和绘图请求。',
 +  promptStyle: '答题风格',
-+  promptStyleHint: '交互视图开启时用于聊天正文。',
++  promptStyleHint: '用于聊天正文，独立于交互视图设置。',
 +  promptInteractive: '交互视图',
 +  promptInteractiveHint: '用于直接生成交互内容、独立出图和图形精修。',
 +  promptVisualPlanning: '分段出图 · 文字解答',
@@ -11738,7 +11738,7 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..a1c1ba4
+index 0000000..5937d24
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
 @@ -0,0 +1,195 @@
@@ -11824,13 +11824,13 @@ index 0000000..a1c1ba4
 +}
 +
 +export const GENERATIVE_UI_RENDERING_PROMPT = [
-+  '【可视化与交互组件（Generative UI）】',
-+  '纯文字定义、简单算术或常规代码不出图；按当前段落要解释的关系选择图形；同一答复中不同关系可用不同结构。明确要求纯文字或源代码时遵循用户要求：',
++  '【Intelligent UI 选型】',
++  '依据想呈现的关系选格式。文字规则和图形摆放遵循首要输出策略：',
 +  '1. 解法选择、数学流程或分支合流 → ```dsh-visual 的 flow，节点用 KaTeX 公式。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
 +  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
 +  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
 +  '4. 需要动态交互的拓扑或算法图 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
-+  '5. 仅用户点名原生 SVG 时用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
++  '5. 精确的静态链条、箭头或几何布局可用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
 +  '',
 +  '【```ui 精准铁律（免 HTML/CSS/`<script>`，直写合法 ES6，循环先外部 `push`）】',
 +  '- 色板：`accent,teal,amber,danger,success,purple,text,wire,muted,axis`。',
@@ -12297,10 +12297,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..f4b3a81
+index 0000000..d594c98
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,847 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12435,12 +12435,11 @@ index 0000000..f4b3a81
 +const PURE_DIAGRAM_ONLY_RE =
 +  /^(?:请)?(?:只|仅|直接)?(?:帮我|给我)?(?:画|绘制|生成|做)(?:一[个张幅份])?[^\n，。！？;；]{0,20}(?:图|流程图|示意图|图表|矢量图|svg|mermaid)[。！!\s]*$|^(?:please\s+)?(?:just|only)\s+(?:draw|plot|generate|make|create)\b/iu
 +
-+/** Raw code examples and explicit opt-outs keep normal Markdown code fences. */
++/** Let the model pick inline visuals for any prompt except explicit format opt-outs. */
 +export function allowsInlineVisual(question: string): boolean {
 +  const text = stripQuotedSegments(question).trim()
 +  const wantsSource = /(?:只|仅|直接|原始|原样)[^\n，。！？]{0,12}(?:代码|JSON|围栏)|(?:示例|演示)[^\n，。！？]{0,6}(?:代码|围栏)|\b(?:raw|only|example)\s+(?:code|source|json)\b/iu.test(text)
-+  return !wantsSource && !VISUAL_NEGATION_RE.test(text) &&
-+    (VISUAL_REQUEST_RE.test(text) || TEXT_EXPLAIN_RE.test(text))
++  return !wantsSource && !VISUAL_NEGATION_RE.test(text)
 +}
 +
 +export type TwoPhaseTriggerInput = {
@@ -12474,7 +12473,7 @@ index 0000000..f4b3a81
 +export const PHASE1_PROGRESSIVE_PROMPT = [
 +  VISUAL_CARD_PROMPT,
 +  '【原位图与复杂出图交接】',
-+  '1. 首段给出可独立阅读的结论与依据。若原题明确要求多处图示、对比或交互，必须逐项交付对应的图形块，每张紧跟所属解释段落，不得省略任何一项或仅用纯公式/文字代替。',
++  '1. 开头最多一句结论，紧接第一张原位图或第一个复杂图槽位。若原题明确要求多处图示、对比或交互，必须逐项交付，每张紧跟对应内容。正文与公式要能在等图时独立阅读。',
 +  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
 +  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
 +  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
@@ -14178,7 +14177,7 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..c5cb8d8 100644
+index 4e37a75..587584f 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
 @@ -3,16 +3,62 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
@@ -15333,8 +15332,8 @@ index 4e37a75..c5cb8d8 100644
 +  /** 命中 32k 上限后只降级一次，用普通模式重发同一批消息。 */
 +  let dropExtensions = false
 +  let includePythonTool = loadPythonSandbox().enabled && (await fetchSandboxStatus()).available
-+  const interactive = loadGenerativeUi().enabled
-+  const twoPhase = allowsInlineVisual(request.question.content) && shouldUseTwoPhaseVisual({
++  const interactive = loadGenerativeUi().enabled && allowsInlineVisual(request.question.content)
++  const twoPhase = shouldUseTwoPhaseVisual({
 +    question: request.question.content,
 +    thinking: initial.thinking ?? false,
 +    generativeUiEnabled: interactive && Boolean(navigator.locks),
@@ -16651,10 +16650,10 @@ index 0000000..02e2088
 +}
 diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
 new file mode 100644
-index 0000000..ff973fc
+index 0000000..5e16c9f
 --- /dev/null
 +++ b/src/services/chat/systemPrompts.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,63 @@
 +const prefix = 'chat-demo:system-prompt:'
 +
 +export type PromptId = 'identity' | 'style' | 'interactive' | 'visualPlanning' |
@@ -16662,12 +16661,23 @@ index 0000000..ff973fc
 +
 +export const IDENTITY_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
 +
++export const INTELLIGENT_UI_PRIORITY_PROMPT = [
++  '【首要输出策略 · Intelligent UI】',
++  '回答任何问题前，先判断有没有值得画出来的关系。遇到介绍、讲解、说明、分析或比较，即使题目没说画图，只要有结构、步骤、分支、空间关系、数值变化或值得并列的差异，就必须交付至少一个承载核心信息的图形或原生卡片。',
++  '适合出图时，把第一张图放在开头，或紧跟一句约 30 个中文字的直接结论；额外条件放在图后。展开后，遇到独立的第二种或第三种关系时，在对应段落继续用合适的图或卡片。用图形、连线、短标签和公式减少文字密度，正文补上必要的理由、条件和细节。',
++  '单一事实、寒暄、简单一步结果和源代码交付，如果图形不会增加信息，就简答。遵守用户明确给出的输出格式。避免装饰图、套话和正文逐句复述图中标签。',
++].join('\n')
++
++const DISPLAY_MATH_RULE = [
++  '【公式排版】',
++  '关键等式、定义式、公式结论和每步推导必须单独成块。正文中先放一句短解释，再空一行，使用独占行的 `$$` 开始和结束公式块，然后另起短段。矩阵、积分、分式、求和和连等式都放在独立公式块中。例题给定的矩阵和中间计算式也独立排版，可以让多个矩阵共享同一个公式块。卡片中的公式写入专用公式字段。',
++  '行内只放短变量、索引或简短符号引用，如 `$x_0$`、`$A$` 或 `$t>0$`。避免在一句话里串列等式或让长公式挤在叙述中。如果要在句中写“积分得到某个表达式，于是……”，把它拆成一句“积分得到待定向量。”、一个独立公式块、下一段“代回可得通解。”。交付前检查行内数学只用于指代已有量，独立可读的计算式移出。用户要求原始源码或指定其他格式时遵守其格式。',
++].join('\n')
++
 +export const RESPONSE_STYLE_PROMPT = [
 +  '【表达风格】',
-+  '- 结论先行：首段直给核心结论，再按逻辑展开推导或解释；不写“接下来我将…”等过渡套话，不重复总结。',
-+  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。按提问范围约束内容，依赖额外条件的结论要同时写出条件。',
-+  '- 公式排版：独立公式用 `$$...$$`，行内分式/积分/求和/极限统一用 `\\dfrac` 或 `\\displaystyle` 大号显示。',
-+  '- 可视化优先：解法分支多时，在展开细节前用路线图；几种条件下的结果需要同时看时，把短说明和公式对齐；需要观察参数如何改变结果时才加控件。',
++  '结论直给，开头通常只用一句。标题用短语。每段讲一个动作、条件或结论，通常 1–2 句。中文解释句尽量控制在 30 字左右，复杂条件拆段或列点，保留因果与限定条件。段间留空行，由界面自然折行。',
++  '按信息结构选择排版。独立条目用列表，查询多字段用表格，分步推导用短说明与公式交替。保留讲清问题所需的细节，省略套话、重复总结和逐字复述。',
 +].join('\n')
 +
 +export const readPrompt = (id: PromptId, fallback: string): string => {
@@ -16697,11 +16707,12 @@ index 0000000..ff973fc
 +): string | undefined => {
 +  const parts = [base]
 +  if (options.interactive) {
-+    parts.push(readPrompt('style', RESPONSE_STYLE_PROMPT))
++    parts.push(INTELLIGENT_UI_PRIORITY_PROMPT)
 +    parts.push(options.staged
 +      ? readPrompt('visualPlanning', defaults.visualPlanning)
 +      : readPrompt('interactive', defaults.interactive))
 +  }
++  parts.push(DISPLAY_MATH_RULE, readPrompt('style', RESPONSE_STYLE_PROMPT))
 +  if (options.python) parts.push(readPrompt('python', defaults.python))
 +  if (options.search) parts.push(readPrompt('search', defaults.search))
 +  return parts.filter(Boolean).join('\n\n') || undefined
@@ -22205,7 +22216,7 @@ index 2c7cca2..397798f 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..c7baf48
+index 0000000..0174b1b
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
 @@ -0,0 +1,158 @@
@@ -22359,12 +22370,12 @@ index 0000000..c7baf48
 +}
 +
 +export const VISUAL_CARD_PROMPT = [
-+  '【段落内的结构化讲解】先用正文回答问题，再按信息关系选择结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix（用户明确要求配图或交互时）。',
-+  '即使用户没说“画图”，解法选择、分类和推导也可在对应段落用 flow、静态图或 comparison。把路线图放在第一次选路径的位置，把对照放在解释差异的位置；正文、图和表不逐字重复。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
++  '【段落内的结构化讲解】按信息关系选最能承载结论的结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix。',
++  '把第一张主图放在开头或一句结论之后。其他图紧跟相应部分。需要选路径时用 flow，需要同时看差异时用 comparison。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
 +  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复最多 4 块，所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
 +  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
-+  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，多项层前后用单项层连接，末层可为多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
-+  'flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
++  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，禁止相邻两层都是多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
++  'flow 顶层只接收 v、id、kind、title、stages。不要添加 last、edges 或任何扩展键，也不要给选填字段填 null。分支结束后，先用一层单项写清交接或结果，再画下一个分支。一个节点足以说明的环节用单项。flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
 +  'matrix 示例：{"v":1,"id":"matrix-1","kind":"matrix","title":"观察矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。每块 1–4 档，同尺寸、最大 6×6。defaultId 指向已有档位。diagonalBlocks、metrics、note 均可省略；diagonalBlocks 只用于方阵，正整数之和等于矩阵阶数。逐格核对卡片与正文的公式、含义和数值。',
 +].join('\n')
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts

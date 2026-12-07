@@ -204,7 +204,7 @@ try {
    const body = request.postDataJSON()
    if (JSON.stringify(body.messages).includes(odeQuestion)) {
      const system = JSON.stringify(body.system)
-     odePromptDelivered = system.includes('comparison') && system.includes('路线图')
+     odePromptDelivered = system.includes('comparison') && system.includes('Intelligent UI') && system.includes('必须单独成块')
    }
  })
  await ask(odeQuestion)

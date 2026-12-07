@@ -67,7 +67,7 @@ test('宿主 proxyMessages：下游在响应头到达前关闭时立即中止上
   }
 })
 
-test('交互关闭时正文使用上游基础提示词，局部编辑按功能和开关生效', async (t) => {
+test('正文排版独立生效，Intelligent UI 优先级与工具提示按开关组装', async (t) => {
   const prompts = await loadVendor('services/chat/systemPrompts.ts')
   if (!prompts) return t.skip('vendor 源码不存在')
 
@@ -85,12 +85,20 @@ test('交互关闭时正文使用上游基础提示词，局部编辑按功能�
     const defaults = { interactive: '绘图', visualPlanning: '图规', python: '计算', search: '搜索' }
     const off = { interactive: false, staged: false, python: false, search: false }
     const compose = (options) => prompts.composeChatSystemPrompt(prompts.getSystemPrompt(), options, defaults)
-    assert.equal(compose(off), '该助手为DeepSeek，由深度求索公司创造。')
+    const withoutVisuals = compose(off)
+    assert.match(withoutVisuals, /关键等式.*必须单独成块/)
+    assert.doesNotMatch(withoutVisuals, /Intelligent UI/)
     assert.equal(prompts.savePrompt('interactive', '新绘图指令'), true)
-    assert.equal(compose(off), prompts.IDENTITY_PROMPT)
-    assert.match(compose({ ...off, interactive: true }), /新绘图指令/)
-    assert.doesNotMatch(compose({ ...off, interactive: true, staged: true }), /新绘图指令/)
-    assert.equal(compose({ ...off, python: true, search: true }), prompts.IDENTITY_PROMPT + '\n\n计算\n\n搜索')
+    assert.equal(compose(off), withoutVisuals)
+    const direct = compose({ ...off, interactive: true })
+    assert.match(direct, /Intelligent UI[\s\S]*新绘图指令[\s\S]*公式排版/)
+    const staged = compose({ ...off, interactive: true, staged: true })
+    assert.match(staged, /Intelligent UI[\s\S]*图规[\s\S]*公式排版/)
+    assert.doesNotMatch(staged, /新绘图指令/)
+    assert.equal(compose({ ...off, python: true, search: true }), withoutVisuals + '\n\n计算\n\n搜索')
+    assert.equal(prompts.savePrompt('style', '自定义语气'), true)
+    const customized = compose({ ...off, interactive: true })
+    assert.match(customized, /Intelligent UI[\s\S]*公式排版[\s\S]*自定义语气/)
     assert.equal(prompts.savePrompt('interactive', null), true)
     assert.equal(prompts.readPrompt('interactive', defaults.interactive), '绘图')
   } finally {

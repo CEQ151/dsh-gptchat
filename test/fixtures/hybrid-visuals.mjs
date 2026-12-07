@@ -1,6 +1,6 @@
 export const jordanQuestion = '画图讲解一下Jordan block'
 export const flowQuestion = '画图解释非齐次矩阵微分方程的通解，分别画出分支汇合和常数变易的逐步公式流程。'
-export const odeQuestion = '总结常系数齐次矩阵 ODE 的解法，重点讲不同特征值、复数特征值和重根。'
+export const odeQuestion = '常系数齐次矩阵 ODE：不同实根、复根和重根的解法'
 export const branchQuestion = '解释行列式如何判断矩阵可逆，并画流程图'
 export const fieldQuestion = '解释毕奥–萨伐尔定律，画图并附交互滑块'
 export const failureQuestion = '画图讲解一下Jordan block，并演示单个组件失败'
@@ -89,9 +89,7 @@ $$\det(A)\ne 0 \iff A \text{ 可逆}.$$
 
 单位矩阵的行列式为 1，沿「否」到可逆，对任意 $b$ 有唯一解。两行相同的方阵行列式为 0，沿「是」到不可逆，存在非零向量落入零空间。
 `]
-const odeParts = [String.raw`对常系数齐次系统，先用特征值判断该怎么求一组基本解。统一写法是：
-
-$$x(t)=e^{(t-t_0)A}x_0.$$
+const odeParts = [String.raw`对常系数齐次系统，先用特征值判断该怎么求一组基本解。
 
 ### 先选解法
 
@@ -104,6 +102,12 @@ $$x(t)=e^{(t-t_0)A}x_0.$$
   D --> G{"AM = GM?"}
   G -->|"是"| E
   G -->|"否"| H["构造广义特征向量链"]`) + String.raw`
+
+给定初值后，统一解式为
+
+$$
+x(t)=e^{(t-t_0)A}x_0.
+$$
 
 ### 重根时如何识别 Jordan 块
 
