@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { odeQuestion, jordanQuestion, branchQuestion, fieldQuestion, failureQuestion, runnerFailureQuestion } from '../test/fixtures/hybrid-visuals.mjs'
+import { flowQuestion, odeQuestion, jordanQuestion, branchQuestion, fieldQuestion, failureQuestion, runnerFailureQuestion } from '../test/fixtures/hybrid-visuals.mjs'
 
 const [hostLog, out, dependencyDir, executablePath] = process.argv.slice(2)
 if (!hostLog || !out || !dependencyDir || !executablePath) {
@@ -243,6 +243,37 @@ try {
  await page.emulateMedia({colorScheme:'light'})
  await frame.locator('body.light').waitFor({state:'attached'})
  evidence.checks.push('矩阵 ODE 发送新提示词，单轮按序渲染流程图、三行与两栏 KaTeX 对照、速查表；窄屏折为单栏')
+
+ await ask(flowQuestion)
+ const split = frame.locator('[data-visual-id="ode-solution-flow"]')
+ const steps = frame.locator('[data-visual-id="ode-variation-flow"]')
+ await steps.waitFor()
+ assert.equal(await split.locator('.ds-visual-flow-node').count(), 4)
+ assert.equal(await split.locator('math').count(), 6)
+ assert.equal(await steps.locator('math').count(), 5)
+ assert.equal(await split.locator('.ds-visual-flow-connector path').count(), 6)
+ assert.equal(await steps.locator('.ds-visual-flow-connector path').count(), 4)
+ assert.equal(await diagram.count(), 0)
+ assert.equal(evidence.responses.filter(r=>r.replay==='flow').length,1)
+ const lanes = split.getByRole('group', { name: '分支' })
+ const columns = () => lanes.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)
+ assert.equal(await columns(), 2)
+ await split.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+ await screenshot('21-flow-split-dsh.png','非齐次矩阵 ODE 的分叉与合流')
+ await steps.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+ await screenshot('22-flow-steps-dsh.png','常数变易法纵向公式流程',steps)
+ await page.emulateMedia({colorScheme:'dark'})
+ await frame.locator('body.dark').waitFor({state:'attached'})
+ const narrowFlow = await narrow()
+ assert.equal(await columns(), 1)
+ assert.equal(await lanes.getByText('分支',{exact:true}).isVisible(), true)
+ assert.ok(await split.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'flow card has no horizontal overflow')
+ await split.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+ await screenshot('23-flow-split-narrow.png','宽度 ' + narrowFlow + 'px 下分支依序堆叠，前后关系保留',split)
+ await restoreWidth()
+ await page.emulateMedia({colorScheme:'light'})
+ await frame.locator('body.light').waitFor({state:'attached'})
+ evidence.checks.push('原生公式流程随正文一次交付，分叉和合流连线独立于 KaTeX；窄屏分支堆叠')
 
  await ask(runnerFailureQuestion)
  await frame.getByText('bad-controls',{exact:true}).waitFor()

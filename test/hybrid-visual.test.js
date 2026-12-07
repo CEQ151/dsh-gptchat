@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import * as frontendHooks from './fixtures/frontend-module-loader.mjs'
-import { chooseHybridReplay, odeQuestion, jordanQuestion, branchQuestion, failureQuestion, fieldQuestion } from './fixtures/hybrid-visuals.mjs'
+import { chooseHybridReplay, flowQuestion, odeQuestion, jordanQuestion, branchQuestion, failureQuestion, fieldQuestion } from './fixtures/hybrid-visuals.mjs'
 
 registerHooks(frontendHooks)
 const vendor = new URL('../webview/vendor/chat-demo/src/', import.meta.url)
@@ -61,6 +61,8 @@ test('无图与代码示例的明确请求维持普通 Markdown', ready, async (
   assert.equal(allowsInlineVisual('用图文讲解三阶 Jordan 块'), true)
   assert.equal(allowsInlineVisual('用交互图讲解电流与磁场微元'), true)
   assert.equal(allowsInlineVisual('讲解 Jordan，不要画图'), false)
+  assert.equal(allowsInlineVisual('讲解 Jordan，别画图'), false)
+  assert.equal(allowsInlineVisual(flowQuestion), true)
   assert.equal(allowsInlineVisual('只给原始 JSON 代码'), false)
   assert.equal(allowsInlineVisual('讲解 Jordan 块'), true)
   assert.equal(allowsInlineVisual(odeQuestion), true)
@@ -103,4 +105,25 @@ test('矩阵 ODE 回放在同一正文内混排流程图、公式对照、普通
     { ...payload, items: [{ ...payload.items[0], html: '<img>' }, payload.items[0]] },
     { ...payload, items: [{ label: '公式过多', math: ['a', 'b', 'c'] }, payload.items[0]] },
   ]) assert.equal(parseVisualCard(JSON.stringify(invalid)).reason, 'invalid_schema')
+})
+
+
+test('公式流程复用原位围栏，保留并行拓扑与 KaTeX 文本', ready, async () => {
+  const { toMdAst, summarizeVisualCards, hasInlineVisual } = await load('services/markdown/parse.ts')
+  const { parseVisualCard } = await load('services/markdown/visualCard.ts')
+  const { buildFallbackVisualSpec } = await load('services/chat/progressiveVisual.ts')
+  const source = replay(flowQuestion).chunks.join('')
+  const flows = cards(toMdAst(source, astOptions)).map(({ card }) => card)
+  assert.deepEqual(flows.map(({ stages }) => stages.map((stage) => stage.length)), [[1, 2, 1], [1, 1, 1, 1, 1]])
+  assert.equal(hasInlineVisual(source), true)
+  assert.ok(summarizeVisualCards(source).includes(String.raw`\int_{t_0}^{t}`))
+  assert.ok(!summarizeVisualCards(source).includes('dsh-visual'))
+  assert.equal(buildFallbackVisualSpec(flowQuestion, source), null)
+  assert.equal(buildFallbackVisualSpec('请用 Mermaid 画流程图', source).items[0].kind, 'mermaid')
+  const { stages } = flows[0]
+  for (const invalid of [
+    [stages[1], stages[2]],
+    [stages[0], stages[1], stages[1]],
+    [stages[0], [{ label: '节点', html: '<p>不允许</p>' }]],
+  ]) assert.equal(parseVisualCard(JSON.stringify({ ...flows[0], stages: invalid })).reason, 'invalid_schema')
 })

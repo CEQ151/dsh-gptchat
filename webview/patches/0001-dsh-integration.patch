@@ -3011,14 +3011,15 @@ index a420f2d..911690e 100644
    return ast ? (
      <MarkdownAstRenderer
 diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
-index ce4b643..eb2122d 100644
+index ce4b643..939353a 100644
 --- a/src/components/markdown/MarkdownAstRenderer.tsx
 +++ b/src/components/markdown/MarkdownAstRenderer.tsx
-@@ -9,9 +9,12 @@ import type {
+@@ -9,9 +9,13 @@ import type {
    Table as TableNode,
  } from 'mdast'
  import { CitationLink } from '../search/CitationLink.js'
 +import { useTranslate } from '../../i18n/index.js'
++import { VisualFlowCard } from './VisualFlowCard.js'
 +import { VisualComparisonCard } from './VisualComparisonCard.js'
 +import { VisualMatrixCard } from './VisualMatrixCard.js'
  import { CodeBlock } from './CodeBlock.js'
@@ -3028,7 +3029,7 @@ index ce4b643..eb2122d 100644
  
  const Html = memo(function Html({ value }: { value: string }) {
    if (/^<br\s*\/?>$/i.test(value)) {
-@@ -108,7 +111,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
+@@ -108,7 +112,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
  }) {
    switch (node.type) {
      case 'inlineMath':
@@ -3037,7 +3038,7 @@ index ce4b643..eb2122d 100644
      case 'break':
        return <br />
      case 'emphasis':
-@@ -163,6 +166,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -163,6 +167,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
      nodes: Array<BlockContent | DefinitionContent>
      loading: boolean
    }) {
@@ -3045,7 +3046,7 @@ index ce4b643..eb2122d 100644
      return nodes.map((node, index) => {
        switch (node.type) {
          case 'math':
-@@ -191,15 +195,31 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -191,15 +196,32 @@ const MarkdownBlockContentOrDefinitionContent = memo(
                <MarkdownPhrasingContent nodes={node.children} />
              </p>
            )
@@ -3054,6 +3055,7 @@ index ce4b643..eb2122d 100644
 +          const visual = node.data?.visualCard
 +          if (visual?.ok) {
 +            const { card } = visual
++            if (card.kind === 'flow') return <VisualFlowCard key={card.id} card={card} />
 +            return card.kind === 'matrix'
 +              ? <VisualMatrixCard key={card.id} card={card} />
 +              : <VisualComparisonCard key={card.id} card={card} />
@@ -3078,7 +3080,7 @@ index ce4b643..eb2122d 100644
          case 'table':
            return <Table node={node} key={index} />
          case 'list':
-@@ -236,10 +256,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
+@@ -236,10 +258,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
      () => (
        <div className={clsx('ds-markdown', className)}>
          {/* 解析器在根节点下产出块级内容。 */}
@@ -3238,6 +3240,69 @@ index 0000000..274d8f6
 +          </div>
 +        ))}
 +      </div>
++    </section>
++  )
++})
+diff --git a/src/components/markdown/VisualFlowCard.tsx b/src/components/markdown/VisualFlowCard.tsx
+new file mode 100644
+index 0000000..69c19c5
+--- /dev/null
++++ b/src/components/markdown/VisualFlowCard.tsx
+@@ -0,0 +1,57 @@
++import { memo, useId, type CSSProperties } from 'react'
++import type { FlowCard } from '../../services/markdown/visualCard.js'
++import { useTranslate } from '../../i18n/index.js'
++import { MathBlock } from './MathFormula.js'
++import './visualFlowCard.css'
++
++function Connector({ before, after }: { before: number; after: number }) {
++  const branches = Math.max(before, after)
++  return (
++    <div className="ds-visual-flow-connector" aria-hidden="true">
++      <svg viewBox="0 0 300 28" preserveAspectRatio="none" focusable="false">
++        <path d={branches === 1 ? 'M150 0 V28' : before === 1 ? 'M150 0 V12' : 'M150 12 V28'}
++          vectorEffect="non-scaling-stroke" />
++        {branches > 1 && Array.from({ length: branches }, (_, index) => {
++          const center = 300 * (index + 0.5) / branches
++          const path = before > 1 ? `M${center} 0 V12 H150` : `M150 12 H${center} V28`
++          return <path key={index} d={path} vectorEffect="non-scaling-stroke" />
++        })}
++      </svg>
++      <div className="ds-visual-flow-arrowheads" style={{ '--flow-columns': after } as CSSProperties}>
++        {Array.from({ length: after }, (_, index) => <span key={index} />)}
++      </div>
++    </div>
++  )
++}
++
++export const VisualFlowCard = memo(function VisualFlowCard({ card }: { card: FlowCard }) {
++  const titleId = useId()
++  const t = useTranslate()
++  return (
++    <section className="ds-visual-flow" data-visual-id={card.id} aria-labelledby={titleId}>
++      <div className="ds-visual-flow-title" id={titleId}>{card.title}</div>
++      <ol className="ds-visual-flow-stages" role="list">
++        {card.stages.map((stage, index) => (
++          <li key={index} className="ds-visual-flow-stage">
++            {index > 0 && <Connector before={card.stages[index - 1].length} after={stage.length} />}
++            <div className="ds-visual-flow-lanes" data-branches={stage.length > 1 || undefined}
++              role={stage.length > 1 ? 'group' : undefined}
++              aria-label={stage.length > 1 ? t('visualFlowBranches') : undefined}
++              style={{ '--flow-columns': stage.length } as CSSProperties}>
++              {stage.length > 1 && <div className="ds-visual-flow-branch-label" aria-hidden="true">{t('visualFlowBranches')}</div>}
++              {stage.map(({ label, note, math }, itemIndex) => (
++                <div key={itemIndex} className="ds-visual-flow-node"
++                  data-result={index === card.stages.length - 1 && stage.length === 1 || undefined}>
++                  <div className="ds-visual-flow-label">{label}</div>
++                  {math?.length === 2 && <MathBlock value={math[0]} />}
++                  {note && <div className="ds-visual-flow-note">{note}</div>}
++                  {math && <MathBlock value={math[math.length - 1]} />}
++                </div>
++              ))}
++            </div>
++          </li>
++        ))}
++      </ol>
 +    </section>
 +  )
 +})
@@ -3657,6 +3722,147 @@ index 0000000..6b66c86
 +    flex: 1 0 auto;
 +    min-inline-size: 51%;
 +    max-inline-size: 100%;
++  }
++}
+diff --git a/src/components/markdown/visualFlowCard.css b/src/components/markdown/visualFlowCard.css
+new file mode 100644
+index 0000000..e404c09
+--- /dev/null
++++ b/src/components/markdown/visualFlowCard.css
+@@ -0,0 +1,135 @@
++.ds-visual-flow {
++  --flow-border: var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  --flow-accent: var(--ds-theme, #4263eb);
++  --flow-wire: color-mix(in srgb, currentColor 44%, transparent);
++  container-type: inline-size;
++  min-width: 0;
++  overflow-wrap: anywhere;
++  margin-block: 16px;
++  padding: 14px clamp(10px, 3%, 20px) 16px;
++  border: 1px solid var(--flow-border);
++  border-radius: 12px;
++}
++
++.ds-visual-flow-title {
++  font-weight: 650;
++  margin-bottom: 12px;
++}
++
++.ds-markdown .ds-visual-flow .ds-visual-flow-stages {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++
++.ds-markdown .ds-visual-flow .ds-visual-flow-stage {
++  margin: 0;
++}
++
++.ds-visual-flow-connector {
++  position: relative;
++  height: 28px;
++  color: var(--flow-wire);
++}
++
++.ds-visual-flow-connector > svg {
++  display: block;
++  width: 100%;
++  height: 100%;
++  fill: none;
++  stroke: currentColor;
++  stroke-width: 1.5;
++}
++
++.ds-visual-flow-arrowheads,
++.ds-visual-flow-lanes {
++  display: grid;
++  grid-template-columns: repeat(var(--flow-columns), minmax(0, 1fr));
++}
++
++.ds-visual-flow-arrowheads {
++  position: absolute;
++  inset: auto 0 1px;
++  justify-items: center;
++}
++
++.ds-visual-flow-arrowheads > span {
++  width: 7px;
++  height: 7px;
++  margin-inline-start: 0;
++  border-right: 1.5px solid currentColor;
++  border-bottom: 1.5px solid currentColor;
++  transform: rotate(45deg);
++}
++
++.ds-visual-flow-node {
++  min-width: 0;
++  margin-inline: clamp(4px, 1cqi, 9px);
++  padding: 10px 12px;
++  border: 1px solid var(--flow-border);
++  border-radius: 8px;
++  text-align: center;
++  background: color-mix(in srgb, currentColor 3%, transparent);
++}
++
++.ds-visual-flow-lanes:not([data-branches]) .ds-visual-flow-node {
++  width: min(100% - 8px, 32rem);
++  justify-self: center;
++}
++
++.ds-visual-flow-node[data-result] {
++  border-color: color-mix(in srgb, var(--flow-accent) 46%, transparent);
++  background: color-mix(in srgb, var(--flow-accent) 7%, transparent);
++}
++
++.ds-visual-flow-label {
++  font-weight: 600;
++}
++
++.ds-visual-flow-note {
++  font-size: .9em;
++  margin-block-start: 4px;
++}
++
++.ds-visual-flow .ds-visual-flow-node > .ds-markdown-math.katex-display {
++  margin-block: 3px 0;
++}
++
++.ds-visual-flow-branch-label {
++  display: none;
++}
++
++@container (max-width: 30rem) {
++  .ds-visual-flow-connector > svg {
++    display: none;
++  }
++
++  .ds-visual-flow-connector::before {
++    content: '';
++    position: absolute;
++    inset: 0 auto 1px 50%;
++    border-left: 1.5px solid currentColor;
++  }
++
++  .ds-visual-flow-arrowheads {
++    grid-template-columns: minmax(0, 1fr);
++  }
++
++  .ds-visual-flow-arrowheads > span:not(:first-child) {
++    display: none;
++  }
++
++  .ds-visual-flow-lanes[data-branches] {
++    grid-template-columns: minmax(0, 1fr);
++    gap: 7px;
++    padding-block: 5px 7px;
++    border: 1px solid var(--flow-border);
++    border-radius: 8px;
++  }
++
++  .ds-visual-flow-branch-label {
++    display: block;
++    text-align: center;
++    font-size: .85em;
 +  }
 +}
 diff --git a/src/components/markdown/visualMatrixCard.css b/src/components/markdown/visualMatrixCard.css
@@ -9420,7 +9626,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..d80e7b7 100644
+index 2d49027..8fbdcf8 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -1,10 +1,37 @@
@@ -9499,7 +9705,7 @@ index 2d49027..d80e7b7 100644
    copy: 'Copy',
    copied: 'Copied',
    copyFailed: 'Copy failed. Please long-press or select the text to copy.',
-@@ -42,12 +86,31 @@ export const en = {
+@@ -42,12 +86,32 @@ export const en = {
    previousVersion: 'Previous version',
    nextVersion: 'Next version',
    searchResult: 'Search results',
@@ -9526,12 +9732,13 @@ index 2d49027..d80e7b7 100644
 +  genUiSvgTitle: 'Vector preview',
 +  genUiEmpty: 'Widget content is empty.',
 +  genUiLoading: 'Building interactive view...',
++  visualFlowBranches: 'Branches',
 +  visualCardUnavailable: 'This card is unavailable. See the surrounding explanation.',
 +  genUiRenderFail: 'Interactive view encountered a runtime error.',
    toolSearchIntro: 'Searching for',
    messageSearching: 'Searching...',
    imageSearching: 'Searching by image...',
-@@ -69,11 +132,30 @@ export const en = {
+@@ -69,11 +133,30 @@ export const en = {
    toolFindFailTooltip: 'No related content found',
    readingLink: 'Reading',
    commonNetworkErrorToast: 'Network Error. Please check your network status.',
@@ -9562,7 +9769,7 @@ index 2d49027..d80e7b7 100644
    unknownError: 'Unknown error',
    replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
    messageThinkDuration: 'Thought for {count} second',
-@@ -99,6 +181,7 @@ export const en = {
+@@ -99,6 +182,7 @@ export const en = {
    settingsLocationRegion: 'Select country or region',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
@@ -9570,7 +9777,7 @@ index 2d49027..d80e7b7 100644
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
    avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
    avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
-@@ -119,8 +202,10 @@ export const en = {
+@@ -119,8 +203,10 @@ export const en = {
      'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
    historyImportedOne: 'Imported 1 chat',
    historyImported: 'Imported {count} chats',
@@ -9583,7 +9790,7 @@ index 2d49027..d80e7b7 100644
    historyExportFailed: 'Export failed: {message}',
    exportAllLabel: 'Export all chats',
    historyExportDescription:
-@@ -147,6 +232,9 @@ export const en = {
+@@ -147,6 +233,9 @@ export const en = {
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
@@ -9593,7 +9800,7 @@ index 2d49027..d80e7b7 100644
    uploadFileStatusUploading: 'Uploading...',
    uploadServerBusy: 'Server busy',
    uploadParseFailed: 'Parsing failed',
-@@ -154,7 +242,11 @@ export const en = {
+@@ -154,7 +243,11 @@ export const en = {
    uploadStorageLimit: 'Uploaded file storage limit reached ({limit} GB). ',
    uploadDeleteFiles: 'Delete files',
    dragFileToUpload: 'Drop files here to upload',
@@ -9606,7 +9813,7 @@ index 2d49027..d80e7b7 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -174,8 +266,35 @@ export const en = {
+@@ -174,8 +267,35 @@ export const en = {
    ttsStop: 'Stop reading',
    ttsUnavailable: 'This answer cannot be read aloud right now',
    ttsFailed: 'Failed to read aloud. Please try again later.',
@@ -9643,7 +9850,7 @@ index 2d49027..d80e7b7 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..79f88ca 100644
+index d99f058..1e413c8 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -1,8 +1,35 @@
@@ -9719,7 +9926,7 @@ index d99f058..79f88ca 100644
    copy: '复制',
    copied: '已复制',
    copyFailed: '复制失败，请长按或选中文本后复制',
-@@ -38,12 +82,31 @@ export const zh = {
+@@ -38,12 +82,32 @@ export const zh = {
    previousVersion: '上一个版本',
    nextVersion: '下一个版本',
    searchResult: '搜索结果',
@@ -9746,12 +9953,13 @@ index d99f058..79f88ca 100644
 +  genUiSvgTitle: '矢量图形预览',
 +  genUiEmpty: '视图内容为空',
 +  genUiLoading: '交互视图构建中...',
++  visualFlowBranches: '分支',
 +  visualCardUnavailable: '此卡片暂不可用，请参阅相邻说明。',
 +  genUiRenderFail: '交互视图运行出错',
    toolSearchIntro: '搜索',
    messageSearching: '搜索中...',
    imageSearching: '图像搜索中...',
-@@ -66,9 +129,28 @@ export const zh = {
+@@ -66,9 +130,28 @@ export const zh = {
    readingLink: '正在阅读',
    commonNetworkErrorToast: '网络异常，请检查你的网络状况',
    replyInvalidApiKey: 'API Key 无效或已被删除，请更换后重试',
@@ -9780,7 +9988,7 @@ index d99f058..79f88ca 100644
    unknownError: '未知错误',
    replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
    messageThinkDuration: '已思考（用时 {count} 秒）',
-@@ -94,6 +176,7 @@ export const zh = {
+@@ -94,6 +177,7 @@ export const zh = {
    settingsLocationRegion: '请选择国家或地区',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
@@ -9788,7 +9996,7 @@ index d99f058..79f88ca 100644
    avatarMenuSettingsDialogThemeItemLabel: '主题',
    avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
    avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
-@@ -112,8 +195,10 @@ export const zh = {
+@@ -112,8 +196,10 @@ export const zh = {
    historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
    historyImportedOne: '已导入 1 个对话',
    historyImported: '已导入 {count} 个对话',
@@ -9801,7 +10009,7 @@ index d99f058..79f88ca 100644
    historyExportFailed: '导出失败：{message}',
    exportAllLabel: '导出所有历史对话',
    historyExportDescription:
-@@ -130,7 +215,7 @@ export const zh = {
+@@ -130,7 +216,7 @@ export const zh = {
      '上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。',
    uploadFileStatusFailed: '上传失败',
    uploadRetry: '{message}，点击重试',
@@ -9810,7 +10018,7 @@ index d99f058..79f88ca 100644
    deactivatedThinkTooltip: '先思考后回答，解决推理问题',
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
-@@ -139,6 +224,9 @@ export const zh = {
+@@ -139,6 +225,9 @@ export const zh = {
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
@@ -9820,7 +10028,7 @@ index d99f058..79f88ca 100644
    uploadFileStatusUploading: '上传中...',
    uploadServerBusy: '服务器繁忙',
    uploadParseFailed: '解析失败',
-@@ -146,7 +234,11 @@ export const zh = {
+@@ -146,7 +235,11 @@ export const zh = {
    uploadStorageLimit: '已上传文件占用空间达到上限（{limit}GB），可 ',
    uploadDeleteFiles: '删除文件',
    dragFileToUpload: '文件拖动到此处即可上传',
@@ -9833,7 +10041,7 @@ index d99f058..79f88ca 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
-@@ -165,7 +257,33 @@ export const zh = {
+@@ -165,7 +258,33 @@ export const zh = {
    ttsStop: '停止朗读',
    ttsUnavailable: '这条回答暂时无法朗读',
    ttsFailed: '朗读失败，请稍后再试',
@@ -11530,7 +11738,7 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..b3f171e
+index 0000000..a1c1ba4
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
 @@ -0,0 +1,195 @@
@@ -11618,10 +11826,10 @@ index 0000000..b3f171e
 +export const GENERATIVE_UI_RENDERING_PROMPT = [
 +  '【可视化与交互组件（Generative UI）】',
 +  '纯文字定义、简单算术或常规代码不出图；按当前段落要解释的关系选择图形；同一答复中不同关系可用不同结构。明确要求纯文字或源代码时遵循用户要求：',
-+  '1. 解法选择/多步流程/时序/状态机 → ```mermaid（节点与边标签含括号、等号或标点时加双引号，例如 B{"det(A) = 0?"}）。',
++  '1. 解法选择、数学流程或分支合流 → ```dsh-visual 的 flow，节点用 KaTeX 公式。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
 +  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
 +  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
-+  '4. 拓扑/树/分步算法 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
++  '4. 需要动态交互的拓扑或算法图 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
 +  '5. 仅用户点名原生 SVG 时用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
 +  '',
 +  '【```ui 精准铁律（免 HTML/CSS/`<script>`，直写合法 ES6，循环先外部 `push`）】',
@@ -12089,10 +12297,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..c8b946c
+index 0000000..f4b3a81
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,846 @@
+@@ -0,0 +1,848 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12216,7 +12424,7 @@ index 0000000..c8b946c
 +    .replace(/"[^"\n]*"/gu, ' ')
 +
 +const VISUAL_NEGATION_RE =
-+  /(?:不要|不用|别|无需|不需要|不必|勿|禁止|跳过)[^\n，。！？;；]{0,8}(?:画图|绘图|配图|画|图示|图表|示意图|矢量图|交互|滑块|组件|可视化)|(?:纯文字|仅文字|只用文字|文字说明即可|只要文字)|(?:\b(?:don't|do not|no|without|avoid|skip)\s+(?:\w+\s+){0,2}(?:draw|diagram|plot|chart|figure|visual|svg|interactive|slider|widget)\b|\btext[- ]only\b)/iu
++  /(?:不要|不用|(?<!分)别|无需|不需要|不必|勿|禁止|跳过)[^\n，。！？;；]{0,8}(?:画图|绘图|配图|画|图示|图表|示意图|矢量图|交互|滑块|组件|可视化)|(?:纯文字|仅文字|只用文字|文字说明即可|只要文字)|(?:\b(?:don't|do not|no|without|avoid|skip)\s+(?:\w+\s+){0,2}(?:draw|diagram|plot|chart|figure|visual|svg|interactive|slider|widget)\b|\btext[- ]only\b)/iu
 +
 +const TEXT_EXPLAIN_RE =
 +  /(?:解释|讲解|阐述|推导|说明|分析|原理|定律|公式|计算|证明|求解|比较|对比|区别|联系|为什么|如何|怎么|是什么|介绍|总结|含义|意义|例子|实例|案例|\b(?:explain|derive|prove|solve|analyz\w*|compare|contrast|why|how|what is|law|theorem|principle|equation|formula|calculate)\b)/iu
@@ -12270,7 +12478,7 @@ index 0000000..c8b946c
 +  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
 +  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
 +  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
-+  '   - 流程/条件分支/状态机 → ```mermaid；凡含括号、等号、不等号、冒号或公式的节点与边标签一律加双引号，例如 A["给定方阵 A"]、B{"det(A) = 0?"}、B -->|"否"| C["可逆"]；',
++  '   - 步骤/条件分支/合流 → ```dsh-visual flow，使用 KaTeX 字段排版。仅用户点名 Mermaid，或图需要时序、循环和跨层连线时使用 ```mermaid，含括号和公式等标点的节点或边标签须加双引号；',
 +  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
 +  '3. 需要连续滑块或复杂动态交互时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
 +  '4. 仅在正文放了原位槽位时，才在正文末尾附下列严格合法的 JSON 交接块（ID 与槽位一一对应，items 至少 1 项）；若本轮已全部原位交付且没有原位槽位，严禁输出 DS_VISUAL_SPEC 块或空 items: []。本轮不写 ui 代码；已直接交付的图不列入清单。JSON 字符串内禁止未转义的反斜杠（符号请直接写 Unicode 如 μ₀、θ、dℓ、≠，避免写原始 \\mu 等）：',
@@ -12504,7 +12712,9 @@ index 0000000..c8b946c
 +  const trimmedAnswer = answerText.trim()
 +  if (trimmedAnswer.length < 40) return null
 +  const wantsInteractive = /(?:交互|滑块|模拟|动态|参数|slider|interactive|simulat)/iu.test(question)
-+  const wantsMermaid = /(?:流程图|时序图|状态机|flowchart|sequence|mermaid)/iu.test(question)
++  const wantsMermaid = /(?:时序图|状态机|sequence diagram|mermaid)/iu.test(question)
++  // 普通公式流程由正文直接交付。无图规时不重试成另一种渲染格式。
++  if (!wantsMermaid && !wantsInteractive && /(?:流程图|流程|路线图|flowchart)/iu.test(question)) return null
 +  const items: VisualSpecItem[] = []
 +  if (wantsMermaid) {
 +    items.push({
@@ -21798,7 +22008,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..69bf30f 100644
+index 2c7cca2..397798f 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -21884,7 +22094,7 @@ index 2c7cca2..69bf30f 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -83,5 +117,102 @@ export function toMdAst(
+@@ -83,5 +117,108 @@ export function toMdAst(
      }
    }
    simplify(ast)
@@ -21976,11 +22186,17 @@ index 2c7cca2..69bf30f 100644
 +    if (result.ok) {
 +      const { card } = result
 +      output += card.title
-+      if (card.kind === 'comparison') {
-+        output += '\n\n' + card.items.map(({ label, note, math }) => [
-+          '- ' + label + (note ? ' — ' + note : ''),
-+          ...(math ?? []).map((formula) => '$' + formula.replace(/\s*\n\s*/g, ' ') + '$'),
-+        ].join('  ')).join('\n')
++      if (card.kind !== 'matrix') {
++        const stages = card.kind === 'flow' ? card.stages : [card.items]
++        output += '\n\n' + stages.map((items, index) => {
++          const text = items.map(({ label, note, math }) => [
++            label + (note ? ' — ' + note : ''),
++            ...(math ?? []).map((formula) => '$' + formula.replace(/\s*\n\s*/g, ' ') + '$'),
++          ].join('  '))
++          if (card.kind === 'comparison') return text.map((item) => '- ' + item).join('\n')
++          return text.length === 1 ? `${index + 1}. ${text[0]}` :
++            `${index + 1}.\n${text.map((item) => '   - ' + item).join('\n')}`
++        }).join('\n')
 +      }
 +    }
 +    cursor = end
@@ -21989,10 +22205,10 @@ index 2c7cca2..69bf30f 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..f5d4362
+index 0000000..c7baf48
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,158 @@
 +export const VISUAL_CARD_LANG = 'dsh-visual'
 +export const MAX_VISUAL_CARDS = 4
 +
@@ -22016,7 +22232,7 @@ index 0000000..f5d4362
 +  options: MatrixOption[]
 +}
 +
-+type ComparisonItem = {
++type ExplanationItem = {
 +  label: string
 +  note?: string
 +  math?: string[]
@@ -22028,10 +22244,18 @@ index 0000000..f5d4362
 +  kind: 'comparison'
 +  title: string
 +  layout: 'rows' | 'grid'
-+  items: ComparisonItem[]
++  items: ExplanationItem[]
 +}
 +
-+export type VisualCard = MatrixCard | ComparisonCard
++export type FlowCard = {
++  v: 1
++  id: string
++  kind: 'flow'
++  title: string
++  stages: ExplanationItem[][]
++}
++
++export type VisualCard = MatrixCard | ComparisonCard | FlowCard
 +
 +export type VisualCardError = 'incomplete' | 'too_large' | 'invalid_json' |
 +  'invalid_schema' | 'unsupported_version' | 'duplicate_id' | 'too_many'
@@ -22075,10 +22299,9 @@ index 0000000..f5d4362
 +      isText(metric.label, 80) && isText(metric.value, 80)))
 +}
 +
-+function isComparisonItem(value: unknown): value is ComparisonItem {
++function isExplanationItem(value: unknown): value is ExplanationItem {
 +  if (!isRecord(value) || !hasOnly(value, ['label', 'note', 'math']) || !isText(value.label, 80)) return false
 +  const { note, math } = value
-+  if (note === undefined && math === undefined) return false
 +  if (note !== undefined && !isText(note, 280)) return false
 +  return math === undefined || (Array.isArray(math) && math.length >= 1 && math.length <= 2 &&
 +    math.every((formula) => isText(formula, 400)))
@@ -22102,8 +22325,20 @@ index 0000000..f5d4362
 +    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'layout', 'items']) ||
 +      (layout !== 'rows' && layout !== 'grid') ||
 +      !Array.isArray(items) || items.length < 2 || items.length > 4 ||
-+      !items.every(isComparisonItem)) return { ok: false, reason: 'invalid_schema' }
++      !items.every((item) => isExplanationItem(item) && (item.note !== undefined || item.math !== undefined))) return { ok: false, reason: 'invalid_schema' }
 +    return { ok: true, card: { v: 1, id, kind, title, layout, items } }
++  }
++
++  if (kind === 'flow') {
++    const { stages } = value
++    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'stages']) ||
++      !Array.isArray(stages) || stages.length < 2 || stages.length > 10 ||
++      !stages.every((stage) => Array.isArray(stage) && stage.length >= 1 && stage.length <= 3 &&
++        stage.every(isExplanationItem))) return { ok: false, reason: 'invalid_schema' }
++    if (stages[0].length !== 1 || stages.some((stage, i) => stage.length > 1 && stages[i - 1].length !== 1)) {
++      return { ok: false, reason: 'invalid_schema' }
++    }
++    return { ok: true, card: { v: 1, id, kind, title, stages } }
 +  }
 +
 +  const { defaultId, options } = value
@@ -22124,10 +22359,12 @@ index 0000000..f5d4362
 +}
 +
 +export const VISUAL_CARD_PROMPT = [
-+  '【段落内的结构化讲解】先用正文回答问题，再按信息关系选择结构：条件与路径用流程图；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix（用户明确要求配图或交互时）。',
-+  '即使用户没说“画图”，解法选择、分类和推导也可在对应段落用静态图或 comparison。把路线图放在第一次选路径的位置，把对照放在解释差异的位置；正文、图和表不逐字重复。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
++  '【段落内的结构化讲解】先用正文回答问题，再按信息关系选择结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix（用户明确要求配图或交互时）。',
++  '即使用户没说“画图”，解法选择、分类和推导也可在对应段落用 flow、静态图或 comparison。把路线图放在第一次选路径的位置，把对照放在解释差异的位置；正文、图和表不逐字重复。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
 +  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复最多 4 块，所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
 +  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
++  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，多项层前后用单项层连接，末层可为多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
++  'flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
 +  'matrix 示例：{"v":1,"id":"matrix-1","kind":"matrix","title":"观察矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。每块 1–4 档，同尺寸、最大 6×6。defaultId 指向已有档位。diagonalBlocks、metrics、note 均可省略；diagonalBlocks 只用于方阵，正整数之和等于矩阵阶数。逐格核对卡片与正文的公式、含义和数值。',
 +].join('\n')
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts

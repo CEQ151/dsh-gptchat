@@ -1,4 +1,5 @@
 export const jordanQuestion = '画图讲解一下Jordan block'
+export const flowQuestion = '画图解释非齐次矩阵微分方程的通解，分别画出分支汇合和常数变易的逐步公式流程。'
 export const odeQuestion = '总结常系数齐次矩阵 ODE 的解法，重点讲不同特征值、复数特征值和重根。'
 export const branchQuestion = '解释行列式如何判断矩阵可逆，并画流程图'
 export const fieldQuestion = '解释毕奥–萨伐尔定律，画图并附交互滑块'
@@ -146,6 +147,43 @@ $$x(t)=e^{(t-t_0)A}x_0.$$
 | 有共轭复根 | 求一个复特征向量，取一对实基本解 |
 | 重根且特征向量不足 | 求广义特征向量链 |
 `]
+const flowParts = [
+  String.raw`在区间上，非齐次矩阵微分方程的通解是齐次通解与任意一个特解之和。
+
+### 通解的两部分
+
+`,
+  native({
+    v: 1, id: 'ode-solution-flow', kind: 'flow', title: '从原方程到通解',
+    stages: [
+      [{ label: '原方程', math: [String.raw`X'=A(t)X+b(t)`] }],
+      [
+        { label: '齐次通解', note: '求基本解矩阵 Ψ', math: [String.raw`X'=A(t)X`, String.raw`X_h=\Psi(t)C`] },
+        { label: '非齐次特解', note: '应用常数变易法', math: [String.raw`X'=A(t)X+b(t)`, String.raw`X_p=\Psi(t)\int_{t_0}^t\Psi(s)^{-1}b(s)\,\mathrm ds`] },
+      ],
+      [{ label: '叠加', math: [String.raw`X=X_h+X_p`] }],
+    ],
+  }),
+  String.raw`
+
+### 特解怎么逐步算
+
+取下限 $t_0$ 得到满足 $X_p(t_0)=0$ 的一个特解。
+
+`,
+  native({
+    v: 1, id: 'ode-variation-flow', kind: 'flow', title: '常数变易法',
+    stages: [
+      [{ label: '解齐次系统', math: [String.raw`\Psi'(t)=A(t)\Psi(t)`] }],
+      [{ label: '求基本解矩阵的逆', math: [String.raw`\Psi(t)^{-1}`] }],
+      [{ label: '乘上非齐次项', math: [String.raw`\Psi(t)^{-1}b(t)`] }],
+      [{ label: '逐分量积分', math: [String.raw`\int_{t_0}^{t}\Psi(s)^{-1}b(s)\,\mathrm ds`] }],
+      [{ label: '左乘基本解矩阵', math: [String.raw`X_p(t)=\Psi(t)\int_{t_0}^{t}\Psi(s)^{-1}b(s)\,\mathrm ds`] }],
+    ],
+  }),
+  '\n积分变量使用 s，积分完成后再左乘在时刻 t 计算的基本解矩阵。\n',
+]
+
 const fieldSpec = { version: 1, items: [{
   id: 'field-current', kind: 'ui', title: '连续改变电流', goal: '联动磁场大小与方向',
   facts: ['电流元沿 +x，场点沿 +y，非零磁场沿 +z', 'I = 0,5,10 A 对应 0,0.50,1.00 μT'],
@@ -211,6 +249,7 @@ export function chooseHybridReplay(body) {
         '\n指数公式和上方已可用的矩阵卡片都仍可继续阅读。\n',
       ] }
     case jordanQuestion: return { scenario: 'jordan', title: 'Jordan block · 混合图文', chunks: jordanParts }
+    case flowQuestion: return { scenario: 'flow', title: '非齐次矩阵 ODE · 公式流程', chunks: flowParts }
     case odeQuestion: return { scenario: 'ode', title: '矩阵 ODE · 混合讲解', chunks: odeParts }
     case branchQuestion: return { scenario: 'branch', title: '可逆性 · 条件分支', chunks: branchParts }
     case fieldQuestion: return { scenario: 'field', title: '毕奥–萨伐尔 · 连续交互', chunks: fieldParts }
