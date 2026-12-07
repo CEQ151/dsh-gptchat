@@ -1,5 +1,7 @@
 # dsh-gptchat 首次发布计划
 
+> 状态：历史计划。`dsh-gptchat` 已发布至 npm（见 [CHANGELOG](../../CHANGELOG.md)）；本文件保留首次发布的实施顺序与验收记录，现行发布流程以 [release.md](../release.md) 为准。
+
 ## 交付结果
 
 - `CEQ151/dsh-gptchat` 提供构建产物、版本说明和可直接安装的 GitHub Release 包。DSH 用户可在对话中给出安装指令。README 记录相同安装入口、更新和故障恢复方法。
