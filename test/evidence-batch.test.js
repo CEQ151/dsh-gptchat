@@ -348,6 +348,22 @@ test('脱敏规则作用于整个批次：新增文件里的凭据使 check 失�
   assert.deepEqual(codes(checkBatch(dir, allow)).filter(code => code !== 'E_SENSITIVE'), [])
 })
 
+test('脱敏扫描按内容覆盖所有文本文件，不限于固定扩展名；二进制不会被当成文本', t => {
+  const dir = copyBatch(t)
+  const secret = `sk-${'a'.repeat(20)}`
+  const root = path.join(dir, 'SYN', 'S01-visit-window', '1')
+  // 手写原型、回放页面、采集脚本、无扩展名的笔记：都要扫到。
+  for (const name of ['prototype.html', 'replay.js', 'capture.py', 'notes', 'data.pak']) writeFileSync(path.join(root, name), `<!-- ${secret} -->\n`)
+  // 内容是二进制：开头有 NUL 字节，或是按扩展名跳过的归档。
+  writeFileSync(path.join(root, 'blob.bin'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(secret)]))
+  writeFileSync(path.join(root, 'archive.tgz'), Buffer.from(secret))
+  const { hard } = checkBatch(dir, allow)
+  assert.deepEqual(
+    hard.filter(error => error.code === 'E_SENSITIVE').map(error => path.basename(error.file)).sort(),
+    ['capture.py', 'data.pak', 'notes', 'prototype.html', 'replay.js'],
+  )
+})
+
 test('校验和：文件被改动或未列入清单都会被发现', t => {
   const dir = copyBatch(t)
   const readme = path.join(dir, 'README.md')

@@ -115,13 +115,13 @@
 | `npm pack --dry-run` | 189 项；tarball 完整性 `sha512-Q985X2N+k0mGPAfBQyAJHbGNYyCSUbSUSA5cJJcoFuU4G2XWoi/DJxtvBG78a5MT5Be602E6zwjTKIjLmN/s+g==`，与工作树相同 |
 | `npm test`，vendor 已准备 | 136 项：131 通过、0 失败、5 跳过 |
 | `npm test`，未准备 vendor | 136 项：104 通过、0 失败、32 跳过 |
-| `npm test` 含本次新增测试，vendor 已准备 | 158 项：153 通过、0 失败、5 跳过，跳过项同上 |
-| `npm test` 含本次新增测试，未准备 vendor | 158 项：125 通过、0 失败、33 跳过 |
+| `npm test` 含本次新增测试，vendor 已准备 | 159 项：154 通过、0 失败、5 跳过，跳过项同上 |
+| `npm test` 含本次新增测试，未准备 vendor | 159 项：126 通过、0 失败、33 跳过 |
 | 真实宿主集成测试 | 通过。`DSH_GPTCHAT_HOST_ROOT` 指向 Desktop 的 `Resources/app/dsh`，Desktop 自带 Node 与 PATH Node 各跑一次 |
 
 跳过的 5 项是 1 项真实宿主集成（未设环境变量时跳过）和 4 项需要受管 Python 运行时的沙箱测试。未准备 vendor 时另有 28 项跳过：27 项是基线就有的，原因是「vendor 源码不存在」或「需要 `npm run prepare:webview`」；1 项是本次新增的价目表核对，它要读 vendor 里的 `usageBreakdown.ts`。因此**在全新工作树里直接跑 `npm test` 全绿并不代表前端逻辑被测过**，复核前必须先准备 vendor。
 
-含新增测试的两行是 2026-12-13 交接前的最后一次运行，日志在证据批次 `t00/fingerprint/` 的 `npm-test.p0-iso.log` 与 `npm-test.worktree-p0-novendor.log`。新增的 22 项全部属于 `test/evidence-batch.test.js`。同一时刻的 `npm pack --dry-run` 仍是 189 项，大小、shasum 与完整性都与基线相同，新增的脚本、测试、样例和文档都不在发布包里。
+含新增测试的两行是 2026-12-13 交接前的最后一次运行，日志在证据批次 `t00/fingerprint/` 的 `npm-test.p0-iso.log` 与 `npm-test.worktree-p0-novendor.log`。新增的 23 项全部属于 `test/evidence-batch.test.js`。同一时刻的 `npm pack --dry-run` 仍是 189 项，大小、shasum 与完整性都与基线相同，新增的脚本、测试、样例和文档都不在发布包里。
 
 作为对照，[2.0.1 适配记录](../dsh-030-compat.md) 当时是 125 项、121 通过、4 跳过；基线不同，两次数字不能互相替代。
 

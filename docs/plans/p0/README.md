@@ -20,7 +20,7 @@
 |---|---|---|---|
 | T00 | 版本指纹与安装内容核对 | 待复核 | 基线与指派一致；Desktop 已安装的插件就是基线包；基线可以逐字节重建 |
 | T00 | 权限清单、预算登记、恢复演练 | 待复核 | 5 项任务阻塞；恢复演练 25 项通过、0 项失败 |
-| T02 | 证据规范、校验与重算工具、虚构样例批 | 待复核 | 样例批 `check` 通过；22 项测试；独立重算的数值全部一致，见第 3 节 |
+| T02 | 证据规范、校验与重算工具、虚构样例批 | 待复核 | 样例批 `check` 通过；23 项测试；独立重算的数值全部一致，见第 3 节 |
 | T02 | 真实调用前的核对 | 部分完成，待复核 | 工具与停止上限已从源码核对。**可用预算未核实**：账户额度、官方速率限制要凭据或真实请求才能查，本次未授权 |
 | T01 | 题集与隐藏题 | 未领取 | 不在本次指派范围内 |
 
@@ -64,7 +64,7 @@ P0 整体**尚未通过**：T01 没有交付，两项条件未运行；T00 与 T
 | `send_wall_time` 只到分钟，整点附近可能判错计费时段 | 改为毫秒精度 |
 | 22 条规范含糊之处 | 逐条写进规范，逐条处理清单在证据批次的 `t02/independent/spec-issues.md` |
 
-之后执行人把规范与工具逐条对了一遍，又修了工具的七处缺陷，例如语义维度判为失败时被误报、外部故障核对错了对象、用量残缺时崩溃。每处都有测试，清单在规范第 12 节。三条样例的 `results.csv` 逐字节不变。
+之后执行人把规范与工具逐条对了一遍，又修了工具的八处缺陷，例如语义维度判为失败时被误报、外部故障核对错了对象、用量残缺时崩溃、脱敏扫描漏掉脚本和页面。每处都有测试，清单在规范第 12 节。三条样例的 `results.csv` 逐字节不变。
 
 **这一节不等于人工复核。** 子 Agent 与执行人出自同一次会话、同一家模型，「没有使用仓库工具」靠任务约束保证，无法从技术上隔离。独立复现仍待复核人完成。
 
@@ -76,7 +76,7 @@ P0 整体**尚未通过**：T01 没有交付，两项条件未运行；T00 与 T
 | [`t00-permissions-recovery.md`](t00-permissions-recovery.md) | 权限清单、上限提案、保留件、恢复演练记录 | `recovery-drill.sh` |
 | [`t02-evidence-format.md`](t02-evidence-format.md) | 时钟起点、字段、缺失值、费用口径、失败分类、脱敏规则、手工重算步骤、独立重算记录 | 第 8 节 |
 | [`scripts/evidence-batch.mjs`](../../../scripts/evidence-batch.mjs) | `derive`、`check`、`aggregate`、`checksums` | `node scripts/evidence-batch.mjs check test/fixtures/evidence-batch --allow-synthetic` |
-| [`test/evidence-batch.test.js`](../../../test/evidence-batch.test.js) | 22 项测试：重算、计费时段、缺失值、评阅与事件交叉核对、截图、脱敏、校验和、汇总、真实批次路径 | `npm test`。其中 1 项要读 vendor 源码，未准备 vendor 时跳过 |
+| [`test/evidence-batch.test.js`](../../../test/evidence-batch.test.js) | 23 项测试：重算、计费时段、缺失值、评阅与事件交叉核对、截图、脱敏扫描及其覆盖范围、校验和、汇总、真实批次路径 | `npm test`。其中 1 项要读 vendor 源码，未准备 vendor 时跳过 |
 | [`test/fixtures/evidence-batch/`](../../../test/fixtures/evidence-batch/) | 虚构样例批，可直接复制为模板 | 同上，末行是「check 通过：3 行与重算结果逐字段一致」 |
 | 证据批次 `~/Documents/gptchat-intelligent-ui-evidence/p0-zcode-20261213/`，不入库 | `t00/` 指纹、保留件、恢复演练；`t02/` 样例生成工具与独立重算材料；`SYN/` 样例批副本；`handoff/` 交接单 | `node scripts/evidence-batch.mjs check <batch-dir> --allow-synthetic` |
 | [`docs/README.md`](../../README.md)、[`docs/testing.md`](../../testing.md#证据批次) | 索引与测试清单的入口 | — |
@@ -123,8 +123,8 @@ npm pack --dry-run --json | jq '.[0] | {entryCount, size, shasum}'
 | 补丁 | `cce2683ac2ef16c0cffef7fa7c83be8252c6072cbb0f23c8db7f6aa79899077a` |
 | 主文件 | `a49fbbea3e7e7adcdd2c45f86ac25f5f92465c5655fad782614884703f7b93d4` |
 | `check` | 末行「check 通过：3 行与重算结果逐字段一致」，另有一条 `W_SYNTHETIC` 提示 |
-| `npm test`，未准备 vendor | 158 项：125 通过、0 失败、33 跳过 |
-| `npm test`，已准备 vendor | 158 项：153 通过、0 失败、5 跳过。准备工作只在隔离副本里做 |
+| `npm test`，未准备 vendor | 159 项：126 通过、0 失败、33 跳过 |
+| `npm test`，已准备 vendor | 159 项：154 通过、0 失败、5 跳过。准备工作只在隔离副本里做 |
 | `npm pack --dry-run` | 189 项，`size` 2861832，shasum `d80fcf9cf87ed1a3eccfea1acda1f0add74975f7` |
 
 停下来的条件：任一摘要不同；`check` 报出任何 `E_` 开头的错误；测试有失败。未准备 vendor 时 `npm test` 全绿不代表前端逻辑被测过，33 项跳过里有 27 项是基线就有的前端测试，复核前要在隔离副本里准备 vendor 再跑一遍。要复跑恢复演练或核对已安装内容，接着做[版本指纹第 9 节](t00-baseline-fingerprint.md#9-复核命令)后面的步骤。

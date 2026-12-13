@@ -72,8 +72,13 @@ const SENSITIVE = [
   // 两侧不能是十六进制字符：SHA-256 里也会出现 11 位数字串。可以带 +86 或 86 前缀。
   ['cn_phone', /(?<![0-9a-fA-F])(?:\+?86[- ]?)?1[3-9]\d{9}(?![0-9a-fA-F])/u],
 ]
-const TEXT_EXTENSIONS = new Set(['.json', '.csv', '.md', '.txt', '.log', '.sha256', '.yml', '.yaml'])
 const PNG_FORBIDDEN_CHUNKS = new Set(['tEXt', 'iTXt', 'zTXt', 'eXIf'])
+/** 不按内容判断、直接跳过的图片与归档。其余文件开头 8 KiB 内有 NUL 字节即视为二进制。 */
+const BINARY_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.woff', '.woff2', '.ttf', '.otf',
+  '.tgz', '.tar', '.gz', '.zip', '.bundle',
+])
+const looksBinary = buffer => buffer.subarray(0, 8192).includes(0)
 
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -508,17 +513,21 @@ function checkChecksums(batchDir, files, errors) {
   for (const stale of listed.keys()) errors.push({ code: 'E_CHECKSUM', file: stale, message: 'checksums.sha256 列出的文件不存在' })
 }
 
+/** 脱敏扫描覆盖批次内所有文本文件，不限于固定扩展名：脚本、页面、无扩展名的笔记都要扫到。 */
 function checkDeidentification(batchDir, files, errors) {
   for (const relative of files) {
     const full = path.join(batchDir, relative)
-    if (TEXT_EXTENSIONS.has(path.extname(relative))) {
-      for (const hit of scanSensitive(readFileSync(full, 'utf8'))) {
-        errors.push({ code: 'E_SENSITIVE', file: relative, message: `疑似敏感信息（规则 ${hit.rule}，第 ${hit.line} 行）；内容不回显` })
-      }
-    } else if (relative.endsWith('.png')) {
+    if (relative.endsWith('.png')) {
       const info = pngInfo(readFileSync(full))
       if (!info) errors.push({ code: 'E_SCREEN', file: relative, message: '不是 PNG' })
       else if (info.forbidden.length > 0) errors.push({ code: 'E_SCREEN', file: relative, message: 'PNG 含文字或 EXIF 元数据块' })
+      continue
+    }
+    if (BINARY_EXTENSIONS.has(path.extname(relative).toLowerCase())) continue
+    const buffer = readFileSync(full)
+    if (looksBinary(buffer)) continue
+    for (const hit of scanSensitive(buffer.toString('utf8'))) {
+      errors.push({ code: 'E_SENSITIVE', file: relative, message: `疑似敏感信息（规则 ${hit.rule}，第 ${hit.line} 行）；内容不回显` })
     }
   }
 }
