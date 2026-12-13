@@ -1,10 +1,10 @@
-# 文档索引
+# GPTChat 文档索引
 
-仓库文档按读者和用途分层，避免把产品说明、工程约定和功能验收混在一个文件里。
+**接手 Intelligent UI 请从[跨学科调研报告与实施计划](plans/intelligent-ui-generalization.md)开始。** 这是唯一的在用派工文档，包含证据、技术方案、任务依赖、验收与交接。计划中的候选方案尚未实现，不代表已授权修改引擎。
 
 ## 版本边界
 
-已发布基线为 v2.0.0；本地 v2.0.1 候选增加 DSH 0.3.0-rc.1 适配，验证范围见 [适配记录](plans/dsh-030-compat.md)。产品与架构文档随当前源码维护。其他分支或工作树中的候选改动，以对应提交和验收记录为准；合入主分支时同步更新文档。`codex/v3-hybrid-explanations` 中的原生公式卡片和输出策略已进入本实验分支，未发布。已发布功能与修复记录见 `CHANGELOG.md`。
+本工作树使用 `3.0.0` 候选版本，调研源码基线为 `e76831b`。`2.0.1` 是 `2.0.0` 的宿主适配线，其 DSH 0.3.0-rc.1 适配已合入本工作树。已发布内容以[变更记录](../CHANGELOG.md)为准。不同构建的验收记录不能互相替代。
 
 ## 面向用户
 
@@ -24,19 +24,17 @@
 | [testing.md](testing.md) | 开发 / 测试 | 自动化测试、CI、系统自检、人工 gate |
 | [release.md](release.md) | 维护者 | 版本策略、发布前门槛、发布步骤 |
 
-## 设计与历史记录
+## 历史归档
 
-| 文档 | 状态 | 内容 |
+为兼容旧任务中的链接，以下文件保留原路径。已废弃的方案不再分派工作，也不提供当前接口、默认值或验收依据。
+
+| 历史材料 | 状态 | 当前入口 |
 |---|---|---|
-| [plans/dsh-030-compat.md](plans/dsh-030-compat.md) | 本地候选 | DSH 0.3.0-rc.1 接口核查、适配范围与验证记录 |
-| [plans/dsh-gptchat-release.md](plans/dsh-gptchat-release.md) | 历史计划 | 首次发布的实施顺序与验收记录 |
-| [plans/progressive-thinking-output.md](plans/progressive-thinking-output.md) | 设计讨论稿 | 两阶段出图的请求拆分、交接格式、状态与验收指标 |
-| [plans/progressive-thinking-recovery.md](plans/progressive-thinking-recovery.md) | 设计讨论稿 | 阶段切换、停止/派发竞态与组件级恢复 |
-| [v3.0.0 混合图文讲解](plans/v3-hybrid-explanations.md) | 产品 / 开发 | Jordan 故障基线、混合渲染设计与验收 |
-| [v3 混合渲染实施与真机验收](plans/v3-rendering-implementation.md) | 开发 / 测试 | 分阶段任务、模型协议与三个宿主回放样例 |
-| [v3 卡片协议](plans/v3-rendering-protocol.md) | 开发 | 原生图文协议 |
-
-设计稿描述的是讨论时的目标与取舍，不保证与当前实现逐条一致；现行行为以 [architecture.md](architecture.md) 为准。
+| [DSH 0.3 适配](plans/dsh-030-compat.md) | 已归档，仅限 2.0.1 当时的证据 | [宿主验证](testing.md#安装与宿主兼容) |
+| [首次发布](plans/dsh-gptchat-release.md) | 已废弃 | [发布流程](release.md) |
+| [分段思考](plans/progressive-thinking-output.md)、[异常恢复](plans/progressive-thinking-recovery.md) | 已废弃 | [分段出图](architecture.md#分段出图) |
+| [混合讲解](plans/v3-hybrid-explanations.md)、[早期实施](plans/v3-rendering-implementation.md) | 已废弃 | [当前计划](plans/intelligent-ui-generalization.md)、[宿主回放](testing.md#混合图文宿主回放) |
+| [卡片协议草案](plans/v3-rendering-protocol.md) | 已废弃 | [原生图文卡片](architecture.md#原生图文卡片) |
 
 ## 维护规则
 

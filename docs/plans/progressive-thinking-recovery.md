@@ -1,6 +1,6 @@
 # 两阶段切换与异常恢复
 
-> 状态：设计讨论稿，补充[分段输出方案](./progressive-thinking-output.md)。现行实现以 [architecture.md](../architecture.md#分段出图) 为准。
+> **已废弃 · 原址归档**（2026-12-13）。恢复设计仅保留讨论背景。当前保存、互斥与重试规则见[现行架构](../architecture.md#分段出图)。 新任务统一从[跨学科调研与实施计划](intelligent-ui-generalization.md)领取。以下内容仅作历史记录。
 
 本说明补充[分段输出方案](./progressive-thinking-output.md)。首版仍按「文字解答正常完成，再出图」的顺序运行。切换时，停止操作与实际发起出图请求必须有明确的先后顺序。已交付的文字和图形由各自的完成记录保护。
 

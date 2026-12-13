@@ -1,6 +1,6 @@
 # dsh-gptchat 首次发布计划
 
-> 状态：历史计划。`dsh-gptchat` 已发布至 npm（见 [CHANGELOG](../../CHANGELOG.md)）；本文件保留首次发布的实施顺序与验收记录，现行发布流程以 [release.md](../release.md) 为准。
+> **已废弃 · 原址归档**（2026-12-13）。首次发布已结束。后续发布按[发布流程](../release.md)执行，版本历史见[变更记录](../../CHANGELOG.md)。 新任务统一从[跨学科调研与实施计划](intelligent-ui-generalization.md)领取。以下内容仅作历史记录。
 
 ## 交付结果
 

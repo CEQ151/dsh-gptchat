@@ -1,5 +1,7 @@
 # v3 技术设计与代码草案
 
+> **已废弃 · 原址归档**（2026-12-13）。旧字段与限额不可作为模型或实现契约。现行协议范围见[架构](../architecture.md#原生图文卡片)。 新任务统一从[跨学科调研与实施计划](intelligent-ui-generalization.md)领取。以下内容仅作历史记录。
+
 这是[实施计划](./v3-rendering-implementation.md)的技术草案。字段、预算和门槛均为候选实现，冻结后再用于回放和模型保留集。
 
 ## 同一条回复的渲染路径
@@ -124,7 +126,7 @@ if (isTopLevelCode(node) && node.lang === 'dsh-visual') {
 
 ## 真机回放与可交接证据
 
-从 [Messages 路由](../../src/webview.js#L595)进入，隔离测试包才把实际代理调用替换为固定 SSE。保留 DSH 入口、路由前置检查、前端解码和页面代码。mock 预期使用相同内容的包边界组合，覆盖公式、围栏开始和结束、UTF-8 多字节边界。流内发送真实协议所需的开始、正文 delta、关闭及消息终止事件。提前断开用单独 fixture。 [DeepSeek 流式协议](https://api-docs.deepseek.com/guides/anthropic_api/#streaming-and-token-usage)
+从 [Messages 路由](../../src/webview.js)（`POST /webchat/anthropic/v1/messages`）进入，隔离测试包才把实际代理调用替换为固定 SSE。保留 DSH 入口、路由前置检查、前端解码和页面代码。mock 预期使用相同内容的包边界组合，覆盖公式、围栏开始和结束、UTF-8 多字节边界。流内发送真实协议所需的开始、正文 delta、关闭及消息终止事件。提前断开用单独 fixture。 [DeepSeek 流式协议](https://api-docs.deepseek.com/guides/anthropic_api/#streaming-and-token-usage)
 
 每个 fixture 使用固定题目及稳定断点，可以暂停在卡片已闭合和整条回复未结束之间。用例控制释放下一段，取得 DOM 和交互断言。截图在看到控件的预期选中值、KaTeX 节点及相邻正文后采集。重复录制使用同一版本和 viewport。ZIP 合成备份用于保存后历史或候选包兼容检查，其证据范围为重开渲染。
 

@@ -88,7 +88,7 @@ GPTChat 由三部分组成：
 
 - 前端新请求默认使用 `deepseek-flash`；宿主兼容旧的 `deepseek-v4-pro` 会话。
 - 设置的「系统提示词」显示并允许编辑：基础身份、答题风格、交互视图、分段出图、精修、Python、搜索。各项可单独编辑和恢复默认，本机保存，后续请求读取新值。
-- 交互视图关闭时，普通聊天使用上游 chat-demo 的基础系统提示词；答题风格和所有自动绘图指令只在交互视图开启时附加。显式开启的搜索、Python 与自定义指令仍生效。
+- `composeChatSystemPrompt` 在普通聊天中始终拼接公式排版规则和答题风格。开启交互视图且本次请求允许内联图形时才追加 Intelligent UI 优先策略，并按路径选择普通绘图或分段规划指令。关闭后仍保留适用的搜索、Python 与自定义指令。
 
 ## 长文档与 32k 降级
 
@@ -118,13 +118,13 @@ GPTChat 由三部分组成：
 
 ## 分段出图
 
-- 触发条件：开启深度思考、启用交互视图，且题目同时有文字解答和明确配图要求；用本地规则保守识别，不额外请求模型。
+- 触发条件：开启深度思考和交互视图，本次请求允许内联图形，浏览器支持 Web Locks，非前缀续写，且题目同时命中文字解答和明确配图要求。纯画图请求不进入分段。判定使用本地规则，不额外请求模型。
 - 文字阶段先完成并保存正文，再按交接清单发起一次自动出图。插图使用清单中的稳定 ID；渲染失败或输出超出预算后可原位重试，已成功交付的组件保持原样。
 - 出图请求使用同一模型，带绘图规范、原题、最终解答与结构化图规；不声明搜索、Python 或标题生成，出图阶段默认关闭思考（`effort: 'off'`）；重试优先沿用该回复保存的 `effort`，缺失时使用 `off`。
 - 自动出图与手动重试持有同源会话的 Web Lock，最后一次保存完成后释放。其他面板打开会话只读历史；若仍在出图，等锁释放后读取最新状态。缺少 Web Locks 的客户端沿用单请求流程。
 - 只有同时收到 `end_turn` 与 `message_stop`、且正文与图规齐备，才进入「待出图」；派发前同步复核会话、回复、生成轮次、阶段、尝试编号与停止信号。
 - 停止先撤销写入权再中断传输；旧尝试的 SSE、渲染回调与 `finally` 不能改写新尝试。切换会话只改变显示位置，重生成或删除撤销旧生成的写入权。
-- 详细状态机、竞态表和恢复规则见 [plans/progressive-thinking-recovery.md](plans/progressive-thinking-recovery.md)；设计背景见 [plans/progressive-thinking-output.md](plans/progressive-thinking-output.md)。
+- 第二阶段预算由 `progressiveVisual.ts` 的 `VISUAL_BUDGET` 控制，最多 4 项，每项 32,768 字节，生成上限 8,192 tokens，总超时 120 秒，空闲超时 45 秒。普通正文的[原生图文卡片](#原生图文卡片)有独立限制。恢复与竞态测试见 [progressive-visual.test.js](../test/progressive-visual.test.js)。
 
 ## 本轮消耗额度
 
@@ -212,7 +212,7 @@ npm run build:webview
 
 ## 兼容性
 
-- 2.0.1 候选支持 DSH 0.3.0-rc.1，保留 0.1.7-alpha.1 起的旧接口回退；实际核查与验证边界见 [适配记录](plans/dsh-030-compat.md)。
+- 3.0.0 候选合入了 2.0.1 的 DSH 0.3.0-rc.1 适配，保留 0.1.7-alpha.1 起的旧接口回退。[2.0.1 适配记录](plans/dsh-030-compat.md)只覆盖当时的构建。
 - 新版统一授权的 `revoked` 信号覆盖完整响应读取；上游 HTTP 401 正文处理后调用 `reject()`。新服务无授权或报错时不回读旧凭据。
 
 - DSH Go / Android WebView 可能停留在 Chromium 110 之前。上游 v0.1.4 已把 `Array.prototype.toSorted` / `toReversed` 改为不依赖 ES2023 的写法；`frontend-compat` 测试继续守住源码和构建产物。
@@ -221,7 +221,13 @@ npm run build:webview
 - 设置页的导入 hook 挂在 `SettingsDialog`，关闭设置不会卸载导入任务；导入中显示上游进度条，结果和错误在重新打开设置后仍可见。
 - 导入错误按原因区分：归档格式/版本错误用 `BackupError.key`；`QuotaExceededError` 提示存储空间不足；`NotReadableError` 提示重新选择 ZIP；未知错误用中性重试提示。不要把具体对话内容写进错误。
 
-### 正文内的原生对照与公式流程
+## 原生图文卡片
+
+当前 `dsh-visual` 围栏接受一份 v1 JSON 对象，必需 `v`、`id`、`kind`、`title` 和对应类型字段。每卡最多 8,192 个 UTF-8 字节，单答最多 4 张原生卡。闭合后解析，重复 ID、超限或结构错误时局部降级。精确字段校验见上游补丁的 `src/services/markdown/visualCard.ts` 和 `parse.ts`，行为示例见 [hybrid-visual.test.js](../test/hybrid-visual.test.js)。
+
+- `matrix` 通过 `defaultId` 指向 `options` 中的默认项，切换选项可同步更新矩阵、分块、读数和说明。
+- `comparison` 接受 2–4 个 `items`，每项包含标签以及说明或公式。它展示静态对照。
+- `flow` 接受 2–10 层 `stages`，首层单节点，每层 1–3 个节点，多节点层前必须是单节点层。
 
 模型可在需要解释分类或成组公式时使用 `dsh-visual` 的 `comparison` 卡片。`rows` 按行对齐同类条件与公式，公式较长时移到标签下方占整行。`grid` 在空间足够时并排呈现完整案例，窄面板自动变为单列。流程图、Markdown 表格与公式继续由各自的渲染器处理。原位卡片跟随正文单次返回。提问无需含有解说或配图关键词。纯文字与源代码请求保留格式筛选。只有现有复杂出图条件满足时，才可能发起第二阶段请求。
 

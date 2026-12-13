@@ -29,19 +29,19 @@
 
 改变生成或执行路径的增强能力默认随插件提供，但必须满足两个条件：关闭后不影响普通聊天；失败时保留已经交付的正文，不把错误变成聊天主路径的一部分。
 
-关闭交互视图后，停止附加答题风格与自动绘图指令，并停用两阶段出图。关闭 Python 后不再声明计算工具。官网自动同步开关控制后台同步。普通聊天继续使用插件的官方 API 转发和独立存储。
+关闭交互视图后，不再附加 Intelligent UI 优先策略和绘图指令，停用两阶段出图。普通聊天仍附加公式排版规则和答题风格。关闭 Python 后不再声明计算工具。官网自动同步开关控制后台同步。普通聊天继续使用插件的官方 API 转发和独立存储。
 
 ## Intelligent UI 类型
 
 Intelligent UI 是回答内嵌可视化的统称，各类型按实际渲染器区分。
 
-| 类型 | 当前实验分支实现 |
+| 类型 | 3.0.0 候选实现 |
 |---|---|
 | DSUI 图形与交互组件 | `ui` 围栏内调用 DSUI，绘制几何、矢量、曲线及参数控件 |
 | SVG 示意图 | `svg` 围栏，由前端处理静态或流式 SVG |
 | HTML 视图 | `ui` 或 `html` 围栏中的 HTML，在隔离 iframe 中运行；支持内置 KaTeX |
 | Mermaid 图 | `mermaid` 围栏，由 Mermaid 渲染器处理 |
-| 原生图文卡片 | `dsh-visual` 的矩阵、对照和公式流程，详见[协议](plans/v3-rendering-protocol.md) |
+| 原生图文卡片 | `dsh-visual` 的矩阵、对照和公式流程，详见[原生图文卡片](architecture.md#原生图文卡片) |
 
 ## 非目标
 
@@ -77,4 +77,4 @@ Intelligent UI 是回答内嵌可视化的统称，各类型按实际渲染器�
 - 工程实现见 [architecture.md](architecture.md)
 - 测试与人工 gate 见 [testing.md](testing.md)
 - 发布流程见 [release.md](release.md)
-- 两阶段出图的设计背景见 [plans/progressive-thinking-output.md](plans/progressive-thinking-output.md)
+- Intelligent UI 后续工作见[跨学科调研与实施计划](plans/intelligent-ui-generalization.md)

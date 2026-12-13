@@ -34,6 +34,7 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 | `test/progressive-visual.test.js` | 两阶段触发、图规分离与校验、阶段二请求、组件级增量解析、会话锁、重试、损坏备份兼容、下游中止 |
 | `test/custom-instructions.test.js` | 默认值、`enabledAt` 持久化、格式化、全量/仅新对话的提示词拼接 |
 | `test/generative-ui.test.js` | 开关默认与持久化、提示词拼接、代码块分类、CSP 与沙箱基线、Runner 文档、DSUI 脚本、流式 SVG |
+| `test/hybrid-visual.test.js` | 原位矩阵提交、卡片校验与局部降级、格式排除、矩阵 ODE 混排、公式流程与分支 |
 | `test/math-normalize.test.js` | 多行/单行块级公式、列表与引用容器、代码块保护、转义、流式未闭合 |
 | `test/python-sandbox.test.js` | 开关与持久化、工具定义与提示词、结果格式化、`tool_use` 流式解析、`input_json_delta` |
 | `test/sandbox.test.js` | 无运行时拒绝执行、Seatbelt 配置、真实科学计算、文件/网络隔离、Windows Job Object、超时/取消/输出上限 |
@@ -137,4 +138,4 @@ node scripts/smoke-hybrid-web.mjs "$qa_dir/host.log" "$qa_dir/screenshots" \
 kill "$qa_host_pid"
 ```
 
-结果保存 PNG 和 `evidence.json`。回放检查 Jordan 卡片流式提交和选中状态、分支 Mermaid、毕奥–萨伐尔沙箱滑块、窄面板、双主题、故障隔离和重开读取。完整条件见[实施计划](plans/v3-rendering-implementation.md)。
+结果保存 PNG 和 `evidence.json`。回放检查 Jordan 卡片流式提交和选中状态、分支 Mermaid、毕奥–萨伐尔沙箱滑块、窄面板、双主题、故障隔离和重开读取。该脚本使用固定样例，不能证明真实模型能生成对应内容。跨学科候选的分组、评分和证据要求见[实施计划](plans/intelligent-ui-generalization.md#evaluation)。

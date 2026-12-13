@@ -9,6 +9,7 @@
 | 文档 | 什么时候读 |
 |---|---|
 | [docs/README.md](docs/README.md) | 文档索引与维护规则 |
+| [跨学科调研与实施计划](docs/plans/intelligent-ui-generalization.md) | Intelligent UI 任务分派、阶段验收与交接 |
 | [docs/product.md](docs/product.md) | 产品定位、能力分层、非目标、官方网页版对齐原则 |
 | [docs/architecture.md](docs/architecture.md) | 路由、凭据、转发、存储、导入、同步、Python、构建链路 |
 | [docs/testing.md](docs/testing.md) | 自动测试、CI、系统自检、人工 gate |
@@ -21,8 +22,8 @@ GPTChat（npm 包 `dsh-gptchat`）是 DeepSeek Harness（DSH）左侧栏里的�
 
 在官方聊天体验之上，插件提供以下增强能力：
 
-- **Intelligent UI**：回答内嵌 DSUI 数理图、SVG 示意图、HTML 视图或 Mermaid 图；具体格式与版本边界见产品文档；
-- **分段出图**：深度思考下先交付文字解答，再自动补一次出图请求；
+- **Intelligent UI**：回答内嵌 原生图文卡片、DSUI 图形与交互组件、SVG 示意图、HTML 视图或 Mermaid 图；具体格式与版本边界见产品文档；
+- **分段出图**：开启深度思考和交互视图且符合分段条件时，先交付文字解答，再按有效图规自动请求出图；
 - **本地 Python 计算**：受管 Python 3.13 与 NumPy/SciPy/SymPy/mpmath，在系统沙箱中执行；
 - **本轮消耗额度**：官网同步回答显示服务端明细，本地回答按官方价目表估算；
 - **官网历史同步**：用户主动登录官网后单向读取历史，不写入官网。
@@ -88,7 +89,7 @@ npm pack --dry-run                # 检查分发包内容
 3. **请求体由前端构造**：浏览器构造请求体，宿主只转发，不替模型拼系统提示词。插件提示词由前端管理，并在设置中可见可改。
 4. **密钥不出宿主**：浏览器不持有 API Key；`BOOTSTRAP` 注入的只是让上游放行的占位值。官网登录态只留在本机 `DSH_HOME`，不用于聊天鉴权。
 5. **官方网页版优先**：聊天主界面、文案和服务端限制对齐官网；Intelligent UI、Python 等增强能力必须可关闭，关闭后普通聊天仍可用；分段出图随交互视图开关停用；额度浮层只读取已有数据，缩放、拖动等浏览器级能力不新增常驻聊天 UI。
-6. **兼容底线**：前端产物不能使用旧内核不支持的 ES2023 数组方法；插件要能在 `0.1.7-alpha.1` 起的 0.2.x 宿主挂载。
+6. **兼容底线**：前端产物不能使用旧内核不支持的 ES2023 数组方法；插件要能保留 `0.1.7-alpha.1` 起的旧接口兼容，并按 [宿主矩阵](docs/testing.md#安装与宿主兼容) 验证 0.2.x 和 0.3.0-rc.1。
 7. **许可证合规**：`webview/dist/LICENSE` 是上游 MIT 原文，不要删；Inter 字体许可证随 `webview/dist/licenses/` 分发。
 
 ## 验证入口
