@@ -75,7 +75,7 @@
 | `first_readable` | `what` | 第一段可读正文或第一张有意义的图 |
 | `body_complete` | — | 正文完成 |
 | `first_interactive` | `what` | 第一张可操作的图 |
-| `action` | `control`、`from`、`to`、`observed`、`truth`、`matches_truth` | 读者的一次操作。`truth` 来自独立真值，不取自画面。该状态有截图时用 `shots` 列出文件名 |
+| `action` | `control`、`from`、`to`、`observed`、`truth`、`matches_truth` | 读者的一次操作。`truth` 来自独立真值，不取自画面。该状态有截图时用 `shots` 列出文件名。可选的 `first_failure: true` 标出第一次出现不匹配的操作，`blockers` 的 `evidence` 引用它 |
 | `reset` | `observed`、`truth`、`matches_truth` | 复位或回到初始选项，`shots` 同上 |
 | `error` | `class`、`stage`、`external` | `external` 必须明确写 `true` 或 `false`，`true` 表示服务或宿主的外部故障。`http_status` 可选。自动重试后成功的错误加 `recovered: true` |
 | `final` | — | 最终稳定。`what` 与 `shots` 可选 |
@@ -293,7 +293,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 
 **做法**。2026-12-13，另起一个没有本会话上下文的子 Agent。它只拿到本规范当时的副本（SHA-256 `9ed15dd45c8d5edb21a56ec178e599f4534f7d67f498aa53855de59b185a7ac0`）和三条样本的原始文件，没有 `results.csv`、校验和，也没有本仓库的工具。它用 Python 标准库独立实现，另写一份 Node 实现交叉核对，九张截图逐张打开看过。材料在证据根的 `t02/independent/`。
 
-**结果**。三条样本的 18 个派生字段、汇总计数、时延统计和费用合计全部相同；九张截图的 SHA-256、像素宽度、元数据块与画面内容也都核对无误。
+**结果**。三条样本的 17 个派生字段、汇总计数、最终稳定与首个可操作的时延统计、费用合计全部相同；`null_reasons` 的内容相同，只在写法上不同（见下）。九张截图的 SHA-256、像素宽度、元数据块、逐块 CRC 与画面内容也都核对无误。
 
 | 样本 | 费用（元） | 时段 | 汇总 |
 |---|---|---|---|
@@ -301,18 +301,21 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 | S02 | `0.013712` | 空闲 | 剔除外部故障后 2/2、2/2、1/2 |
 | S03 | `null` | `null` | 费用合计 `0.0709356`，1 条缺失 |
 
-**两处写法不同**，都是规范当时没有定义造成的，数值没有差异：
+逐列比对的记录是 `t02/independent/compare.json`：3 条样本 × 18 列，50 列相同，4 列只是写法不同，0 列不同。它由同一目录的 `compare.mjs` 生成，可以复跑；比较的是修正之后的工具与独立重算的原始产出。
+
+**写法上有三处不同**，都是规范当时没有定义造成的，数值没有差异：
 
 | 项 | 工具输出 | 独立重算 | 处理 |
 |---|---|---|---|
 | `pricing_period` 的字面量 | `offPeak` | `off_peak` | 规范没有给出字面量。已定为 `peak` / `offPeak` |
-| `null_reasons` 的顺序 | 按列名排序 | 按表头顺序 | 规范没有定义顺序。已定为按列名排序 |
+| `null_reasons` 的顺序 | 按列名 | 按表头顺序 | 规范没有定义顺序。已定为按列名的码位顺序 |
+| `null_reasons` 没有缺失值时 | 空 | 空字符串 | CSV 里都是空单元格，已写明 |
 
 **独立重算查出的问题**：
 
 1. **样例数据自相矛盾**。S01 的截图索引把四张截图记在 `t_ms = 24410`，而 S01 自己的排队切换发生在 `27940`，相差 3,530 ms。画面内容是对的，时刻是执行人生成样例时错抄了 S02 的数值。已改为 `27940`，并给工具新增一项核对：每张登记的截图必须被某个事件引用，且时刻等于该事件。
 2. **时间精度不够**。`send_wall_time` 原先只到分钟，整点前后一分钟内开始的请求可能判错计费时段。已改为毫秒精度。
-3. **22 条规范含糊之处**。包括 `pricing_period` 字面量、`null_reasons` 格式、时段端点与节假日日历、`request_end` 的 `kind`、`usage_missing` 的触发条件、`hard_failure` 与外部故障的关系、统计口径的分母、规范化 JSON 是否转义等。已逐条写入本规范的对应章节，原清单保存在 `t02/independent/spec-issues.md`。
+3. **22 条规范含糊之处**。包括 `pricing_period` 字面量、`null_reasons` 格式、时段端点与节假日日历、`request_end` 的 `kind`、`usage_missing` 的触发条件、`hard_failure` 与外部故障的关系、统计口径的分母、规范化 JSON 是否转义等。已逐条写入本规范的对应章节，逐条处理见 `t02/independent/spec-issues.md`，原文在 `t02/independent/work/notes.json`。
 
 **独立重算之后**，执行人把规范与工具逐条对了一遍，又修了工具的七处缺陷。每处都有测试，三条样例的 `results.csv` 逐字节不变：
 
