@@ -1,0 +1,104 @@
+{
+  "bank": "gptchat-intelligent-ui-t01",
+  "version": 1,
+  "baseline": "003303ab3c63ceb9e005e3e7526e32fe7db7468a",
+  "frozenOn": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "counts": {
+    "scored": 32,
+    "publicScored": 28,
+    "sealed": 4,
+    "regression": 4
+  },
+  "publicIds": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "N1",
+    "N2",
+    "N3",
+    "N4"
+  ],
+  "regressionIds": [
+    "R01",
+    "R02",
+    "R03",
+    "R04"
+  ],
+  "sealed": [
+    {
+      "id": "H1",
+      "category": "音乐节奏",
+      "interaction": "I",
+      "bytes": 2112,
+      "sha256": "699379c7d023c594da0480822e3ff7f04a00cbc4da342485f8160c5e98f218c5"
+    },
+    {
+      "id": "H2",
+      "category": "语法结构",
+      "interaction": "I",
+      "bytes": 1980,
+      "sha256": "1bca39dd769ab55195a5d818bdcdd8c2c996abf4cb5971add1f5353704eb1d3d"
+    },
+    {
+      "id": "H3",
+      "category": "历史时序",
+      "interaction": "I",
+      "bytes": 1898,
+      "sha256": "4fcce91bc198030a3aa83ef9cbee1cad051af84658204bdc6d038394e5ef36cf"
+    },
+    {
+      "id": "H4",
+      "category": "项目排程",
+      "interaction": "I",
+      "bytes": 2121,
+      "sha256": "e9ac439fbcde086cef9419a92356a435b1ddbffb9cef210ca140efcc7391a60f"
+    }
+  ],
+  "files": {
+    "data/model-packet.json": {
+      "bytes": 24155,
+      "sha256": "bd9bc34efa1bca4489328c168d6725c263f560c7f09db37ab810fd6c0b9d2123"
+    },
+    "data/public-cases.json": {
+      "bytes": 151495,
+      "sha256": "eadbcea3f9b304378c107c6c12aeaadfb484b4340d89239a40fd13c6f945c45a"
+    },
+    "bank.md": {
+      "bytes": 98235,
+      "sha256": "0f33a3c4462f95966d2e217806fec5bacc0cb4c0b1262c078a9d4723d789af14"
+    }
+  },
+  "scoringExcludedFromModelPacket": [
+    "relations",
+    "operations",
+    "probes",
+    "tolerance",
+    "equivalents",
+    "failures",
+    "hardFailures",
+    "graderOnly",
+    "legacyChecks"
+  ]
+}

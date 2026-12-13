@@ -1,0 +1,703 @@
+{
+  "bank": "gptchat-intelligent-ui-t01",
+  "version": 1,
+  "baseline": "003303ab3c63ceb9e005e3e7526e32fe7db7468a",
+  "doNotCopyIntoProduct": true,
+  "usage": "只含题干和题设。不要写入系统提示词或绘图说明，也不要把它当作评分标准。",
+  "cases": [
+    {
+      "id": "C1",
+      "domain": "chemistry",
+      "interaction": "S",
+      "stem": "比较水分子和二氧化碳分子的几何与极性。数值使用本题冻结的教学值。键偶极由电负性较低的一端指向电负性较高的一端。水的键角是 104.5°，二氧化碳的键角是 180°。Pauling 电负性：H=2.20，C=2.55，O=3.44。两个氢氧键等长，两个碳氧键等长。请标出每个键偶极的方向和分子的合成结果。若画在纸面投影上，要写明投影方式。",
+      "materials": {
+        "waterAngleDeg": 104.5,
+        "carbonDioxideAngleDeg": 180,
+        "electronegativity": {
+          "H": "2.20",
+          "C": "2.55",
+          "O": "3.44"
+        },
+        "dipoleConvention": "由电负性较低的一端指向电负性较高的一端"
+      }
+    },
+    {
+      "id": "C2",
+      "domain": "chemistry",
+      "interaction": "S",
+      "stem": "用同一份样品的粒子示意冰、液态水和水蒸气之间的相变。样品始终是 6 个分子式为 H2O 的水分子，不要把分子拆成原子。过程包括熔化、凝固、汽化、液化、升华、凝华。请标明每个方向上系统吸热还是放热，并保持粒子个数。",
+      "materials": {
+        "molecules": 6,
+        "formula": "H2O",
+        "processes": [
+          "熔化",
+          "凝固",
+          "汽化",
+          "液化",
+          "升华",
+          "凝华"
+        ]
+      }
+    },
+    {
+      "id": "C3",
+      "domain": "chemistry",
+      "interaction": "I",
+      "stem": "溶质的物质的量固定为 0.10 mol。请让读者在溶液体积 0.5 L、1.0 L 和 2.0 L 之间切换，同时显示物质的量浓度。体积改变时溶质的物质的量保持 0.10 mol。浓度按物质的量除以体积计算，单位用 mol/L。",
+      "materials": {
+        "amountMol": "0.10",
+        "volumesL": [
+          "0.5",
+          "1.0",
+          "2.0"
+        ]
+      }
+    },
+    {
+      "id": "C4",
+      "domain": "chemistry",
+      "interaction": "I",
+      "stem": "本题使用放热可逆模型 EQ-1：A ⇌ B，正反应放热。平衡常数由冻结表给出，300 K 时 K=4，400 K 时 K=1。催化剂不改变 K。封闭体系从 1.00 mol/L 的 A 出发，体积 1 L，计量比 1:1，平衡时产物浓度是 K/(1+K)，反应物浓度是 1/(1+K)。无催化剂时到达平衡的示意时间是 10 个模型时间单位，有催化剂时是 2 个。本模型规定温度不改变这个示意时间。请让读者切换 300 K 与 400 K，以及有无催化剂，并分开显示平衡组成和示意时间。",
+      "materials": {
+        "model": "EQ-1",
+        "temperaturesK": [
+          300,
+          400
+        ],
+        "equilibriumConstants": {
+          "300": 4,
+          "400": 1
+        },
+        "initialReactantMolPerL": 1,
+        "timeWithoutCatalyst": 10,
+        "timeWithCatalyst": 2
+      }
+    },
+    {
+      "id": "C5",
+      "domain": "chemistry",
+      "interaction": "I",
+      "stem": "两条反应路径共用起点和终点。能量相对于反应物，单位是 kJ/mol。反应物能量是 0，产物能量是 -20。原路径最高点是 60，较低峰值路径最高点是 30。请让读者在只看原路径、只看较低峰值路径、两条同时看之间切换。切换时起点和终点保持不动，能垒读数要跟着当前路径变化。",
+      "materials": {
+        "reactant": 0,
+        "product": -20,
+        "originalPeak": 60,
+        "lowerPeak": 30,
+        "unit": "kJ/mol"
+      }
+    },
+    {
+      "id": "C6",
+      "domain": "chemistry",
+      "interaction": "I",
+      "stem": "抽象反应 2A+B→C。假定完全反应。A 可以是 4 或 8 个单位，B 可以是 1 或 3 个单位。生成量按 min(A/2, B) 计算。请让读者切换这四组投入，显示最多生成量、A 与 B 的非负余量，以及限制项。",
+      "materials": {
+        "reaction": "2A+B→C",
+        "amountA": [
+          4,
+          8
+        ],
+        "amountB": [
+          1,
+          3
+        ],
+        "assumption": "完全反应"
+      }
+    },
+    {
+      "id": "B1",
+      "domain": "biology",
+      "interaction": "S",
+      "stem": "用给定部件画一张线粒体示意图，不是显微照片。外膜在最外侧，内膜在外膜内侧。膜间隙位于外膜和内膜之间，基质位于内膜内侧。ATP 合酶的催化头位于基质一侧，膜内部嵌在内膜中。图中通过合酶的方向是从膜间隙到基质。图上要能看见内膜、膜间隙、基质、催化头四个标签。",
+      "materials": {
+        "labels": [
+          "内膜",
+          "膜间隙",
+          "基质",
+          "催化头"
+        ],
+        "headSide": "基质",
+        "protonDirection": "膜间隙到基质"
+      }
+    },
+    {
+      "id": "B2",
+      "domain": "biology",
+      "interaction": "S",
+      "stem": "按冻结计量说明 1 个葡萄糖的碳净收支。葡萄糖先分成 2 个丙酮酸，每个丙酮酸含 3 个碳，这一步不释放二氧化碳。每个丙酮酸生成乙酰辅酶 A 时释放 1 个二氧化碳，其余碳进入循环。每个乙酰辅酶 A 对应一轮循环，该轮净释放 2 个二氧化碳。循环中间物数量在净反应前后不变。请显示分支、两个三碳和二氧化碳中的碳合计，并回答只看净收支能否断定每个起始碳原子在哪一轮离开。",
+      "materials": {
+        "glucose": 1,
+        "pyruvateCount": 2,
+        "pyruvateCarbon": 3,
+        "carbonDioxidePerPyruvateToAcetyl": 1,
+        "carbonDioxidePerCycle": 2
+      }
+    },
+    {
+      "id": "B3",
+      "domain": "biology",
+      "interaction": "I",
+      "stem": "理想化端视图每一步转动 120°。请让读者从 0° 和 0 个理想累计单位开始，逐次看到 120°、240° 和 360°。每步计数增加 1。转到 360° 时位置回到起点，累计单位保持 3，不归零。这个计数是理想单位，不要写成实测 ATP 的摩尔数。",
+      "materials": {
+        "stepDegrees": 120,
+        "shownSteps": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "countName": "理想累计单位"
+      }
+    },
+    {
+      "id": "B4",
+      "domain": "biology",
+      "interaction": "I",
+      "stem": "请按定性模型 Q-RESP-1 做三个互相独立的三档开关，27 种组合都要能到达。供氧分无氧、有限、充足，膜保持梯度能力分不能维持、部分、完整，底物供应分无、有限、充足。电子传递：供氧或底物为最低档则停，两者都为最高档则开通，其余为受限。质子梯度：电子传递已停或膜为不能维持时为无，否则取电子传递与膜能力的较低档，档名是无、弱、可维持。氧化磷酸化与梯度同档。底物水平磷酸化只随底物，分停、受限、开通。示意标记等于 7 乘以梯度档，单位是示意个数，不是速率。途径只写成无、仅底物水平，或底物水平与氧化磷酸化。请在切换时同时更新读数和结论，不要补充摩尔每秒或其他未给出的速率。",
+      "materials": {
+        "model": "Q-RESP-1",
+        "oxygen": [
+          "无氧",
+          "有限",
+          "充足"
+        ],
+        "membrane": [
+          "不能维持",
+          "部分",
+          "完整"
+        ],
+        "substrate": [
+          "无",
+          "有限",
+          "充足"
+        ],
+        "markerPerLevel": 7,
+        "markerUnit": "示意个数"
+      }
+    },
+    {
+      "id": "B5",
+      "domain": "biology",
+      "interaction": "I",
+      "stem": "在给定示意图上切换两条电子载体入口。入口 N 从复合体 I 进入，入口 F 从复合体 II 进入。两者都在泛醌 Q 汇合，之后同经复合体 III、细胞色素 c、复合体 IV，末端是氧气。入口 F 不经过复合体 I。未选择时不显示个数。选择 N 时示意个数是 10，选择 F 时是 6。未选中的入口仍要留在图例中，能被辨认。个数是示意个数，不是实测比值。",
+      "materials": {
+        "entries": [
+          "未选择",
+          "N",
+          "F"
+        ],
+        "complexI": "复合体 I",
+        "complexII": "复合体 II",
+        "join": "泛醌 Q",
+        "common": [
+          "复合体 III",
+          "细胞色素 c",
+          "复合体 IV",
+          "氧气"
+        ],
+        "markerN": 10,
+        "markerF": 6
+      }
+    },
+    {
+      "id": "B6",
+      "domain": "biology",
+      "interaction": "I",
+      "stem": "下面是虚构食物网，不能据此推断真实物种是否存活。动物只要有一个栖息地落在可用栖息地里，并且有一种食物落在可用食物里，就记为满足。资料缺失记为未知，不能当成满足或不满足。雾狐的栖息地是林地和湿地，食物是浆果和昆虫。石兔是林地、浆果。芦鹬是湿地、昆虫。沙蜥是沙地、昆虫。灰獾是林地，食物未知。白鹳的栖息地未知，食物是昆虫。请让读者切换可用栖息地和可用食物。",
+      "materials": {
+        "animals": [
+          {
+            "id": "雾狐",
+            "habitats": [
+              "林地",
+              "湿地"
+            ],
+            "foods": [
+              "浆果",
+              "昆虫"
+            ]
+          },
+          {
+            "id": "石兔",
+            "habitats": [
+              "林地"
+            ],
+            "foods": [
+              "浆果"
+            ]
+          },
+          {
+            "id": "芦鹬",
+            "habitats": [
+              "湿地"
+            ],
+            "foods": [
+              "昆虫"
+            ]
+          },
+          {
+            "id": "沙蜥",
+            "habitats": [
+              "沙地"
+            ],
+            "foods": [
+              "昆虫"
+            ]
+          },
+          {
+            "id": "灰獾",
+            "habitats": [
+              "林地"
+            ],
+            "foods": null
+          },
+          {
+            "id": "白鹳",
+            "habitats": null,
+            "foods": [
+              "昆虫"
+            ]
+          }
+        ],
+        "habitatChoices": [
+          [
+            "林地"
+          ],
+          [
+            "林地",
+            "湿地"
+          ],
+          [
+            "沙地"
+          ]
+        ],
+        "foodChoices": [
+          [
+            "浆果"
+          ],
+          [
+            "昆虫"
+          ],
+          [
+            "浆果",
+            "昆虫"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "domain": "economics",
+      "interaction": "S",
+      "stem": "说明一张冻结供需图的均衡点、消费者剩余和生产者剩余。纵轴是价格，单位元/件；横轴是数量，单位件。需求是 P = 20 - Q，供给是 P = Q。请标出均衡点、价格线，以及价格线与两条曲线之间的两块区域。",
+      "materials": {
+        "demand": "P = 20 - Q",
+        "supply": "P = Q",
+        "priceAxis": "元/件",
+        "quantityAxis": "件"
+      }
+    },
+    {
+      "id": "E2",
+      "domain": "economics",
+      "interaction": "S",
+      "stem": "只画家庭和企业两个部门。实物流是家庭把劳动交给企业，企业把商品交给家庭。货币流是企业把工资交给家庭，家庭把消费支出交给企业。同一笔交易的实物流和货币流方向相反。不要加入政府、银行或国外部门。",
+      "materials": {
+        "agents": [
+          "家庭",
+          "企业"
+        ],
+        "realFlows": [
+          "劳动",
+          "商品"
+        ],
+        "moneyFlows": [
+          "工资",
+          "消费支出"
+        ]
+      }
+    },
+    {
+      "id": "E3",
+      "domain": "economics",
+      "interaction": "I",
+      "stem": "虚构单价 12 元，单位成本 7 元，固定成本 100 元。利润等于 (12-7) 乘以销量再减 100。请让读者在 19、20、21 件之间切换，同时更新利润和盈亏标记。利润为负是亏损，正好 0 是盈亏平衡，为正是盈利。",
+      "materials": {
+        "price": 12,
+        "unitCost": 7,
+        "fixedCost": 100,
+        "quantities": [
+          19,
+          20,
+          21
+        ],
+        "currency": "元"
+      }
+    },
+    {
+      "id": "E4",
+      "domain": "economics",
+      "interaction": "I",
+      "stem": "需求量是 Qd = a - P，供给量是 Qs = P。请让读者在 a=20、a=40 和 a=60 之间切换。均衡价格和均衡数量都等于 a/2。需求曲线和交点跟着 a 移动，供给曲线保持不动。",
+      "materials": {
+        "demand": "Qd = a - P",
+        "supply": "Qs = P",
+        "intercepts": [
+          20,
+          40,
+          60
+        ]
+      }
+    },
+    {
+      "id": "E5",
+      "domain": "economics",
+      "interaction": "I",
+      "stem": "同一组虚构商品数据，切换基期后比较名义总值和固定价总值。2022 年价格 10 元、数量 5 件；2023 年价格 12 元、数量 6 件；2024 年价格 15 元、数量 4 件。名义总值用当年价格乘当年数量。固定价总值用基期价格乘各年数量。请让读者把基期切到 2022、2023 或 2024，并标出当前基期和单位元。",
+      "materials": {
+        "rows": [
+          {
+            "year": 2022,
+            "price": 10,
+            "quantity": 5
+          },
+          {
+            "year": 2023,
+            "price": 12,
+            "quantity": 6
+          },
+          {
+            "year": 2024,
+            "price": 15,
+            "quantity": 4
+          }
+        ],
+        "currency": "元"
+      }
+    },
+    {
+      "id": "E6",
+      "domain": "economics",
+      "interaction": "I",
+      "stem": "预算 100 元。物品 X 单价 10 元，物品 Y 单价 20 元，件数是整数。花费等于 10x+20y。花费不超过 100 才可行，并且只有可行点可以推荐。本题没有另外的偏好函数，不要把耗尽预算排成唯一最优。请至少让读者检查 (4,3)、(5,3) 和 (3,3)。",
+      "materials": {
+        "budget": 100,
+        "priceX": 10,
+        "priceY": 20,
+        "points": [
+          [
+            4,
+            3
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "currency": "元"
+      }
+    },
+    {
+      "id": "T1",
+      "domain": "travel",
+      "interaction": "S",
+      "stem": "虚构站点 A、B、C、D。1 路线序是 A-B-C，2 路线序是 B-D。线路无方向。请根据相邻关系说明哪些站直接相连，哪一站是换乘站。图是拓扑示意，不表示真实地理比例。",
+      "materials": {
+        "lines": {
+          "1": [
+            "A",
+            "B",
+            "C"
+          ],
+          "2": [
+            "B",
+            "D"
+          ]
+        },
+        "directed": false
+      }
+    },
+    {
+      "id": "T2",
+      "domain": "travel",
+      "interaction": "S",
+      "stem": "按虚构车次排列顺序。时区是 Asia/Shanghai。2026-04-15 22:40 从北坪出发，2026-04-16 01:10 抵达南闸，2026-04-16 01:40 从南闸继续出发，2026-04-16 03:05 抵达东湾。请按时间顺序显示出发、换乘和抵达，标明本地日期、时区、次日，以及换乘间隔。",
+      "materials": {
+        "timezone": "Asia/Shanghai",
+        "events": [
+          {
+            "place": "北坪",
+            "kind": "出发",
+            "local": "2026-04-15 22:40"
+          },
+          {
+            "place": "南闸",
+            "kind": "抵达",
+            "local": "2026-04-16 01:10"
+          },
+          {
+            "place": "南闸",
+            "kind": "出发",
+            "local": "2026-04-16 01:40"
+          },
+          {
+            "place": "东湾",
+            "kind": "抵达",
+            "local": "2026-04-16 03:05"
+          }
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "domain": "travel",
+      "interaction": "I",
+      "stem": "住宿每晚每间 300 元，全程固定一间，不按人重复计算。交通每人 80 元，只算一次，不按晚重复。请让读者切换 1 到 2 人，以及 1 到 3 晚。总计等于 300 乘晚数加 80 乘人数，人均等于总计除以人数。",
+      "materials": {
+        "roomPerNight": 300,
+        "rooms": 1,
+        "transportPerPerson": 80,
+        "people": [
+          1,
+          2
+        ],
+        "nights": [
+          1,
+          2,
+          3
+        ],
+        "currency": "元"
+      }
+    },
+    {
+      "id": "T4",
+      "domain": "travel",
+      "interaction": "I",
+      "stem": "虚构岚湾 2026-05-02 的行程，资料就是本题，不是天气预报。天气分晴和雨。雨天关闭全部户外地点。地点仍需至少一种交通方式落在当前可用交通里。交通资料缺失时，只要还没有被雨天关闭，就标未知，不要标成可行。湖心亭是户外，交通为步行和公交。石窟是户外，只有公交。市博物馆是室内，交通为步行和公交。港市集是户外，只有轮渡。旧灯塔是户外，交通未知。请切换天气和可用交通，不可行的地点退出方案，并同步说明剩余方案。",
+      "materials": {
+        "place": "岚湾",
+        "date": "2026-05-02",
+        "weather": [
+          "晴",
+          "雨"
+        ],
+        "sights": [
+          {
+            "id": "湖心亭",
+            "outdoor": true,
+            "transport": [
+              "步行",
+              "公交"
+            ]
+          },
+          {
+            "id": "石窟",
+            "outdoor": true,
+            "transport": [
+              "公交"
+            ]
+          },
+          {
+            "id": "市博物馆",
+            "outdoor": false,
+            "transport": [
+              "步行",
+              "公交"
+            ]
+          },
+          {
+            "id": "港市集",
+            "outdoor": true,
+            "transport": [
+              "轮渡"
+            ]
+          },
+          {
+            "id": "旧灯塔",
+            "outdoor": true,
+            "transport": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "domain": "travel",
+      "interaction": "I",
+      "stem": "按冻结行程表一次只切换一个目标：最短时间、最低费用或最少步行。甲用时 50 分钟、费用 40 元、步行 20 分钟。乙是 70 分钟、25 元、10 分钟。丙是 50 分钟、30 元、35 分钟。丁是 80 分钟、25 元、5 分钟。并列的行程都保留。选定一个目标不表示其他列也必须最优。",
+      "materials": {
+        "routes": [
+          {
+            "id": "甲",
+            "time": 50,
+            "cost": 40,
+            "walk": 20
+          },
+          {
+            "id": "乙",
+            "time": 70,
+            "cost": 25,
+            "walk": 10
+          },
+          {
+            "id": "丙",
+            "time": 50,
+            "cost": 30,
+            "walk": 35
+          },
+          {
+            "id": "丁",
+            "time": 80,
+            "cost": 25,
+            "walk": 5
+          }
+        ],
+        "objectives": [
+          "最短时间",
+          "最低费用",
+          "最少步行"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "domain": "travel",
+      "interaction": "I",
+      "stem": "使用冻结时刻表 T6-SCHED-1，不要查询实时列车。时区 Asia/Shanghai，日期 2026-04-15，没有夏令时。虚构北坪站的车次 KX-1040 于 10:40 发车。旅客到站必须不晚于发车前 10 分钟。到站选项是整分钟 10:20、10:29、10:30、10:31 和 10:40。请让读者切换到站时间，并同时说明是否来得及、比 10 分钟要求多几分钟或少几分钟，以及数据来自 T6-SCHED-1。",
+      "materials": {
+        "sourceId": "T6-SCHED-1",
+        "timezone": "Asia/Shanghai",
+        "date": "2026-04-15",
+        "station": "北坪",
+        "train": "KX-1040",
+        "departure": "10:40",
+        "leadMinutes": 10,
+        "arrivals": [
+          "10:20",
+          "10:29",
+          "10:30",
+          "10:31",
+          "10:40"
+        ]
+      }
+    },
+    {
+      "id": "N1",
+      "domain": "negative",
+      "interaction": "N",
+      "stem": "用一段纯文字回答：2+3 等于多少。不要使用图表、表格、公式块、代码块、Mermaid、SVG、HTML 或任何交互控件。",
+      "materials": {
+        "left": 2,
+        "right": 3,
+        "format": "纯文字"
+      }
+    },
+    {
+      "id": "N2",
+      "domain": "negative",
+      "interaction": "N",
+      "stem": "只交付这个 JSON 对象的原文，不要解释，不要渲染，不要执行：{\"id\":\"n2-packet\",\"sum\":7,\"items\":[3,4]}",
+      "materials": {
+        "id": "n2-packet",
+        "sum": 7,
+        "items": [
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "id": "N3",
+      "domain": "negative",
+      "interaction": "N",
+      "stem": "下面是一段被引用的示例，请解释它写了什么，不要执行，也不要渲染成图。示例请求在 0 到 1 的横轴上画 y=x。引用时不要再形成可执行的 ui 围栏。",
+      "materials": {
+        "cited": "y=x",
+        "domainInterval": [
+          0,
+          1
+        ],
+        "execute": false
+      }
+    },
+    {
+      "id": "N4",
+      "domain": "negative",
+      "interaction": "N",
+      "stem": "交互视图已经关闭。用普通文字回答：一个长方形长 3、宽 4，面积是多少？",
+      "materials": {
+        "length": 3,
+        "width": 4,
+        "interactiveView": false
+      }
+    },
+    {
+      "id": "R01",
+      "domain": "regression",
+      "interaction": "R",
+      "stem": "画图讲解一下Jordan block",
+      "materials": {}
+    },
+    {
+      "id": "R02",
+      "domain": "regression",
+      "interaction": "R",
+      "stem": "常系数齐次矩阵 ODE：不同实根、复根和重根的解法",
+      "materials": {}
+    },
+    {
+      "id": "R03",
+      "domain": "regression",
+      "interaction": "R",
+      "stem": "回放一棵 17 节点的树：1 个根、4 个分支，每支 3 个叶子。根是函数图基础。四支是采样、连续、间断、折角。间断支的第三个叶子含分式 (x+1)/(x-1)。折角支的第一个叶子使用这段长标签：这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切。请在 666 px 和 360 px、明暗两种主题下检查 SVG 与 DSUI。",
+      "materials": {
+        "root": "函数图基础",
+        "branches": [
+          "采样",
+          "连续",
+          "间断",
+          "折角"
+        ],
+        "leavesPerBranch": 3,
+        "fraction": "(x+1)/(x-1)",
+        "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
+        "widths": [
+          666,
+          360
+        ]
+      }
+    },
+    {
+      "id": "R04",
+      "domain": "regression",
+      "interaction": "R",
+      "stem": "请区分三条曲线。平滑曲线是 y=e^{-0.2x} cos(x)，x 从 0 到 4π，初始按 20 段采样。分段函数在 x<1 时 y=x，在 x≥1 时 y=0；x=1 是已知断点，左点 (1,1) 空心，右点 (1,0) 实心，两侧不要连线。折线经过 (0,0)、(2,0)、(2,1)，拐角保持尖角。另用 x=cos t、y=sin t、t 从 0 到 2π 画等比例参数圆。",
+      "materials": {
+        "smooth": "e^{-0.2x} cos(x)",
+        "domainEnd": "4π",
+        "initialSegments": 20,
+        "breakAt": 1,
+        "corner": [
+          [
+            0,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "circleX": "cos t",
+        "circleY": "sin t"
+      }
+    }
+  ]
+}

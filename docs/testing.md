@@ -35,6 +35,7 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 | `test/custom-instructions.test.js` | 默认值、`enabledAt` 持久化、格式化、全量/仅新对话的提示词拼接 |
 | `test/generative-ui.test.js` | 开关默认与持久化、提示词拼接、代码块分类、CSP 与沙箱基线、Runner 文档、DSUI 脚本、流式 SVG |
 | `test/hybrid-visual.test.js` | 原位矩阵提交、卡片校验与局部降级、格式排除、矩阵 ODE 混排、公式流程与分支 |
+| `test/intelligent-ui-bank.test.js` | T01 题库的边界复算、编号完整性，以及模型包不含评分列 |
 | `test/math-normalize.test.js` | 多行/单行块级公式、列表与引用容器、代码块保护、转义、流式未闭合 |
 | `test/python-sandbox.test.js` | 开关与持久化、工具定义与提示词、结果格式化、`tool_use` 流式解析、`input_json_delta` |
 | `test/sandbox.test.js` | 无运行时拒绝执行、Seatbelt 配置、真实科学计算、文件/网络隔离、Windows Job Object、超时/取消/输出上限 |
@@ -108,6 +109,16 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 
 - Apple Silicon macOS 和 Windows 的计算验收各从没有受管 Python 的 DSH Desktop 测试配置安装候选包，打开 GPTChat 并等待自动准备，再通过一轮实际对话触发 SymPy 计算。
 - 检查隔离不可用时宿主拒绝执行，且不回退系统 Python。
+
+## Intelligent UI 题库
+
+3.0.0 候选的冻结题面、真值和模型可见题干在 [eval/intelligent-ui-t01](eval/intelligent-ui-t01/README.md)。隐藏题不在仓库内，仓库只保留类别和 SHA-256。
+
+```bash
+node --test test/intelligent-ui-bank.test.js
+```
+
+这个测试只复算题库。它不向模型发请求；通过也不表示跨学科生成或 P0 已验收。
 
 ## 维护规则
 

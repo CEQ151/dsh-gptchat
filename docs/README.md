@@ -22,6 +22,7 @@
 | [product.md](product.md) | 产品 / 开发 | 产品定位、能力分层、非目标、官方网页版对齐原则 |
 | [architecture.md](architecture.md) | 开发 | 宿主/前端/补丁/存储/导入/同步/Python/转发链路 |
 | [testing.md](testing.md) | 开发 / 测试 | 自动化测试、CI、系统自检、人工 gate |
+| [eval/intelligent-ui-t01/README.md](eval/intelligent-ui-t01/README.md) | 评测 | 3.0.0 Intelligent UI 冻结题库、真值与隐藏题摘要 |
 | [release.md](release.md) | 维护者 | 版本策略、发布前门槛、发布步骤 |
 
 ## 历史归档
