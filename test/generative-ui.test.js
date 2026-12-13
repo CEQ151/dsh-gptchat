@@ -475,3 +475,128 @@ test('纯 JS 写法的 ui 块自动包裹 <script> 执行，不渲染为纯文�
   })
   assert.ok(doc.includes('<div id="dsui-root">\n<script>\n' + pureJs))
 })
+
+// Record the actual runtime's Canvas paths. Browser QA separately checks pixel output.
+function drawingHarness(width = 640) {
+  const strokes = []
+  let line
+  const ctx = new Proxy({
+    beginPath() { line = [] },
+    moveTo(x, y) { line.push([x, y]) },
+    lineTo(x, y) { line.push([x, y]) },
+    stroke() { strokes.push({ color: this.strokeStyle, points: line }) },
+  }, { get: (obj, key) => obj[key] ?? (() => {}) })
+  const canvas = { style: {}, getContext: () => ctx }
+  const make = () => ({
+    children: [], style: {}, classList: { contains: () => true }, nodeType: 1,
+    setAttribute() {}, appendChild(el) { this.children.push(el) },
+    replaceChildren(...els) { this.children = els },
+    querySelector(sel) { return sel.startsWith('canvas') ? canvas : null },
+    querySelectorAll() { return [] },
+  })
+  const stage = { ...make(), clientWidth: width }
+  const card = { querySelector: sel => sel.includes('stage') ? stage : make() }
+  const doc = { createElement: make, getElementById: () => ({ querySelector: () => card }) }
+  const window = { DSUI: { isDark: () => false, onThemeChange() {}, resize() {} } }
+  new Function('window', 'document', runner.DSUI_RUNTIME_SCRIPT)(window, doc)
+  return { stage, DSUI: window.DSUI, primary: () => strokes.filter(s => s.color === '#2478a8').map(s => s.points) }
+}
+
+test('绘图提示中的 plot 与 lab 实例可执行，图例使用与 SVG 一致的主体色', () => {
+  const { DSUI, primary } = drawingHarness()
+  const prompt = genUi.GENERATIVE_UI_RENDERING_PROMPT
+  const plot = prompt.match(/DSUI\.plot\(\{[^\n]+?\}\)/u)[0]
+  new Function('DSUI', plot)(DSUI)
+  assert.ok(primary()[0].length > 360)
+  const lab = prompt.match(/DSUI\.lab\(\{[^\n]+?\}\)\}\)/u)[0]
+  let spec
+  new Function('DSUI', lab)({ lab: input => { spec = input } })
+  const view = spec.render({ k: 2 })
+  assert.equal(view.plot.curves[0].fn(0.25), 0.5)
+  assert.equal(view.readout[0].value, 2)
+  DSUI.plot(view.plot)
+  assert.ok(primary().length >= 2)
+  for (const dark of [false, true]) {
+    const xml = decodeURIComponent(runner.buildSvgDataUri('<svg></svg>', dark))
+    assert.ok(xml.includes('--ui-primary:' + (dark ? '#74c5f5' : '#2478a8')))
+  }
+})
+
+test('低采样阻尼振荡按像素细分，非有限值、跳变与显式断点不跨段连线', () => {
+  const { DSUI, primary } = drawingHarness()
+  const fn = x => Math.exp(-x / 8) * Math.cos(Math.PI * x)
+  DSUI.plot({ x: [0, 10], y: [-1.2, 1.2], height: 290, curves: [{ fn, steps: 20 }] })
+  const line = primary()[0]
+  assert.ok(line.length > 21)
+  let error = 0
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = line[i - 1], [c, d] = line[i]
+    for (let j = 0; j <= 10; j++) {
+      const t = j / 10
+      const x = (a + (c - a) * t - 46) * 10 / 574
+      error = Math.max(error, Math.abs(b + (d - b) * t - (140 - 100 * fn(x))))
+    }
+  }
+  assert.ok(error < 0.5, '最大抽样误差 ' + error)
+  for (const curve of [
+    { fn: x => x < 2 ? 1 : 3 },
+    { fn: x => x === 2 ? NaN : x },
+    { fn: x => x, breaks: [2] },
+  ]) {
+    const h = drawingHarness()
+    h.DSUI.plot({ x: [0, 4], y: [0, 4], curves: [{ ...curve, steps: 40 }] })
+    assert.equal(h.primary().length, 2)
+    for (const path of h.primary()) assert.ok(path.every(([x]) => x <= 333) || path.every(([x]) => x >= 333))
+  }
+})
+
+test('多个断点落在同一采样区间时保留两侧分支，不取断点处的值', () => {
+  const h = drawingHarness()
+  const fn = x => x <= 1 ? 1 : x <= 1.25 ? 2 : 3
+  h.DSUI.plot({ x: [0, 4], y: [0, 4], curves: [{ fn, steps: 2, breaks: [1.25, 1, 1] }] })
+  assert.equal(h.primary().length, 3)
+  const [left, middle, right] = h.primary()
+  for (const branch of [left, middle, right]) {
+    assert.ok(branch.length >= 2)
+    assert.ok(branch.every(p => p[1] === branch[0][1]))
+  }
+  assert.ok(Math.abs(left.at(-1)[0] - middle[0][0]) < 0.01)
+  assert.ok(Math.abs(middle.at(-1)[0] - right[0][0]) < 0.01)
+})
+
+test('参数圆等比例，普通函数保持独立坐标范围', () => {
+  for (const equal of [undefined, false]) {
+    const h = drawingHarness()
+    h.DSUI.plot({ x: [-2, 2], y: [-2, 2], equal, curves: [{ parametric: t => [Math.cos(t), Math.sin(t)] }] })
+    const extent = i => {
+      const values = h.primary()[0].map(p => p[i])
+      return Math.max(...values) - Math.min(...values)
+    }
+    assert.equal(Math.abs(extent(0) - extent(1)) < 0.1, equal !== false)
+  }
+})
+
+test('树图在窄屏保留所有节点与公式，图元组可复用且不修改源数据', () => {
+  const { stage, DSUI } = drawingHarness(334)
+  const nodes = [{ id: 'root', label: '电磁学' }], edges = []
+  for (let i = 0; i < 4; i++) {
+    const id = 'branch' + i
+    nodes.push({ id })
+    edges.push({ from: 'root', to: id })
+    for (let j = 0; j < 3; j++) {
+      nodes.push({ id: id + j, label: '有较长名称的叶节点', eq: 'x^2' })
+      edges.push({ from: id, to: id + j })
+    }
+  }
+  DSUI.diagram({ layout: 'tree', nodes, edges })
+  function count(el, cls) {
+    return Number(el.className === cls) + el.children.reduce((n, child) => n + count(child, cls), 0)
+  }
+  assert.equal(count(stage, 'tree-node'), 17)
+  assert.equal(count(stage, 'math'), 12)
+  const wheel = Object.freeze({ type: 'circle', cx: 0, cy: 0, r: 57, role: 'structure' })
+  DSUI.diagram({ shapes: [80, 280].map(x => ({ type: 'group', translate: [x, 153], shapes: [wheel] })) })
+  assert.equal(stage.innerHTML.match(/<circle /gu).length, 2)
+  assert.match(stage.innerHTML, /translate\(280 153\)/u)
+  assert.match(stage.innerHTML, /stroke="#182334"/u)
+})

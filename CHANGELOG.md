@@ -4,6 +4,9 @@ All notable changes to **GPTChat (`dsh-gptchat`)** are documented in this file.
 
 ## 未发布 — 2.0.1 候选
 
+- Intelligent UI 的函数图会按屏幕投影误差细分采样，可标记断点和空心端点。纯参数图默认等比例，光路图可保留尖角。
+- 宽知识树和带公式的树可以自动换成分栏或纵向排列，节点支持 KaTeX。SVG 与 DSUI 共享明暗主题配色，插图支持复用成组图元。
+- 同步更新普通绘图、分段出图和精修的默认绘图接口说明。已保存的自定义提示词不会被覆盖。
 - 适配 DSH 0.3.0-rc.1 的统一 DeepSeek 授权和 HTTP 身份校验，保留旧宿主接口回退。
 - 账号退出时中止在途 DeepSeek 请求；HTTP 401 交由宿主使凭据失效。
 - 会话导入优先读取宿主查询服务，避免启用 SQLite 后继续读取过时的 JSONL 文件。

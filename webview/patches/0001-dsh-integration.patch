@@ -11738,10 +11738,10 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..5937d24
+index 0000000..4ff2573
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,196 @@
 +import { VISUAL_CARD_PROMPT } from '../markdown/visualCard.js'
 +
 +/**
@@ -11827,13 +11827,14 @@ index 0000000..5937d24
 +  '【Intelligent UI 选型】',
 +  '依据想呈现的关系选格式。文字规则和图形摆放遵循首要输出策略：',
 +  '1. 解法选择、数学流程或分支合流 → ```dsh-visual 的 flow，节点用 KaTeX 公式。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
-+  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
-+  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
-+  '4. 需要动态交互的拓扑或算法图 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
-+  '5. 精确的静态链条、箭头或几何布局可用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
++  '2. 几何/物理 → ```ui，DSUI.scene({title?,eq?,x?,y?,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points}],curves?:[{points,role?,smooth?,arrow?:"mid"|"end",label?}],segments?:[[p,q,label?,color?,dashed?]],vectors?:[[p,q,label?,color?,width?,dashed?]],angles?:[[顶点,p,q,label?,color?,right?]],points?:[[p,"dot"|"out"|"in"|"plus"|"minus",label?,sub?,color?]],circles?:[{center:p,r,normal?,color?,label?}],legend?:[{symbol,color,text}]})。光路/折角用 segments 或 smooth:false，线段对象用 {from:p,to:q}。',
++  '3. 函数 → ```ui，DSUI.plot({x:[0,10],y:[-1,1],curves:[{fn:x=>Math.sin(x),role:"primary"}]})。传函数，勿手拟折线。参数曲线用 {parametric:t=>[Math.cos(t),Math.sin(t)],t:[0,2*Math.PI]}，纯参数图默认等比例。跳点/极点分域，域外返回 NaN，或在曲线填 breaks:[断点]（fn 用 x，parametric 用 t）。空心端点用 plot.points:[{x,y,open:true}]，实心省略 open。',
++  '4. 知识树 → ```ui，DSUI.diagram({layout:"tree",nodes:[{id,label,sub?,eq?}],edges:[{from,to}]})，id 唯一且为字符串，单根，每子节点一父，不填坐标。一般拓扑可用 flow-h/flow-v。插图可用 DSUI.diagram({width,height,shapes})，图元按层叠放：{type:"line",from,to}、{type:"circle",cx,cy,r}、{type:"path",d}、{type:"group",translate:[x,y],rotate:角度,scale:倍数,shapes}。',
++  '5. 静态插图/箭头链 → ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
 +  '',
 +  '【```ui 精准铁律（免 HTML/CSS/`<script>`，直写合法 ES6，循环先外部 `push`）】',
-+  '- 色板：`accent,teal,amber,danger,success,purple,text,wire,muted,axis`。',
++  '- 交互用 DSUI.lab({controls:{k:[1,0,2,0.1]},render:s=>({plot:{x:[0,1],y:[0,2],curves:[{fn:x=>s.k*x}]},readout:[{label:"k",value:s.k}]})})。plot/scene/diagram 三选一；控件 [初值,最小,最大,步长,单位?,名称?]，lab 可传 eq、play。或 DSUI.controls(params,onChange) + DSUI.readout([{eq}])。无 DSUI.render。',
++  '- scene/plot/diagram 支持 (spec) 或 (容器,spec)，eq 用 String.raw`LaTeX`。shapes 图元与 curves 曲线的 role 可用 primary(主体)/structure(结构)/reference(参考虚线)/highlight(重点)，SVG 对应 var(--ui-primary) 等。color 可用 accent,teal,amber,danger,success,purple,text,wire,muted,axis。',
 +  '- 能 2D 不 3D：单段电流元/受力/折射直接用 2D `[x,y]`（出纸=`"out"` ⊙，入纸=`"in"` ⊗）；仅真立体（载流圆环、球柱坐标、螺线管）用 3D `[x,y,z]`+`axes3d`，严禁 2D 手估椭圆；3D 点尽量落在坐标轴或坐标平面，避开正对镜头视线，已画 3D 矢量时不叠画 `"out"`。',
 +  '- 零错位：关键点先存常量（如 `const O=[0,0],P=[2.2,2]`）并全图复用；同一矢量只在 `vectors` 画一次，不与 `segments` 重复，不重复标同一物理量，纵横比约 4:3~16:10。',
 +  '- 交互与动画：坐标原点、轴范围、投影视角和画布尺寸必须独立于滑块状态。2D/函数图设固定 x/y 范围，3D 的 axes3d 各轴范围覆盖控件全部取值；自行绘制时使用固定 viewBox、投影和容器尺寸。提前为最宽读数、公式和标签留空间，状态更新只改动运动对象。',
@@ -12297,10 +12298,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..d594c98
+index 0000000..3fadf6e
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,847 @@
+@@ -0,0 +1,858 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12478,8 +12479,8 @@ index 0000000..d594c98
 +  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
 +  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
 +  '   - 步骤/条件分支/合流 → ```dsh-visual flow，使用 KaTeX 字段排版。仅用户点名 Mermaid，或图需要时序、循环和跨层连线时使用 ```mermaid，含括号和公式等标点的节点或边标签须加双引号；',
-+  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
-+  '3. 需要连续滑块或复杂动态交互时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
++  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor 或 var(--ui-primary) 等主题变量，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
++  '3. 函数图、复杂知识树、连续滑块或复杂动态交互需要 ui 时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
 +  '4. 仅在正文放了原位槽位时，才在正文末尾附下列严格合法的 JSON 交接块（ID 与槽位一一对应，items 至少 1 项）；若本轮已全部原位交付且没有原位槽位，严禁输出 DS_VISUAL_SPEC 块或空 items: []。本轮不写 ui 代码；已直接交付的图不列入清单。JSON 字符串内禁止未转义的反斜杠（符号请直接写 Unicode 如 μ₀、θ、dℓ、≠，避免写原始 \\mu 等）：',
 +  `${VISUAL_SPEC_START}`,
 +  '{"version":1,"items":[{"id":"scene-1","kind":"ui","title":"标题","goal":"核心关系","facts":["与正文严格一致的方向/坐标/公式约束"],"coords":"可选","variables":["可选"],"params":{"可选":"初值/范围"}}]}',
@@ -12714,6 +12715,8 @@ index 0000000..d594c98
 +  const wantsMermaid = /(?:时序图|状态机|sequence diagram|mermaid)/iu.test(question)
 +  // 普通公式流程由正文直接交付。无图规时不重试成另一种渲染格式。
 +  if (!wantsMermaid && !wantsInteractive && /(?:流程图|流程|路线图|flowchart)/iu.test(question)) return null
++  const tree = /(?:知识树|树形|思维导图|mind map)/iu.test(question)
++  const plot = /(?:函数图|函数曲线|参数曲线|函数的图|\bplot\b)/iu.test(question)
 +  const items: VisualSpecItem[] = []
 +  if (wantsMermaid) {
 +    items.push({
@@ -12722,6 +12725,15 @@ index 0000000..d594c98
 +      title: '结构流程图',
 +      goal: '可视化文字解答中的关键步骤与逻辑关系',
 +      facts: ['严格遵循已完成文字解答中的步骤顺序与术语'],
++    })
++  } else if (tree || plot) {
++    items.push({
++      id: 'fallback-scene-1',
++      kind: 'ui',
++      title: tree ? '层级关系' : '函数图像',
++      goal: tree ? '用 DSUI.diagram 的 tree 布局，节点使用唯一字符串 id'
++        : '用 DSUI.plot 的 fn 或 parametric 绘制，已知间断点使用 breaks',
++      facts: ['严格遵循已完成文字解答中的关系、数值与条件'],
 +    })
 +  } else {
 +    items.push({
@@ -18093,10 +18105,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..8a4dfbc
+index 0000000..dbad19e
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,3654 @@
+@@ -0,0 +1,3935 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -18230,6 +18242,18 @@ index 0000000..8a4dfbc
 +  return null
 +}
 +
++// Keep these semantic colors shared by SVG data URIs and the isolated DSUI runtime.
++// Legacy named colors remain available to existing widgets.
++const drawingColors = {
++  light: { primary: '#2478a8', structure: '#182334', reference: '#8999ad', highlight: '#c15b18' },
++  dark: { primary: '#74c5f5', structure: '#e5edf7', reference: '#98a9be', highlight: '#ffb36b' },
++}
++
++const drawingVariables = (dark: boolean) =>
++  Object.entries(dark ? drawingColors.dark : drawingColors.light)
++    .map(([role, color]) => '--ui-' + role + ':' + color)
++    .join(';')
++
 +/**
 + * 将 SVG 序列化为可直接挂在 `<img src="data:image/svg+xml;charset=utf-8,...">` 的安全 Data URI：
 + * - 补齐 xmlns，剥离 `<script>` 与内联事件属性；
@@ -18276,7 +18300,7 @@ index 0000000..8a4dfbc
 +  const haloColor = dark ? '#1b1b1c' : '#ffffff'
 +  const themeStyle =
 +    `<style>` +
-+    `svg{${vars};color:${textColor};font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}` +
++    `svg{${vars};${drawingVariables(dark)};stroke-linejoin:round;stroke-linecap:round;color:${textColor};font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}` +
 +    `text{paint-order:stroke fill;stroke:${haloColor};stroke-width:3px;stroke-linejoin:round;}` +
 +    `</style>`
 +
@@ -18364,6 +18388,58 @@ index 0000000..8a4dfbc
 +  font-size: 12.5px;
 +  color: var(--ui-text-muted);
 +}
++.ui-tree { padding: 16px; font-size: 14px; line-height: 1.5; color: var(--ui-text); }
++.ui-tree h3 { font-size: 15px; text-align: center; margin: 0 0 14px; }
++.ui-tree ul { padding: 0; margin: 0; list-style: none; }
++.ui-tree li { min-width: 0; position: relative; }
++.ui-tree .tree-node {
++  min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--ui-bg);
++  border: 1px solid var(--ui-border); font-weight: 550; overflow-wrap: anywhere;
++}
++.ui-tree .tree-root:not(.stacked) li li .tree-node { font-size: 13px; padding-inline: 6px; }
++.ui-tree .tree-node small { display: block; color: var(--ui-text-muted); font-size: 12px; font-weight: 400; }
++.ui-tree .tree-node .math { overflow-x: auto; font-weight: 400; padding-block: 3px; }
++.ui-tree .tree-root { text-align: center; }
++.ui-tree .tree-root > .tree-node { width: fit-content; max-width: 100%; margin: auto; padding-inline: 20px; }
++.ui-tree .tree-root > ul { display: grid; gap: 0 12px; text-align: left; }
++.ui-tree .tree-root > ul > li { padding-top: 24px; }
++.ui-tree .tree-root > ul > li:before {
++  content: ''; position: absolute; top: 0; left: 50%; height: 24px; border-left: 1.5px solid var(--ui-reference);
++}
++.ui-tree .tree-root > ul > li:after {
++  content: ''; position: absolute; top: 11px; left: -6px; right: -6px; border-top: 1.5px solid var(--ui-reference);
++}
++.ui-tree .tree-root > ul > li:first-child:after { left: 50%; }
++.ui-tree .tree-root > ul > li:last-child:after { right: 50%; }
++.ui-tree .tree-root > ul > li:before { top: 11px; height: 13px; }
++.ui-tree .tree-root > ul { position: relative; }
++.ui-tree .tree-root > ul:before {
++  content:''; position:absolute; top:0; height:12px; left:50%; border-left:1.5px solid var(--ui-reference);
++}
++.ui-tree .tree-root li li, .ui-tree .tree-root.stacked li { margin-left: 12px; padding: 9px 0 0 15px; }
++.ui-tree .tree-root li li:before, .ui-tree .tree-root.stacked li:before {
++  content: ''; position: absolute; top: 0; left: 0; height: 100%; border-left: 1px solid var(--ui-reference);
++}
++.ui-tree .tree-root li li:last-child:before, .ui-tree .tree-root.stacked li:last-child:before { height: 28px; }
++.ui-tree .tree-root li li:after, .ui-tree .tree-root.stacked > ul > li:after {
++  content: ''; position: absolute; top: 27px; left: 0; width: 15px; border-top: 1px solid var(--ui-reference);
++}
++.ui-tree .tree-root.stacked > ul:before { display: none; }
++.ui-tree .tree-root.stacked > .tree-node { width: 100%; text-align: left; }
++.ui-stage svg {
++  stroke-linejoin: round;
++}
++.ui-stage .ui-scene-eq { justify-content: safe center; }
++.ui-stage .ui-plot-key {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  gap: 6px 18px;
++  padding: 4px 12px 10px;
++  font-size: 13px;
++}
++.ui-plot-key > span { display: flex; align-items: center; gap: 6px; overflow-x: auto; }
++.ui-plot-key i { width: 18px; flex: none; border-top: 2px solid; }
 +.ui-stage {
 +  width: 100%;
 +  border-radius: 14px;
@@ -18659,6 +18735,18 @@ index 0000000..8a4dfbc
 +    }
 +  };
 +
++  var drawingColors = ${JSON.stringify(drawingColors)};
++  Object.assign(PALETTE.light, drawingColors.light);
++  Object.assign(PALETTE.dark, drawingColors.dark);
++
++  // Explicit visual properties always win over role defaults.
++  function styled(item) {
++    if (!item || !Object.prototype.hasOwnProperty.call(drawingColors.light, item.role)) return item;
++    var ref = item.role === 'reference';
++    return Object.assign({ color: item.stroke || item.role, dashed: ref,
++      width: ref ? 1.4 : item.role === 'primary' ? 3 : 2 }, item);
++  }
++
 +  function theme() {
 +    return DSUI.isDark() ? PALETTE.dark : PALETTE.light;
 +  }
@@ -18671,6 +18759,7 @@ index 0000000..8a4dfbc
 +  }
 +
 +  function resolveTint(c) {
++    if (Object.prototype.hasOwnProperty.call(drawingColors.light, c)) return resolveColor(c) + (DSUI.isDark() ? "26" : "12");
 +    var dark = DSUI.isDark();
 +    var map = {
 +      accent: dark ? 'rgba(103,158,254,0.16)' : 'rgba(57,100,254,0.09)',
@@ -19190,10 +19279,97 @@ index 0000000..8a4dfbc
 +    ctx.restore();
 +  }
 +
++  // Refine only intervals whose projected midpoint departs from the chord.
++  // Bound callback work even for noise, singularities and invalid model inputs.
++  function tracePlot(ctx, c, sample, lo, hi, count, axisY) {
++    var steps = Math.min(8192, Math.max(2, Math.ceil(Number(count) || 360)));
++    var remaining = 16384 - steps;
++    var sign = hi < lo ? -1 : 1;
++    var breaks = Array.isArray(c.breaks)
++      ? c.breaks.filter(Number.isFinite).map(function(v){return sign*v;}).sort(function(a,b){return a-b;}) : [];
++    var active = false, startX, last;
++    var samplesLeft = 16385;
++    function read(x) {
++      if (samplesLeft-- <= 0) return null;
++      return safeRun(function() {
++        var p = sample(x);
++        return p && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? p : null;
++      }, null);
++    }
++    function finish() {
++      if (!active) return;
++      ctx.stroke();
++      if (c.fill) {
++        ctx.save();
++        ctx.lineTo(last[0], axisY);
++        ctx.lineTo(startX, axisY);
++        ctx.closePath();
++        ctx.globalAlpha = 0.14;
++        ctx.fillStyle = ctx.strokeStyle;
++        ctx.fill();
++        ctx.restore();
++      }
++      active = false;
++    }
++    function append(p) {
++      if (!p) { finish(); return; }
++      if (!active) {
++        ctx.beginPath();
++        ctx.moveTo(p[0], p[1]);
++        startX = p[0];
++        active = true;
++      } else ctx.lineTo(p[0], p[1]);
++      last = p;
++    }
++    function span(a, p, b, q, depth) {
++      if (!p || !q) { append(q); return; }
++      if (remaining > 0) {
++        remaining--;
++        var mid = (a + b) / 2;
++        var m = read(mid);
++        if (!m) { finish(); append(q); return; }
++        var error = Math.hypot(m[0] - (p[0]+q[0])/2, m[1] - (p[1]+q[1])/2);
++        if (error > 0.35 && depth < 9) {
++          span(a,p,mid,m,depth+1);
++          span(mid,m,b,q,depth+1);
++          return;
++        }
++        // A persistent screen-space jump after subdivision is likely a break.
++        if (error > 2 && Math.hypot(q[0]-p[0],q[1]-p[1]) > 6) finish();
++      }
++      append(q);
++    }
++    // Sample both sides of each declared cut even if several fall in one
++    // grid cell. Endpoint markers are independent of the function's value there.
++    function segment(left, right, cutLeft, cutRight) {
++      if (right === left || samplesLeft <= 0) return;
++      var n = Math.max(1, Math.round(steps * ((right-left)/(hi-lo))));
++      var delta = (right-left) / n * 1e-7;
++      var a = cutLeft ? left + delta : left, p = read(a);
++      append(p);
++      for (var i = 1; i <= n && samplesLeft > 0; i++) {
++        var b = i === n ? (cutRight ? right - delta : right) : left + i/n * (right-left);
++        var q = read(b);
++        span(a,p,b,q,0);
++        p = q; a = b;
++      }
++      finish();
++    }
++    var start = lo, cut = false;
++    for (var point of breaks) {
++      if (point < sign*start) continue;
++      if (point > sign*hi || samplesLeft <= 0) break;
++      segment(start, sign*point, cut, true);
++      start = sign*point;
++      cut = true;
++    }
++    segment(start, hi, cut, false);
++  }
++
 +  function renderPlotCanvas(el, canvas, spec) {
 +    var t = theme();
 +    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-+    var W = Math.max(260, el.clientWidth || 640);
++    var W = Math.max(180, el.clientWidth || 640);
 +    var H = spec.height || Math.round(Math.min(Math.max(W * 0.5, 250), 400));
 +    canvas.style.width = W + 'px';
 +    canvas.style.height = H + 'px';
@@ -19212,6 +19388,17 @@ index 0000000..8a4dfbc
 +    var xMin = xRange[0], xMax = xRange[1];
 +    var yMin = yRange[0], yMax = yRange[1];
 +
++    var paramOnly = Array.isArray(spec.curves) && spec.curves.length && spec.curves.every(function(c) {
++      return c && typeof c.parametric === 'function';
++    });
++    if ((spec.equal === true || (paramOnly && spec.equal !== false)) && xMax > xMin && yMax > yMin) {
++      var unit = Math.min(plotW / (xMax-xMin), plotH / (yMax-yMin));
++      var fittedW = unit * (xMax-xMin), fittedH = unit * (yMax-yMin);
++      padL += (plotW - fittedW) / 2;
++      padT += (plotH - fittedH) / 2;
++      plotW = fittedW;
++      plotH = fittedH;
++    }
 +    function X(vx) { return padL + (vx - xMin) / (xMax - xMin) * plotW; }
 +    function Y(vy) { return padT + (yMax - vy) / (yMax - yMin) * plotH; }
 +
@@ -19275,24 +19462,22 @@ index 0000000..8a4dfbc
 +    ctx.textAlign = 'center';
 +    ctx.textBaseline = 'top';
 +    for (var tx = 0; tx < xTicks.length; tx++) {
-+      if (xTicks[tx].v === 0 && xMin < 0 && xMax > 0 && yMin < 0 && yMax > 0) continue;
-+      ctx.fillText(xTicks[tx].label, X(xTicks[tx].v), Math.min(padT + plotH + 6, axisY + 7));
++      ctx.fillText(xTicks[tx].label, X(xTicks[tx].v), padT + plotH + 7);
 +    }
 +    ctx.textAlign = 'right';
 +    ctx.textBaseline = 'middle';
 +    for (var ty = 0; ty < yTicks.length; ty++) {
-+      if (yTicks[ty].v === 0 && xMin < 0 && xMax > 0 && yMin < 0 && yMax > 0) continue;
-+      ctx.fillText(yTicks[ty].label, Math.max(padL - 8, axisX - 8), Y(yTicks[ty].v));
++      ctx.fillText(yTicks[ty].label, padL - 8, Y(yTicks[ty].v));
 +    }
 +    if (spec.xLabel) {
 +      ctx.textAlign = 'right';
 +      ctx.textBaseline = 'bottom';
-+      ctx.fillText(spec.xLabel, padL + plotW - 4, axisY - 6);
++      ctx.fillText(spec.xLabel, padL + plotW, padT - 4);
 +    }
 +    if (spec.yLabel) {
 +      ctx.textAlign = 'left';
 +      ctx.textBaseline = 'top';
-+      ctx.fillText(spec.yLabel, axisX + 8, padT + 2);
++      ctx.fillText(spec.yLabel, padL, padT - 17);
 +    }
 +
 +    ctx.save();
@@ -19304,10 +19489,10 @@ index 0000000..8a4dfbc
 +    var legend = [];
 +    for (var ci = 0; ci < curves.length; ci++) {
 +      safeRun(function() {
-+        var c = curves[ci];
++        var c = styled(curves[ci]);
 +        if (!c) return;
-+        var col = resolveColor(c.color || c.stroke, ci === 0 ? 'accent' : ci === 1 ? 'teal' : ci === 2 ? 'amber' : 'purple');
-+        var lw = c.width || c.strokeWidth || 2.3;
++        var col = resolveColor(c.color || c.stroke, ci === 0 ? 'primary' : ci === 1 ? 'teal' : ci === 2 ? 'amber' : 'purple');
++        var lw = c.strokeWidth || c.width || (ci === 0 ? 3 : 2.3);
 +        var isDashed = Boolean(c.dashed || c.dash);
 +        var label = c.label !== undefined ? c.label : c.text;
 +        ctx.save();
@@ -19345,46 +19530,17 @@ index 0000000..8a4dfbc
 +          }
 +        } else if (typeof c.parametric === 'function') {
 +          var tRange = c.t || [0, Math.PI * 2];
-+          var pSteps = c.steps || 360;
-+          ctx.beginPath();
-+          var startedP = false;
-+          for (var pi = 0; pi <= pSteps; pi++) {
-+            var tv = tRange[0] + (pi / pSteps) * (tRange[1] - tRange[0]);
-+            var pt = safeRun(function() { return c.parametric(tv); }, null);
-+            if (!pt || !isFinite(pt[0]) || !isFinite(pt[1])) { startedP = false; continue; }
-+            var ppx = X(pt[0]), ppy = Y(pt[1]);
-+            if (!startedP) { ctx.moveTo(ppx, ppy); startedP = true; } else { ctx.lineTo(ppx, ppy); }
-+          }
-+          ctx.stroke();
-+          if (label) legend.push({ label: String(label), color: col, dashed: isDashed });
++          tracePlot(ctx, c, function(t) {
++            var p = c.parametric(t);
++            return p && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [X(p[0]),Y(p[1])] : null;
++          }, tRange[0], tRange[1], c.steps || 360, axisY);
++          if (label || c.eq) legend.push({label:label,eq:c.eq,color:col,dashed:isDashed});
 +        } else if (typeof c.fn === 'function') {
-+          var steps = c.steps || Math.max(360, Math.ceil(plotW * 1.5));
-+          ctx.beginPath();
-+          var started = false;
-+          var prevPy = null;
-+          for (var si = 0; si <= steps; si++) {
-+            var sx = xMin + (si / steps) * (xMax - xMin);
-+            var sy = safeRun(function() { return c.fn(sx); }, NaN);
-+            if (typeof sy !== 'number' || !isFinite(sy)) { started = false; prevPy = null; continue; }
-+            var spx = X(sx), spy = Y(sy);
-+            if (prevPy !== null && Math.abs(spy - prevPy) > plotH * 0.85) {
-+              started = false;
-+            }
-+            if (!started) { ctx.moveTo(spx, spy); started = true; } else { ctx.lineTo(spx, spy); }
-+            prevPy = spy;
-+          }
-+          ctx.stroke();
-+          if (c.fill) {
-+            ctx.setLineDash([]);
-+            ctx.lineTo(padL + plotW, axisY);
-+            ctx.lineTo(padL, axisY);
-+            ctx.closePath();
-+            ctx.globalAlpha = 0.14;
-+            ctx.fillStyle = col;
-+            ctx.fill();
-+            ctx.globalAlpha = 1;
-+          }
-+          if (label) legend.push({ label: String(label), color: col, dashed: isDashed });
++          tracePlot(ctx, c, function(x) {
++            var y = c.fn(x);
++            return Number.isFinite(y) ? [X(x),Y(y)] : null;
++          }, xMin, xMax, c.steps || Math.max(360, Math.ceil(plotW * 1.5)), axisY);
++          if (label || c.eq) legend.push({label:label,eq:c.eq,color:col,dashed:isDashed});
 +        }
 +        ctx.restore();
 +      });
@@ -19423,7 +19579,7 @@ index 0000000..8a4dfbc
 +      safeRun(function() {
 +        var p = pts[pti];
 +        if (!p || !isFinite(p.x) || !isFinite(p.y)) return;
-+        var pcol = resolveColor(p.color, 'amber');
++        var pcol = resolveColor(p.color || p.role, 'primary');
 +        var px = X(p.x), py = Y(p.y);
 +        if (p.dashedToAxes) {
 +          ctx.save();
@@ -19438,10 +19594,10 @@ index 0000000..8a4dfbc
 +        }
 +        ctx.beginPath();
 +        ctx.arc(px, py, p.r || 4.5, 0, Math.PI * 2);
-+        ctx.fillStyle = pcol;
++        ctx.fillStyle = p.open ? t.stage : pcol;
 +        ctx.fill();
 +        ctx.lineWidth = 2;
-+        ctx.strokeStyle = t.stage;
++        ctx.strokeStyle = p.open ? pcol : t.stage;
 +        ctx.stroke();
 +        var plabel = p.label !== undefined ? p.label : p.text;
 +        if (plabel) {
@@ -19469,30 +19625,23 @@ index 0000000..8a4dfbc
 +
 +    ctx.restore();
 +
-+    if (legend.length > 0) {
-+      ctx.font = '11.5px system-ui, -apple-system, sans-serif';
-+      var ly = padT + 8;
-+      for (var li = 0; li < legend.length; li++) {
-+        var lg = legend[li];
-+        var tw = ctx.measureText(lg.label).width;
-+        var bx = padL + plotW - tw - 34;
-+        ctx.fillStyle = t.stage;
-+        ctx.globalAlpha = 0.85;
-+        ctx.fillRect(bx - 4, ly - 2, tw + 34, 18);
-+        ctx.globalAlpha = 1;
-+        ctx.save();
-+        ctx.strokeStyle = lg.color;
-+        ctx.lineWidth = 2.2;
-+        if (lg.dashed) ctx.setLineDash([4, 3]);
-+        ctx.beginPath();
-+        ctx.moveTo(bx, ly + 7); ctx.lineTo(bx + 18, ly + 7);
-+        ctx.stroke();
-+        ctx.restore();
-+        ctx.fillStyle = t.text;
-+        ctx.textAlign = 'left';
-+        ctx.textBaseline = 'middle';
-+        ctx.fillText(lg.label, bx + 24, ly + 7);
-+        ly += 20;
++    // Use flowing HTML outside the data region for wrapping and KaTeX.
++    var caption = el.querySelector('[data-plot-caption]');
++    if (!caption && (legend.length || spec.eq)) {
++      caption = document.createElement('div');
++      caption.setAttribute('data-plot-caption', '');
++      el.appendChild(caption);
++    }
++    if (caption) {
++      var html = legend.length ? '<div class="ui-plot-key">' + legend.map(function(lg) {
++        return '<span><i></i>' + (lg.eq ? formatEquation(lg.eq) : escHtml(lg.label)) + '</span>';
++      }).join('') + '</div>' : '';
++      if (spec.eq) html += '<div class="ui-scene-eq">' + formatEquation(spec.eq) + '</div>';
++      if (caption.__dsuiMarkup !== html) { caption.innerHTML = html; caption.__dsuiMarkup = html; }
++      var keys = caption.querySelectorAll('.ui-plot-key > span > i');
++      for (var i = 0; i < keys.length; i++) {
++        keys[i].style.borderColor = legend[i].color;
++        keys[i].style.borderTopStyle = legend[i].dashed ? 'dashed' : 'solid';
 +      }
 +    }
 +  }
@@ -19629,9 +19778,9 @@ index 0000000..8a4dfbc
 +
 +    // 3. 树状层级 tree（按 edges 做 BFS 分层居中）
 +    if (layout === 'tree') {
-+      var byId = {};
-+      var indeg = {};
-+      var children = {};
++      var byId = Object.create(null);
++      var indeg = Object.create(null);
++      var children = Object.create(null);
 +      for (var t1 = 0; t1 < nodes.length; t1++) {
 +        var id1 = nodes[t1].id !== undefined ? nodes[t1].id : String(t1);
 +        byId[id1] = nodes[t1];
@@ -19645,7 +19794,7 @@ index 0000000..8a4dfbc
 +          indeg[ed.to] = (indeg[ed.to] || 0) + 1;
 +        }
 +      }
-+      var levelMap = {};
++      var levelMap = Object.create(null);
 +      var queue = [];
 +      for (var t2 = 0; t2 < nodes.length; t2++) {
 +        var id2 = nodes[t2].id !== undefined ? nodes[t2].id : String(t2);
@@ -19677,9 +19826,12 @@ index 0000000..8a4dfbc
 +      }
 +      for (var rLv = 0; rLv <= maxRow; rLv++) {
 +        var rNodes = rows[rLv] || [];
-+        var span = baseW / (rNodes.length + 1);
++        var needed = rNodes.reduce(function(sum,n){return sum + n.w + 18;},0);
++        var cursor = (baseW - needed) / 2;
 +        for (var ri = 0; ri < rNodes.length; ri++) {
-+          if (rNodes[ri].x === null) rNodes[ri].x = span * (ri + 1);
++          var half = (rNodes[ri].w + 18) / 2;
++          if (rNodes[ri].x === null) rNodes[ri].x = cursor + half;
++          cursor += 2 * half;
 +          if (rNodes[ri].y === null) rNodes[ri].y = topY + rLv * 86;
 +        }
 +      }
@@ -19694,7 +19846,95 @@ index 0000000..8a4dfbc
 +    return nodes;
 +  }
 +
++  // A real auto tree may reflow. Explicit geometry, graph overlays and non-tree
++  // relations stay on the SVG path, which also preserves their edge semantics.
++  function renderResponsiveTree(el, spec) {
++    var nodes = spec.nodes || [], edges = spec.edges || [];
++    if (spec.layout !== 'tree' || !el.clientWidth || !nodes.length || edges.length !== nodes.length - 1 ||
++        spec.autoFit === false || spec.shapes?.length || spec.vectors?.length || spec.labels?.length) return false;
++    var byId = new Map();
++    for (var node of nodes) {
++      if (!node || typeof node.id !== 'string' || byId.has(node.id) ||
++          node.x != null || node.y != null || node.col != null || node.row != null ||
++          (node.shape && node.shape !== 'rect')) return false;
++      byId.set(node.id, {node:node, children:[]});
++    }
++    for (var edge of edges) {
++      if (!edge || edge.arrow === 'both' || edge.curve || edge.dashed) return false;
++      var parent = byId.get(edge.from), child = byId.get(edge.to);
++      if (!parent || !child || child.edge) return false;
++      child.edge = edge;
++      parent.children.push(child);
++    }
++    var root = Array.from(byId.values()).find(function(entry){return !entry.edge;});
++    if (!root) return false;
++    var queue = [root], levels = [], maxDepth = 0;
++    root.depth = 0;
++    for (var entry of queue) {
++      maxDepth = Math.max(maxDepth,entry.depth);
++      var n = entry.node;
++      var len = Math.max(String(n.label || n.text || n.id).length, String(n.sub || '').length);
++      levels[entry.depth] = (levels[entry.depth] || 0) + Math.max(110, len * 14 + 44, Number(n.w) || 0);
++      for (var kid of entry.children) {
++        kid.depth = entry.depth + 1;
++        queue.push(kid);
++      }
++    }
++    if (queue.length !== nodes.length || maxDepth > 32) return false;
++    var wide = Math.max.apply(null,levels) > el.clientWidth - 28;
++    if (!wide && !nodes.some(function(n){return n.eq;}) && el.clientWidth >= 540) return false;
++    var stacked = root.children.length * 145 > el.clientWidth - 22 || maxDepth > 4;
++    var wrap = document.createElement('div');
++    wrap.className = 'ui-tree';
++    function part(parent,tag,text) {
++      var el = document.createElement(tag);
++      if (text != null) el.textContent = String(text);
++      parent.appendChild(el);
++      return el;
++    }
++    if (spec.title) part(wrap,'h3',spec.title);
++    var branches = ['primary','teal','highlight','purple'];
++    function visit(entry, parent, index) {
++      var n = entry.node, edge = entry.edge;
++      var li = part(parent,'li');
++      if (entry === root) li.className = 'tree-root' + (stacked ? ' stacked' : '');
++      if (stacked && entry.depth > 4) {
++        li.style.marginLeft = '0';
++        li.style.paddingLeft = '6px';
++      }
++      var label = part(li,'div');
++      label.className = 'tree-node';
++      var color = n.color || n.role || (entry.depth === 0 ? 'structure' : entry.depth === 1 ? branches[index % branches.length] : null);
++      if (color) {
++        label.style.borderColor = resolveColor(color);
++        label.style.backgroundColor = resolveTint(color);
++      }
++      if (edge && (edge.label || edge.text)) part(label,'small',edge.label || edge.text);
++      part(label,'span',n.label ?? n.text ?? n.id);
++      if (n.sub) part(label,'small',n.sub);
++      if (n.eq) {
++        var math = part(label,'div');
++        math.className = 'math';
++        math.innerHTML = formatEquation(n.eq);
++      }
++      if (entry.children.length) {
++        var list = part(li,'ul');
++        if (entry === root && !stacked) list.style.gridTemplateColumns = 'repeat(' + entry.children.length + ',minmax(0,1fr))';
++        entry.children.forEach(function(ch,i){visit(ch,list,i);});
++      }
++    }
++    visit(root,part(wrap,'ul'),0);
++    if (spec.eq) {
++      var eq = part(wrap,'div');
++      eq.className = 'ui-scene-eq';
++      eq.innerHTML = formatEquation(spec.eq);
++    }
++    el.replaceChildren(wrap);
++    return true;
++  }
++
 +  function renderDiagramSvg(el, spec) {
++    if (renderResponsiveTree(el, spec)) return;
 +    var t = theme();
 +    var baseW = spec.width || 680;
 +    var markers = {};
@@ -19702,7 +19942,9 @@ index 0000000..8a4dfbc
 +
 +    // 跟踪实际内容包围盒用于 Auto-Fit
 +    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
++    var drawingGroup = false, shapeBudget = 10000, strokeMargin = 12;
 +    function includeBox(x1, y1, x2, y2) {
++      if (drawingGroup) return;
 +      if (isFinite(x1) && x1 < minX) minX = x1;
 +      if (isFinite(y1) && y1 < minY) minY = y1;
 +      if (isFinite(x2) && x2 > maxX) maxX = x2;
@@ -19721,7 +19963,7 @@ index 0000000..8a4dfbc
 +
 +    var edges = spec.edges || [];
 +    var nodes = layoutDiagramNodes(spec.nodes || [], edges, spec.layout || 'flow-v', baseW, Boolean(spec.title));
-+    var nodeMap = {};
++    var nodeMap = Object.create(null);
 +    for (var ni = 0; ni < nodes.length; ni++) {
 +      var nd0 = nodes[ni];
 +      if (nd0.id !== undefined) nodeMap[nd0.id] = nd0;
@@ -19734,74 +19976,90 @@ index 0000000..8a4dfbc
 +      );
 +    }
 +
-+    var shapes = spec.shapes || [];
-+    for (var si = 0; si < shapes.length; si++) {
-+      safeRun(function() {
-+        var sh = shapes[si];
-+        if (!sh) return;
-+        var sc = sh.stroke ? resolveColor(sh.stroke) : (sh.color ? resolveColor(sh.color) : t.axis);
-+        var sf = sh.fill ? (sh.fill === 'none' ? 'none' : resolveTint(sh.fill) !== t.surface ? resolveTint(sh.fill) : resolveColor(sh.fill)) : 'none';
-+        var dash = (sh.dashed || sh.dash) ? '5 4' : undefined;
-+        var sw = sh.width || sh.strokeWidth || 1.6;
-+        if (sh.type === 'line' && sh.from && sh.to) {
-+          includeBox(Math.min(sh.from[0], sh.to[0]), Math.min(sh.from[1], sh.to[1]), Math.max(sh.from[0], sh.to[0]), Math.max(sh.from[1], sh.to[1]));
-+          body.push(svgEl('line', {
-+            x1: sh.from[0], y1: sh.from[1], x2: sh.to[0], y2: sh.to[1],
-+            stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
-+          }));
-+        } else if (sh.type === 'circle') {
-+          includeBox(sh.cx - sh.r, sh.cy - sh.r, sh.cx + sh.r, sh.cy + sh.r);
-+          body.push(svgEl('circle', {
-+            cx: sh.cx, cy: sh.cy, r: sh.r, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
-+          }));
-+          if (sh.label || sh.text) {
-+            body.push(svgEl('text', { x: sh.cx, y: sh.cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: t.text, 'font-size': 12.5 }, sh.label || sh.text));
++    function drawShapes(shapes, depth, scale) {
++      if (!Array.isArray(shapes) || depth > 12) return;
++      for (var si = 0; si < shapes.length && shapeBudget > 0; si++) {
++        shapeBudget--;
++        safeRun(function() {
++          var sh = styled(shapes[si]);
++          if (!sh) return;
++          if (sh.type === 'group') {
++            var offset = sh.translate || [0,0], rotation = sh.rotate ?? 0, factor = sh.scale ?? 1;
++            if (![offset[0],offset[1],rotation,factor].every(Number.isFinite)) return;
++            body.push('<g transform="translate(' + offset[0] + ' ' + offset[1] + ') rotate(' + rotation + ') scale(' + factor + ')">');
++            drawingGroup = true;
++            drawShapes(sh.shapes, depth + 1, scale * Math.abs(factor));
++            drawingGroup = depth > 0;
++            body.push('</g>');
++            return;
 +          }
-+        } else if (sh.type === 'ellipse') {
-+          includeBox(sh.cx - sh.rx, sh.cy - sh.ry, sh.cx + sh.rx, sh.cy + sh.ry);
-+          body.push(svgEl('ellipse', {
-+            cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
-+          }));
-+        } else if (sh.type === 'rect') {
-+          var rw = sh.w || sh.width || 40;
-+          var rh = sh.h || sh.height || 30;
-+          includeBox(sh.x, sh.y, sh.x + rw, sh.y + rh);
-+          body.push(svgEl('rect', {
-+            x: sh.x, y: sh.y, width: rw, height: rh, rx: sh.rx || 6,
-+            fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
-+          }));
-+        } else if (sh.type === 'polygon' && Array.isArray(sh.points)) {
-+          var ptsStr = sh.points.map(function(p) { includeBox(p[0], p[1], p[0], p[1]); return p[0] + ',' + p[1]; }).join(' ');
-+          body.push(svgEl('polygon', { points: ptsStr, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash }));
-+        } else if (sh.type === 'path' && sh.d) {
-+          body.push(svgEl('path', {
-+            d: sh.d, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash,
-+            'marker-end': sh.arrow ? ensureMarker(sh.color || sh.stroke || 'accent') : undefined
-+          }));
-+        } else if (sh.type === 'angle' && sh.at) {
-+          var cx = sh.at[0], cy = sh.at[1], r = sh.r || 28;
-+          includeBox(cx - r - 16, cy - r - 16, cx + r + 16, cy + r + 16);
-+          var a1 = (sh.startDeg || 0) * Math.PI / 180;
-+          var a2 = (sh.endDeg || -45) * Math.PI / 180;
-+          var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-+          var x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
-+          var delta = a2 - a1;
-+          var sweep = delta >= 0 ? 1 : 0;
-+          var large = Math.abs(delta) > Math.PI ? 1 : 0;
-+          var dArc = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' A ' + r + ' ' + r + ' 0 ' + large + ' ' + sweep + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
-+          body.push(svgEl('path', { d: dArc, fill: 'none', stroke: resolveColor(sh.color, 'amber'), 'stroke-width': 1.6 }));
-+          if (sh.label || sh.text) {
-+            var mid = (a1 + a2) / 2;
-+            body.push(svgEl('text', {
-+              x: (cx + (r + 14) * Math.cos(mid)).toFixed(1),
-+              y: (cy + (r + 14) * Math.sin(mid)).toFixed(1),
-+              'text-anchor': 'middle', 'dominant-baseline': 'central',
-+              fill: resolveColor(sh.color, 'amber'), 'font-size': 12.5, 'font-weight': 600
-+            }, sh.label || sh.text));
++          var sc = sh.stroke ? resolveColor(sh.stroke) : (sh.color ? resolveColor(sh.color) : t.axis);
++          var sf = sh.fill ? (sh.fill === 'none' ? 'none' : resolveTint(sh.fill) !== t.surface ? resolveTint(sh.fill) : resolveColor(sh.fill)) : 'none';
++          var dash = (sh.dashed || sh.dash) ? '5 4' : undefined;
++          var sw = sh.strokeWidth || (sh.type === 'rect' && !sh.w ? 1.6 : sh.width) || 1.6;
++          if (Number.isFinite(sw)) strokeMargin = Math.max(strokeMargin, scale * sw / 2 + 4);
++          if (sh.type === 'line' && sh.from && sh.to) {
++            includeBox(Math.min(sh.from[0], sh.to[0]), Math.min(sh.from[1], sh.to[1]), Math.max(sh.from[0], sh.to[0]), Math.max(sh.from[1], sh.to[1]));
++            body.push(svgEl('line', {
++              x1: sh.from[0], y1: sh.from[1], x2: sh.to[0], y2: sh.to[1],
++              stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++            }));
++          } else if (sh.type === 'circle') {
++            includeBox(sh.cx - sh.r, sh.cy - sh.r, sh.cx + sh.r, sh.cy + sh.r);
++            body.push(svgEl('circle', {
++              cx: sh.cx, cy: sh.cy, r: sh.r, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++            }));
++            if (sh.label || sh.text) {
++              body.push(svgEl('text', { x: sh.cx, y: sh.cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: t.text, 'font-size': 12.5 }, sh.label || sh.text));
++            }
++          } else if (sh.type === 'ellipse') {
++            includeBox(sh.cx - sh.rx, sh.cy - sh.ry, sh.cx + sh.rx, sh.cy + sh.ry);
++            body.push(svgEl('ellipse', {
++              cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++            }));
++          } else if (sh.type === 'rect') {
++            var rw = sh.w || sh.width || 40;
++            var rh = sh.h || sh.height || 30;
++            includeBox(sh.x, sh.y, sh.x + rw, sh.y + rh);
++            body.push(svgEl('rect', {
++              x: sh.x, y: sh.y, width: rw, height: rh, rx: sh.rx || 6,
++              fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash
++            }));
++          } else if (sh.type === 'polygon' && Array.isArray(sh.points)) {
++            var ptsStr = sh.points.map(function(p) { includeBox(p[0], p[1], p[0], p[1]); return p[0] + ',' + p[1]; }).join(' ');
++            body.push(svgEl('polygon', { points: ptsStr, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash }));
++          } else if (sh.type === 'path' && sh.d) {
++            body.push(svgEl('path', {
++              d: sh.d, fill: sf, stroke: sc, 'stroke-width': sw, 'stroke-dasharray': dash,
++              'marker-end': sh.arrow ? ensureMarker(sh.color || sh.stroke || 'accent') : undefined
++            }));
++          } else if (sh.type === 'angle' && sh.at) {
++            var cx = sh.at[0], cy = sh.at[1], r = sh.r || 28;
++            includeBox(cx - r - 16, cy - r - 16, cx + r + 16, cy + r + 16);
++            var a1 = (sh.startDeg || 0) * Math.PI / 180;
++            var a2 = (sh.endDeg || -45) * Math.PI / 180;
++            var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
++            var x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
++            var delta = a2 - a1;
++            var sweep = delta >= 0 ? 1 : 0;
++            var large = Math.abs(delta) > Math.PI ? 1 : 0;
++            var dArc = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' A ' + r + ' ' + r + ' 0 ' + large + ' ' + sweep + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
++            body.push(svgEl('path', { d: dArc, fill: 'none', stroke: resolveColor(sh.color, 'amber'), 'stroke-width': 1.6 }));
++            if (sh.label || sh.text) {
++              var mid = (a1 + a2) / 2;
++              body.push(svgEl('text', {
++                x: (cx + (r + 14) * Math.cos(mid)).toFixed(1),
++                y: (cy + (r + 14) * Math.sin(mid)).toFixed(1),
++                'text-anchor': 'middle', 'dominant-baseline': 'central',
++                fill: resolveColor(sh.color, 'amber'), 'font-size': 12.5, 'font-weight': 600
++              }, sh.label || sh.text));
++            }
 +          }
-+        }
-+      });
++        });
++      }
++
 +    }
++    drawShapes(spec.shapes, 0, 1);
 +
 +    for (var ei = 0; ei < edges.length; ei++) {
 +      safeRun(function() {
@@ -19979,7 +20237,33 @@ index 0000000..8a4dfbc
 +    }
 +
 +    var defsHtml = '<defs>' + Object.keys(markers).map(function(k) { return markers[k]; }).join('') + '</defs>';
-+    el.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vbX + ' ' + vbY + ' ' + vbW + ' ' + vbH + '" width="100%">' + defsHtml + bgParts.join('') + body.join('') + '</svg>';
++    el.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vbX + ' ' + vbY + ' ' + vbW + ' ' + vbH + '" width="100%">' + defsHtml + bgParts.join('') + '<g stroke-linecap="round" stroke-linejoin="round">' + body.join('') + '</g></svg>';
++    // Include actual path, curve and label extents. A fixed viewport remains opt-in.
++    if (spec.autoFit !== false && el.querySelector) {
++      var svg = el.querySelector('svg');
++      var group = svg && svg.querySelector('g');
++      if (group && group.getBBox) {
++        var box = group.getBBox();
++        var margin = strokeMargin;
++        var left = Math.min(vbX, box.x - margin), top = Math.min(vbY, box.y - margin);
++        var right = Math.max(vbX + vbW, box.x + box.width + margin);
++        var bottom = Math.max(vbY + vbH, box.y + box.height + margin);
++        svg.setAttribute('viewBox', [left, top, right-left, bottom-top].join(' '));
++      }
++    }
++    if (spec.eq) el.insertAdjacentHTML('beforeend','<div class="ui-scene-eq">' + formatEquation(spec.eq) + '</div>');
++  }
++
++  function observeStageWidth(el, redraw) {
++    if (typeof ResizeObserver === 'undefined') return;
++    var width = el.clientWidth;
++    new ResizeObserver(function() {
++      if (el.clientWidth && width !== el.clientWidth) {
++        width = el.clientWidth;
++        redraw();
++        DSUI.resize();
++      }
++    }).observe(el);
 +  }
 +
 +  DSUI.diagram = function(target, spec) {
@@ -19989,6 +20273,9 @@ index 0000000..8a4dfbc
 +    el.__dsuiDiagramSpec = spec;
 +    if (!el.__dsuiDiagramBound) {
 +      el.__dsuiDiagramBound = true;
++      observeStageWidth(el, function() {
++        if (el.__dsuiDiagramSpec) renderDiagramSvg(el, el.__dsuiDiagramSpec);
++      });
 +      DSUI.onThemeChange(function() {
 +        if (el.__dsuiDiagramSpec) renderDiagramSvg(el, el.__dsuiDiagramSpec);
 +      });
@@ -20044,7 +20331,7 @@ index 0000000..8a4dfbc
 +  function renderSceneSvg(el, spec, measure, camera) {
 +    if (!el || !spec) return;
 +    var frame = !measure && el.__dsuiSceneFrame;
-+    var W = 600;
++    var W = Math.min(600, Math.max(300, el.clientWidth || 600));
 +    var hasTitle = Boolean(spec.title);
 +    var hasLegend = Array.isArray(spec.legend) && spec.legend.length > 0;
 +    var palette = theme();
@@ -20160,7 +20447,7 @@ index 0000000..8a4dfbc
 +      }
 +      if (curRow.length > 0) legendRows.push({ items: curRow, totalW: curW });
 +    }
-+    var padX = 62, padTop = hasTitle ? 54 : 28, padBot = legendRows.length > 0 ? (28 + legendRows.length * 22) : 28;
++    var padX = Math.round(W * 0.103), padTop = hasTitle ? 54 : 28, padBot = legendRows.length > 0 ? (28 + legendRows.length * 22) : 28;
 +
 +    function isPtPair(p) {
 +      return Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && typeof p[1] === 'number' && isFinite(p[0]) && isFinite(p[1]);
@@ -20234,7 +20521,7 @@ index 0000000..8a4dfbc
 +    }
 +
 +    var planes = Array.isArray(spec.planes) ? spec.planes : [];
-+    var curves = Array.isArray(spec.curves) ? spec.curves.slice() : [];
++    var curves = Array.isArray(spec.curves) ? spec.curves.map(styled) : [];
 +    // wire 快捷语法：自动生成金属深灰导线并带方向箭头，垫在矢量下方
 +    if (spec.wire) {
 +      if (Array.isArray(spec.wire) && spec.wire.length >= 2 && Array.isArray(spec.wire[0])) {
@@ -20250,11 +20537,11 @@ index 0000000..8a4dfbc
 +        });
 +      }
 +    }
-+    var segments = (Array.isArray(spec.segments) ? spec.segments : []).map(normSeg);
-+    var vectors = (Array.isArray(spec.vectors) ? spec.vectors : []).map(normVec);
-+    var angles = (Array.isArray(spec.angles) ? spec.angles : []).map(normAngle);
-+    var points = (Array.isArray(spec.points) ? spec.points : []).map(normPoint);
-+    var circles = (Array.isArray(spec.circles) ? spec.circles : []).map(normCircle);
++    var segments = (Array.isArray(spec.segments) ? spec.segments : []).map(styled).map(normSeg);
++    var vectors = (Array.isArray(spec.vectors) ? spec.vectors : []).map(styled).map(normVec);
++    var angles = (Array.isArray(spec.angles) ? spec.angles : []).map(styled).map(normAngle);
++    var points = (Array.isArray(spec.points) ? spec.points : []).map(styled).map(normPoint);
++    var circles = (Array.isArray(spec.circles) ? spec.circles : []).map(styled).map(normCircle);
 +
 +    // 自动探测是否为 3D 场景（显式 axes3d / view / mode:'3d' 或任意三维坐标 [x,y,z]）
 +    var is3D = Boolean(spec.axes3d || spec.view || spec.mode === '3d');
@@ -20494,6 +20781,7 @@ index 0000000..8a4dfbc
 +      axis: palette.axis,
 +      text: palette.text,
 +    };
++    Object.assign(markerColors, drawingColors[isDarkMode ? "dark" : "light"]);
 +    for (var mk in markerColors) {
 +      var sz = mk === 'axis' ? 8.5 : 10.5;
 +      out.push(
@@ -20505,7 +20793,7 @@ index 0000000..8a4dfbc
 +
 +    // 干净底色 + 极淡底纹
 +    out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="' + palette.stage + '"/>');
-+    out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#' + uid + '_dots)"/>');
++    if (spec.grid === true) out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#' + uid + '_dots)"/>');
 +
 +    function colorKey(c, fallback) {
 +      if (!c) return fallback || 'accent';
@@ -20522,7 +20810,7 @@ index 0000000..8a4dfbc
 +      var alen = Math.hypot(adx, ady);
 +      if (alen < 1) return;
 +      var aux = adx / alen, auy = ady / alen;
-+      var hl = Math.min(headLen || 11.5, alen * 0.45);
++      var hl = Math.min(headLen || 11.5, alen * 0.75);
 +      var hw = (headHalfW || 4.6) * (hl / (headLen || 11.5));
 +      var shaftEnd = Math.max(0, alen - hl * 0.65);
 +      var sx2 = x1 + aux * shaftEnd, sy2 = y1 + auy * shaftEnd;
@@ -20800,13 +21088,13 @@ index 0000000..8a4dfbc
 +      for (var j = 0; j < spts.length - 1; j++) {
 +        obstacleSegs.push([spts[j][0], spts[j][1], spts[j + 1][0], spts[j + 1][1]]);
 +      }
-+      var ck = colorKey(cv.color, 'wire');
-+      var col = strokeOf(cv.color, 'wire');
++      var ck = colorKey(cv.color, 'primary');
++      var col = strokeOf(cv.color, 'primary');
 +      if (spts.length === 2 && cv.arrow === 'end') {
 +        drawArrowLine(spts[0][0], spts[0][1], spts[1][0], spts[1][1], col, cv.width || 2.5, Boolean(cv.dashed), 11.0, 4.3);
 +      } else {
 +        var d = 'M ' + spts[0][0].toFixed(1) + ' ' + spts[0][1].toFixed(1);
-+        if (cv.smooth !== false && spts.length >= 3) {
++        if (cv.smooth !== false && cv.type !== 'polyline' && spts.length >= 3) {
 +          for (var j = 0; j < spts.length - 1; j++) {
 +            var p0 = spts[Math.max(0, j - 1)];
 +            var p1 = spts[j];
@@ -20992,7 +21280,7 @@ index 0000000..8a4dfbc
 +      var po = points[i];
 +      if (!po || !isPtPair(po.at)) continue;
 +      var sp = pt(po.at);
-+      var col = strokeOf(po.color, 'danger');
++      var col = strokeOf(po.color, 'structure');
 +      var sym = po.symbol || 'dot';
 +      var pr = po.r || (sym === 'dot' ? 4.6 : 10.5);
 +      obstacleCircles.push([sp[0], sp[1], pr + 5]);
@@ -21263,6 +21551,9 @@ index 0000000..8a4dfbc
 +    el.__dsuiSceneSpec = spec;
 +    if (!el.__dsuiSceneBound) {
 +      el.__dsuiSceneBound = true;
++      observeStageWidth(el, function() {
++        if (el.__dsuiSceneSpec) renderSceneSvg(el, el.__dsuiSceneSpec);
++      });
 +      DSUI.onThemeChange(function() {
 +        if (el.__dsuiSceneSpec) renderSceneSvg(el, el.__dsuiSceneSpec);
 +      });
@@ -21398,9 +21689,9 @@ index 0000000..8a4dfbc
 +        }
 +        DSUI.scene(stageEl, view.scene);
 +      } else if (view.plot) {
-+        DSUI.plot(stageEl, view.plot);
++        DSUI.plot(stageEl, Object.assign({eq:spec.eq}, view.plot));
 +      } else if (view.diagram) {
-+        DSUI.diagram(stageEl, view.diagram);
++        DSUI.diagram(stageEl, Object.assign({eq:spec.eq}, view.diagram));
 +      }
 +      if (Array.isArray(view.readout) && view.readout.length > 0) {
 +        readoutEl.style.display = '';
@@ -21422,6 +21713,8 @@ index 0000000..8a4dfbc
 +`
 +
 +const RUNNER_BASE_CSS = `
++:root { ${drawingVariables(false)} }
++:root[data-theme="dark"] { ${drawingVariables(true)} }
 +:root {
 +  color-scheme: light;
 +  --ui-bg: #ffffff;

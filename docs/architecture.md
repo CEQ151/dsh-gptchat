@@ -188,6 +188,14 @@ GPTChat 由三部分组成：
 - 交互 iframe 在首次尺寸测量后锁定高度；宿主可用宽度变化时重新测量，内部超出空间时可滚动。
 - 沙箱安全基线：只开 `allow-scripts`，CSP 禁止外网连接；Runner 文档注入主题、桥接脚本并防止 `</script>` 逃逸。
 
+### Intelligent UI 绘图接口
+
+以下实现位于上游补丁中的 `generativeUiRunner.ts`。绘图接口说明由 `generativeUi.ts` 提供，普通回答与精修使用包含该说明的默认提示词，分段出图的第二阶段复用绘图说明。第一阶段通过原位槽位交接需要 ui 代码的图。手动补图缺少图规时，`progressiveVisual.ts` 依据问题中的树图或函数图关键词选择对应接口。
+
+- 静态 SVG 和 DSUI 共享 `primary`、`structure`、`reference`、`highlight` 四种颜色。SVG 通过 `var(--ui-primary)` 等变量取色。DSUI 的曲线与图元可以用 `role` 设置默认颜色和线型，显式属性优先。仅取色可以用 `color`。光路等折角使用 `scene.segments` 或在曲线上设置 `smooth:false`。
+- `DSUI.plot` 对函数和参数曲线按屏幕空间中点误差递归细分，最多 9 层，每条曲线最多 16,385 次求值。非有限值会断开。跳变检测有局限，已知断点应在曲线对象中传入 `breaks`，函数传 x 值，参数曲线传 t 值。端点另外通过 `points` 标记，空心点加 `open:true`。仅含参数曲线时默认等比例，可设置 `equal:false`。图下方的 `eq` 和图例的 `curves[].eq` 使用 KaTeX。
+- `DSUI.diagram` 在自动布局的单根树过宽、容器窄或节点有 `eq` 时可改用 HTML 层级布局。使用唯一字符串 id、父到子的简单边，非根节点各有一个父节点。固定坐标、自定义图形叠加和复杂连线仍走 SVG。插图可用 `type:"group"` 复用子图元并平移、旋转或缩放。默认根据图形实际边界扩展视口，固定视口用 `autoFit:false`。
+
 上游前端不能用“直接改 vendor”作为交付方式。流程固定：
 
 ```bash

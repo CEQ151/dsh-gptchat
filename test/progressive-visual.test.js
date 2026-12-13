@@ -1028,3 +1028,17 @@ test('原位图形槽位：按 DS_VISUAL_SLOT 拆分正文与图形，未声明�
     'Biot–Savart 定律的示意图如下：\n\n然后推导积分形式。'
   )
 })
+
+test('分段补图复用绘图接口，手动重试按知识树和函数图选择组件', async (t) => {
+  const mod = await loadVendor('services/chat/progressiveVisual.ts')
+  if (!mod) return t.skip('vendor 源码不存在')
+  const answerText = '这里保留完整的定义、方向、公式以及坐标范围，供手动补图回放时核对原图使用的全部约束。'
+  for (const [question, api] of [['电磁学知识树', 'DSUI.diagram'], ['画函数图', 'DSUI.plot']]) {
+    const spec = mod.buildFallbackVisualSpec(question, answerText)
+    assert.ok(spec.items[0].goal.includes(api))
+    const req = mod.buildVisualPhaseRequest({ model: 'deepseek-flash', baseSystem: 'sys', question, answerText, spec })
+    assert.match(req.system, /smooth:false/)
+    assert.match(req.system, /breaks:/)
+    assert.match(req.system, /DS_VISUAL_ITEM/)
+  }
+})
