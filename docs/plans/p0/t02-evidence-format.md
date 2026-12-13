@@ -63,6 +63,7 @@
 | `question`、`materials` | 是 | 冻结后的题干与固定资料。题设先脱敏再冻结 |
 | `frozen_input_sha256` | 是 | `sha256(`规范化 JSON`)`，对象是 `{question, materials}`，规则见第 8 节。工具会重算，题设有任何改动都必须同步更新 |
 | `switches` | 是 | 思考、交互视图、搜索、Python 的开关，以及提示词是默认值还是自定义值 |
+| `served_model` | 否 | 响应里返回的模型名与版本。定价页列出的当前版本会随官方更新而变化，记下来才能在揭盲后解释漂移 |
 | `domain`、`note` | 否 | 领域名与备注 |
 
 ### events.json
@@ -150,7 +151,7 @@ cache_hit_tokens=usage_missing:r1;cost_cny=usage_missing:r1;cost_source=usage_mi
 
 ## 5. 费用口径
 
-费用是**本地估算**，不是账单。口径与前端 `usageBreakdown.ts` 一致，工具里的价目表和节假日表各有一项测试对着这份源码核对。前端注明它的价格与时段规则于 2026-11-30 对照过官方定价页；本次没有重新核对定价页。
+费用是**本地估算**，不是账单。口径与前端 `usageBreakdown.ts` 一致，工具里的价目表和节假日表各有一项测试对着这份源码核对。2026-12-13 又对照了[官方定价页](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)：价目、时段规则、搜索工具计费都与下面的口径逐项一致。
 
 - 单价单位是分 / 百万 tokens，`[空闲, 高峰]`。
 
@@ -272,7 +273,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 
 ## 11. 真实调用前的核对
 
-以下数值取自基线补丁后的源码或宿主代码，只读核对，没有发起真实请求。前端路径相对于 vendor 的 `src/`。
+以下数值取自基线补丁后的源码、宿主代码或官方公开文档，只读核对，没有发起真实请求。前端路径相对于 vendor 的 `src/`。
 
 | 项 | 值 | 出处 |
 |---|---|---|
@@ -284,8 +285,22 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 | 分段出图的思考 | 默认关闭。请求构造函数默认 `effort = 'off'`，store 的三处调用也都传 `off` | `services/chat/progressiveVisual.ts:472`、`services/chat/store.ts:2032,2048,2394` |
 | 原生图文卡片 | 每答最多 4 张，每张 8192 UTF-8 字节 | `services/markdown/visualCard.ts:2,100` |
 | Python 沙箱 | 默认 8 s、上限 15 s、代码 64 KiB、输出 16 KiB | `src/sandbox.js:8–12` |
+| 正文请求的输出上限 | 前端和宿主都不设 `max_tokens`。上游在缺省时采用的上限没有核实，官方公布的最大输出是 384K | `services/api/types.ts:210`（可选字段）、`services/chat/store.ts`（未设置）、`src/webview.js`（原样转发） |
+| 当前模型版本 | `deepseek-flash` 是 DeepSeek-V4.1-Flash-1017，`deepseek-v4-pro` 是 DeepSeek-V4-Pro-0813 | [官方定价页](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)，2026-12-13 读取 |
+| 上下文与最大输出 | 上下文 1M，最大输出 384K tokens | 同上 |
+| 并发限制 | 按账号计，与 API Key 无关：`deepseek-flash` 2500，`deepseek-v4-pro` 500。超出返回 HTTP 429 | [官方限速与隔离页](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit/)，2026-12-13 读取 |
+| 服务端保活 | 请求发出后 10 分钟仍未开始推理，服务端关闭连接 | 同上 |
 
-**未核实**：账户可用额度、官方速率限制、单次请求的最大输出 tokens、模型版本能否固定。这些都需要真实请求或账户凭据才能确认，本次没有授权，也没有不发请求就能查到的途径。因此在用户确认预算之前，真实生成保持未运行。
+正文请求不带输出上限这件事直接影响预算：最坏情况下一次回答可以输出到官方的 384K tokens，按高峰价 `deepseek-flash` 约 3 元、`deepseek-v4-pro` 约 10 元。等待上限因此不只是时延指标，也是费用的兜底。
+
+**仍未核实**，都需要账户凭据、真实请求或授权：
+
+- 账户余额。官方说明费用从充值余额或赠送余额扣减，余额要登录控制台才能看到。它是「可用预算」里唯一没有公开来源的一项。
+- DSH 登录凭据对应的账户是否适用上面公开的并发限制。公开数字是写给 API 账号的。
+- 模型版本能否固定。定价页只写了当前版本，没有承诺；响应里返回的模型名要等真实请求才能看到。
+- 输出速度与真实时延，没有实测。
+
+因此在用户确认预算之前，真实生成保持未运行。关闭这一项最快的办法是用户在控制台查看余额并告知，或者直接给出批次的预算上限。
 
 按样例的虚构用量粗算（**未经校准**，只用于量级）：`deepseek-flash` 高峰价下一次生成约 0.014–0.057 元，R1 的 192 次约 3–11 元，R2 的 384 次约 5–22 元，不含工具轮与重试。第一批开发题跑完后用实测值替换。
 
@@ -341,6 +356,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 - 费用口径随前端价目表变化。工具里的价目表与源码不一致时测试会失败，但官方调价后两者需要一起更新。
 - 节假日表只到 2027 年，2028 年起按工作日高峰计，跨年前要更新。
 - 前端 `usageBreakdown.ts` 只把 `deepseek-v4-flash` 的两个旧名称当作 `deepseek-flash` 计价，宿主白名单还接受 `deepseek-chat` 与 `deepseek-reasoner`。旧面板若保存的是后两个名称，界面不显示费用估算。这是现有行为，本次只记录，没有改动。
-- 定价页的现行价格本次没有重新核对，依据的是前端源码里 2026-11-30 的核对记录。
+- 定价页的价目与时段规则已于 2026-12-13 对照原文；官方注明价格可能变动，长期评测前要再看一次。
+- 账户余额没有核实，需要用户登录控制台。DSH 登录凭据是否适用公开的 API 并发限制、模型版本能否固定，也都没有核实。
 - 工具不核对各文件的 `schema` 版本号。
 - 本规范引用了[计划](../intelligent-ui-generalization.md)的 4.3、6、7.1、7.2、7.3、8.4 节。交给独立复核人时要一并附上计划文档，规范本身不自足。

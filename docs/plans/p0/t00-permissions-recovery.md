@@ -19,7 +19,7 @@
 | T30、T31、T32 引擎实施 | 修改 Runner、渲染器、DSUI、解析、校验、容错、`store.ts`、`progressiveVisual.ts` | **未授权** | **阻塞**。需用户明确指定可改模块，并在授权记录里写清 |
 | T40 接口说明与样例 | R1 路径可写；R2 扩展路径依赖 T30 | 部分具备 | R1 部分可开始，R2 部分阻塞 |
 | T41 补丁、构建与兼容回放 | 只有集成人可以写补丁文件与生成 dist | 具备，不推送 | 依赖 T40 |
-| T50 真实生成与配对重放 | 真实 DeepSeek 请求、费用、样本预算 | **未授权**。预算未确认，账户额度未核实 | **阻塞**。需用户确认预算与第 2 节的上限 |
+| T50 真实生成与配对重放 | 真实 DeepSeek 请求、费用、样本预算 | **未授权**。预算未确认；账户余额未核实 | **阻塞**。需用户确认预算与第 2 节的上限 |
 | T51 盲评 | 两位评阅人与第三人裁决 | 人员未指派 | **阻塞**。需指派评阅人；隐藏题由评测人保管 |
 | T60 宿主验证与回滚 | 隔离档可做；`GET /webchat/api/self-test` 含一次真实生成 | 部分具备 | 隔离档部分可做，真实生成部分阻塞 |
 | 全部任务 | `push`、`npm publish`、tag、Release | **未授权** | 禁止 |
@@ -36,12 +36,14 @@ T01 不在本次指派范围内。P0 通过条件里的「32 个唯一编号和 
 | 项 | 提案上限 | 依据 | 触发后 |
 |---|---|---|---|
 | 单样本请求数 | 8 次 | 正文 1、工具轮 3、分段出图 1、精修 1、搜索 1、标题 1。引擎的 `MAX_TOOL_ROUNDS = 100` 是兜底，不是实验预算 | 记 `request` 异常，不自动重试，退回协调人 |
-| 单样本等待 | 300 秒 | 分段出图自身总超时 120 秒，另留正文阶段余量 | 停止等待，记 `request` 或 `host` 超时，样本仍进分母 |
+| 单样本等待 | 300 秒 | 分段出图自身总超时 120 秒，另留正文阶段余量。正文请求不带输出上限，这个上限同时约束费用；官方在请求 10 分钟未开始推理时会断开连接，300 秒留有余量 | 停止等待，记 `request` 或 `host` 超时，样本仍进分母 |
 | 单批次估算费用 | 30 元 | 按虚构用量粗算，384 次约 5–22 元（`deepseek-flash`，高峰价），加约三分之一余量；不含工具轮与重试 | 暂停批次并报告，不自动续跑 |
 | 首个可读 P90 | 15 秒 | 无实测 | 超出须退回决策 |
 | 最终稳定 P90 | 单阶段 180 秒，两段式 240 秒 | 无实测 | 同上 |
 
 用量粗算的来源是 [t02-evidence-format.md](t02-evidence-format.md#11-真实调用前的核对) 第 11 节。第一批不计分的开发题跑完后，应用实测值替换依据，但已确认的上限本身不放宽。
+
+价目已于 2026-12-13 对照官方定价页，逐项一致。另有一个与上限直接相关的事实：前端和宿主都不给正文请求设 `max_tokens`，最坏可到官方的 384K tokens，约 3 元（`deepseek-flash` 高峰价）。费用没有硬上限，只能靠上面的等待上限间接约束。
 
 ## 3. 保留件
 
@@ -83,6 +85,51 @@ bash <run-dir>/t00/recovery/recovery-drill.sh <run-dir> <scratch> <pnpm 所在�
 
 后两个参数可以省略，省略时跳过真实宿主集成测试。
 
+### 第二人独立复跑
+
+**状态：待第二人。** 上面的两次都是执行人在本机跑的，不能替代第二人的独立复跑。复跑只需要这份文档和证据批次目录。
+
+前提：
+
+- macOS、bash、Node 22.15 及以上、npm、git、tar，能访问 `github.com` 和 `registry.npmjs.org`。
+- 本机没有全局 pnpm。第 2 步把它装进临时目录，不改全局环境。
+- DSH Desktop 是可选的。带上后两个参数才会跑真实宿主集成测试；不带时那一项跳过，结果是 24 项而不是 25 项。
+- 对证据批次只读。不读写 `~/.dsh`，不改任何已有文件，不推送。
+- 脚本会删除并重建 `<scratch>/recovery/`，所以 `<scratch>` 必须是全新的临时目录。
+
+| 步 | 命令 | 期望 |
+|---|---|---|
+| 1 | `RUN=<证据批次目录>`，`SCRATCH=$(mktemp -d)`，然后 `cd "$RUN" && shasum -a 256 -c checksums.sha256 --status; echo $?` | 打印 `0`，批次自身完好 |
+| 2 | `npm install --prefix "$SCRATCH/tools" pnpm@11.25.0` | 退出码 0 |
+| 3 | 运行下面的演练命令，输出保存到 `$SCRATCH/recovery-drill.review.log` | 退出码 0 |
+| 4 | `grep -c '^PASS' "$SCRATCH/recovery-drill.review.log"`；`grep -c '^FAIL'` 同一个文件；`tail -n 1` 同一个文件 | 依次是 `25`、`0`、`SUMMARY pass=25 fail=0` |
+
+演练命令：
+
+```bash
+bash "$RUN/t00/recovery/recovery-drill.sh" "$RUN" "$SCRATCH" "$SCRATCH/tools/node_modules/.bin" \
+  "/Applications/DeepSeek Harness.app/Contents/Resources/app/dsh" \
+  "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/node/bin/node" \
+  > "$SCRATCH/recovery-drill.review.log" 2>&1
+echo "exit=$?"
+```
+
+日志里的 25 行 `PASS` 应与 `t00/recovery/recovery-drill.log` 逐项相同。脚本自己的 `ℹ tests …` 一行是测试输出，不计入。
+
+想不依赖执行人的脚本，再做一次三行的手工抽查：
+
+```bash
+git clone --quiet --branch codex/intelligent-ui-zcode \
+  "$RUN/t00/preserved/baseline-codex-intelligent-ui-zcode.bundle" "$SCRATCH/manual"
+git -C "$SCRATCH/manual" rev-parse HEAD
+shasum -a 256 "$SCRATCH/manual/webview/patches/0001-dsh-integration.patch" \
+  "$SCRATCH/manual/webview/dist/static/js/main.45ff65ac.js"
+```
+
+期望 HEAD 是 `003303ab…`，两个摘要以 `cce2683a` 和 `a49fbbea` 开头，全值见第 3 节。
+
+交回给协调人：日志全文、退出码、`node -v`、`pnpm -v`、`sw_vers -productVersion`、总耗时。出现任何 FAIL 或与期望不同的地方，原样保留日志，不要修改脚本或保留件，退回执行人。缓存是冷的时候要几分钟，热的时候约 10 秒。
+
 **这次演练证明了什么**：保留件足以恢复基线源码、基线包和补丁后的 vendor 源码，并且重建出的 `webview/dist` 逐字节相同。
 
 **没有演练的部分**：
@@ -104,6 +151,7 @@ bash <run-dir>/t00/recovery/recovery-drill.sh <run-dir> <scratch> <pnpm 所在�
 ## 6. 缺口
 
 - 证据根的位置是执行人选的默认值，需要协调人确认或改指。
+- 恢复演练只由执行人在本机跑过两次，第二人独立复跑尚未进行，步骤见第 4 节。
 - 成本与时延上限未经校准，等待确认。
-- 真实请求、样本预算、引擎修改、评阅人指派都还没有着落，对应任务已列为阻塞。
+- 真实请求与样本预算未授权，账户余额未核实，引擎修改、评阅人指派都还没有着落，对应任务已列为阻塞。公开的价目、并发限制和输出上限已对照官方文档，见 [t02-evidence-format.md 第 11 节](t02-evidence-format.md#11-真实调用前的核对)。
 - T01 的题集、隐藏题与编号不在本次范围，P0 的通过条件因此还不完整。
