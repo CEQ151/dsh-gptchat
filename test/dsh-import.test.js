@@ -66,3 +66,38 @@ test('导入暂存：旧操作的确认不会删除后来生成的新暂存', ()
   }
 })
 
+
+test('新版查询服务导入逻辑日志，不依赖 JSONL 文件', async () => {
+  const { readHostDshSession } = await import('../src/dsh-import.js')
+  const [header, ...events] = log.split('\n').map(JSON.parse)
+  const seen = []
+  const ctx = { get: name => name === 'sessionQuery' ? {
+    readSession: async id => { seen.push(id); return { session: header, events } },
+  } : undefined }
+  const session = await readHostDshSession(ctx, '/nonexistent', 's1')
+  assert.deepEqual(seen, ['s1'])
+  assert.deepEqual(session, parseSessionLog(log, 's1'))
+})
+
+test('新版读取失败不回退旧日志；空会话与子代理仍不导入', async () => {
+  const { readHostDshSession } = await import('../src/dsh-import.js')
+  const ctx = { get: () => ({ readSession: async () => { throw new Error('storage unavailable') } }) }
+  await assert.rejects(readHostDshSession(ctx, '/nonexistent', 's1'), /storage unavailable/)
+  for (const session of [{ id: 'empty' }, { id: 'subagent', origin: 'subagent' }]) {
+    const ctx = { get: () => ({ readSession: async () => ({ session, events: [] }) }) }
+    assert.equal(await readHostDshSession(ctx, '/nonexistent', session.id), undefined)
+  }
+})
+
+test('旧宿主没有查询服务时仍从 v4 JSONL 导入', async () => {
+  const { readHostDshSession } = await import('../src/dsh-import.js')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-import-legacy-'))
+  try {
+    const directory = path.join(home, 'sessions', 'workspace', 's1')
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'session.v4.jsonl'), log)
+    assert.deepEqual(await readHostDshSession({ get: () => undefined }, home, 's1'), parseSessionLog(log, 's1'))
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -64,6 +64,10 @@ export function parseSessionLog(text, fallbackId) {
       // 半行或损坏行跳过。
     }
   }
+  return parseSessionRecords(records, fallbackId)
+}
+
+function parseSessionRecords(records, fallbackId) {
   const header = records.find(record => record.type === 'session')
   if (header === undefined) return undefined
   if (header.origin === 'subagent' || (header.delegationDepth ?? 0) > 0) return undefined
@@ -172,6 +176,19 @@ export function readDshSession(home, sessionId) {
   const session = parseSessionLog(text, sessionId)
   if (session === undefined || session.messages.length === 0) return undefined
   return session
+}
+
+/** 新宿主通过查询服务读取逻辑日志，兼容 JSONL / SQLite 与尚未落盘的会话。 */
+export async function readHostDshSession(ctx, home, sessionId) {
+  const query = ctx.get('sessionQuery')
+  if (typeof query?.readSession !== 'function') return readDshSession(home, sessionId)
+  // 查询失败不能退回旧 JSONL：启用 SQLite 后旧文件可能已过时。
+  const snapshot = await query.readSession(sessionId)
+  const session = parseSessionRecords([
+    { ...snapshot.session, type: 'session' },
+    ...snapshot.events,
+  ], sessionId)
+  return session?.messages.length > 0 ? session : undefined
 }
 
 /** 暂存目录：宿主写，网页版取走。 */

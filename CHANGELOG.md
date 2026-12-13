@@ -2,6 +2,12 @@
 
 All notable changes to **GPTChat (`dsh-gptchat`)** are documented in this file.
 
+## 未发布 — 2.0.1 候选
+
+- 适配 DSH 0.3.0-rc.1 的统一 DeepSeek 授权和 HTTP 身份校验，保留旧宿主接口回退。
+- 账号退出时中止在途 DeepSeek 请求；HTTP 401 交由宿主使凭据失效。
+- 会话导入优先读取宿主查询服务，避免启用 SQLite 后继续读取过时的 JSONL 文件。
+
 ## v2.0.0 - 2026-12-07
 
 > 正式上架 npm，支持在 DSH 中输入 `dsh-gptchat` 一键安装与更新，同时打磨了 DSUI 交互视图与分段出图体验。

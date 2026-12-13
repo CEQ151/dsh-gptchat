@@ -16,7 +16,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_BASE_URL, TOKEN_HEADER, apiRoot, isInside } from './protocol.js'
-import { ackPending, listPending, readDshSession, stageImport } from './dsh-import.js'
+import { ackPending, listPending, readHostDshSession, stageImport } from './dsh-import.js'
 import { executePython, probePythonSandbox } from './sandbox.js'
 import { startPythonRuntime } from './python-runtime.js'
 import { runWebSyncAction } from './web-sync-actions.js'
@@ -127,6 +127,19 @@ function findApiKeyRef(ctx) {
 
 /** 解析一次上游请求的鉴权头：账户登录用 x-dsh-auth-token，API Key 路由用 x-api-key。 */
 export async function resolveUpstreamAuth(ctx, baseURL) {
+  const service = ctx.get('deepseekAuth')
+  if (typeof service?.authorize === 'function') {
+    const auth = await service.authorize({
+      consumer: 'dsh-gptchat',
+      accepts: ['account', 'api-key'],
+      billing: 'auto',
+      route: 'deepseek-account',
+      destination: { url: baseURL },
+      apiKeyHeaders: ['x-api-key'],
+    })
+    // 新服务负责目标绑定与凭据选择；没有授权时不能绕过它读取旧凭据。
+    return auth === undefined ? undefined : { ...auth, source: auth.kind }
+  }
   const token = await ctx.get('deepseekAccount')?.resolveToken(baseURL)
   if (token !== undefined) return { source: 'account', headers: { [TOKEN_HEADER]: token } }
   const ref = findApiKeyRef(ctx)
@@ -143,6 +156,26 @@ export async function resolveUpstreamAuth(ctx, baseURL) {
   }
   if (key === undefined || key.length === 0) return undefined
   return { source: 'api-key', headers: { 'x-api-key': key } }
+}
+
+/** 统一遵守新版授权生命周期；请求结束后撤下退登监听器，避免流式响应泄漏。 */
+export async function fetchUpstream(auth, target, init, consume) {
+  const controller = new AbortController()
+  const revoke = () => controller.abort(new Error('DeepSeek 账号已退出，请重新登录'))
+  auth.revoked?.addEventListener('abort', revoke, { once: true })
+  if (auth.revoked?.aborted) revoke()
+  try {
+    const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal
+    const response = await fetch(target, { ...init, signal })
+    try {
+      return await consume(response)
+    } finally {
+      // 先读完 401 响应，再清除授权，避免失效操作触发 revoked 后截断错误正文。
+      if (response.status === 401) await auth.reject?.()
+    }
+  } finally {
+    auth.revoked?.removeEventListener('abort', revoke)
+  }
 }
 
 /** 上游请求原样转发，鉴权换成 DSH 的账户凭据或 API Key；SSE 直接透传。 */
@@ -180,7 +213,7 @@ export async function proxyMessages(ctx, req, res) {
     // 带附件的请求要原样带上浏览器发的 anthropic-beta（files-api-…），
     // 少了它上游会直接 400：Missing or invalid anthropic-beta header。
     const beta = req.headers['anthropic-beta']
-    const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
+    await fetchUpstream(auth, `${apiRoot(baseURL)}/messages`, {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -192,22 +225,23 @@ export async function proxyMessages(ctx, req, res) {
       },
       body,
       signal: controller.signal,
-    })
-    if (controller.signal.aborted) return
-    if (!upstream.ok || upstream.body === null) {
-      const text = await upstream.text().catch(() => '')
-      if (!res.headersSent) {
-        res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+    }, async (upstream) => {
+      if (controller.signal.aborted) return
+      if (!upstream.ok || upstream.body === null) {
+        const text = await upstream.text().catch(() => '')
+        if (!res.headersSent) {
+          res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(text || JSON.stringify({ error: { message: '上游请求失败' } }))
+        }
+        return
       }
-      return
-    }
-    res.writeHead(200, {
-      'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
-      'cache-control': 'no-cache',
-      connection: 'keep-alive',
+      res.writeHead(200, {
+        'content-type': upstream.headers.get('content-type') ?? 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      })
+      await pipeline(Readable.fromWeb(upstream.body), res)
     })
-    await pipeline(Readable.fromWeb(upstream.body), res)
   } catch (error) {
     if (controller.signal.aborted) return
     throw error
@@ -238,7 +272,7 @@ async function proxySearch(ctx, req, res) {
     if (!res.writableEnded) controller.abort()
   })
   try {
-    const upstream = await fetch(`${apiRoot(baseURL)}/messages`, {
+    await fetchUpstream(auth, `${apiRoot(baseURL)}/messages`, {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -249,20 +283,21 @@ async function proxySearch(ctx, req, res) {
       },
       body: JSON.stringify(buildSearchRequest(query)),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+    }, async (upstream) => {
+      const text = await upstream.text()
+      if (!upstream.ok) {
+        sendJson(res, { ok: false, error: describeSearchError(upstream.status, text) }, 502)
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(text)
+      } catch {
+        sendJson(res, { ok: false, error: '联网搜索返回了无法解析的内容' }, 502)
+        return
+      }
+      sendJson(res, { ok: true, results: parseSearchResponse(parsed) })
     })
-    const text = await upstream.text()
-    if (!upstream.ok) {
-      sendJson(res, { ok: false, error: describeSearchError(upstream.status, text) }, 502)
-      return
-    }
-    let parsed
-    try {
-      parsed = JSON.parse(text)
-    } catch {
-      sendJson(res, { ok: false, error: '联网搜索返回了无法解析的内容' }, 502)
-      return
-    }
-    sendJson(res, { ok: true, results: parseSearchResponse(parsed) })
   } catch (error) {
     if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 502)
     else res.destroy()
@@ -300,12 +335,13 @@ async function proxyFiles(ctx, req, res, pathname) {
     init.body = Readable.toWeb(req)
     init.duplex = 'half'
   }
-  const upstream = await fetch(target, init)
-  const text = await upstream.text()
-  res.writeHead(upstream.status, {
-    'content-type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
+  await fetchUpstream(auth, target, init, async (upstream) => {
+    const text = await upstream.text()
+    res.writeHead(upstream.status, {
+      'content-type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
+    })
+    res.end(text)
   })
-  res.end(text)
 }
 
 /** 语音接口转发：ASR 收 multipart、TTS 回 PCM 流，浏览器不持有凭据。 */
@@ -325,23 +361,24 @@ async function proxyTools(ctx, req, res, pathname) {
   const headers = {
     'anthropic-version': '2023-06-01',
     ...auth.headers,
-    ...(req.headers.authorization === undefined ? {} : { authorization: req.headers.authorization }),
   }
+  if (auth.source === 'api-key') headers.authorization = `Bearer ${auth.headers['x-api-key']}`
   const contentType = req.headers['content-type']
   if (typeof contentType === 'string') headers['content-type'] = contentType
   if (typeof req.headers.accept === 'string') headers.accept = req.headers.accept
   const init = { method: req.method, headers, redirect: 'error', signal: controller.signal }
   if (req.method !== 'GET' && req.method !== 'HEAD') init.body = await readBody(req)
-  const upstream = await fetch(target, init)
-  res.writeHead(upstream.status, {
-    'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream',
-    'cache-control': 'no-store',
+  await fetchUpstream(auth, target, init, async (upstream) => {
+    res.writeHead(upstream.status, {
+      'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream',
+      'cache-control': 'no-store',
+    })
+    if (upstream.body === null) {
+      res.end()
+      return
+    }
+    await pipeline(Readable.fromWeb(upstream.body), res)
   })
-  if (upstream.body === null) {
-    res.end()
-    return
-  }
-  await pipeline(Readable.fromWeb(upstream.body), res)
 }
 
 /** 自检：入口页、静态资源、一次真实生成。 */
@@ -365,7 +402,7 @@ async function selfTest(ctx) {
     const baseURL = DEFAULT_BASE_URL
     const auth = await resolveUpstreamAuth(ctx, baseURL)
     if (auth === undefined) throw new Error('没有可用的 DeepSeek 凭据：账户未登录且未配置 API Key')
-    const response = await fetch(`${apiRoot(baseURL)}/messages`, {
+    await fetchUpstream(auth, `${apiRoot(baseURL)}/messages`, {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -381,9 +418,10 @@ async function selfTest(ctx) {
         stream: true,
       }),
       signal: AbortSignal.timeout(60_000),
+    }, async (response) => {
+      const text = await response.text()
+      add('messages', response.ok && text.includes('message_stop'), `${response.status} · ${text.length} bytes`)
     })
-    const text = await response.text()
-    add('messages', response.ok && text.includes('message_stop'), `${response.status} · ${text.length} bytes`)
   } catch (error) {
     add('messages', false, String(error?.message ?? error))
   }
@@ -393,18 +431,29 @@ async function selfTest(ctx) {
 /**
  * 插件路由不在 DSH 的 /api 信任栅栏内，必须自己调用 Connection 的
  * Host/Origin 校验和浏览器认证；否则任何网页都能借已登录的 DSH 调用转发接口。
- * 桌面 App 自身窗口（dsh-app:）不走浏览器 Cookie，直接放行。
+ * 仅旧宿主保留 dsh-app: 来源的兼容分支；新版遵守 WebServer / admit 的认证结果。
  * @returns {number | undefined} 拒绝状态码，放行时为 undefined
  */
-function untrustedRejection(ctx, req) {
-  const origin = String(req.headers?.origin ?? '')
-  if (origin === 'dsh-app://app') return undefined
+function untrustedRejection(ctx, req, peer) {
+  // 新版 WebServer 已完成来源与身份校验；只接受宿主所有者。
+  if (peer !== undefined) return peer.principal?.kind === 'owner' && !peer.signal?.aborted ? undefined : 403
   let connection
   try {
     connection = ctx.get('connection')
   } catch {
     return undefined
   }
+  if (typeof connection?.admit === 'function') {
+    try {
+      const admission = connection.admit(req)
+      if (admission.rejection !== undefined) return admission.rejection
+      return admission.peer?.principal?.kind === 'owner' && !admission.peer.signal?.aborted ? undefined : 403
+    } catch {
+      return 401
+    }
+  }
+  const origin = String(req.headers?.origin ?? '')
+  if (origin === 'dsh-app://app') return undefined
   if (connection === undefined || typeof connection.requestRejection !== 'function') return undefined
   try {
     return connection.requestRejection(req)
@@ -413,11 +462,11 @@ function untrustedRejection(ctx, req) {
   }
 }
 
-function sandboxAdmission(ctx, req, token) {
+function sandboxAdmission(ctx, req, token, peer) {
   try {
     const connection = ctx.get('connection')
-    if (typeof connection?.requestRejection !== 'function') return 503
-    return connection.requestRejection(req) ?? (req.headers['x-dsh-gptchat-runtime'] === token ? undefined : 403)
+    if (peer === undefined && typeof connection?.admit !== 'function' && typeof connection?.requestRejection !== 'function') return 503
+    return untrustedRejection(ctx, req, peer) ?? (req.headers['x-dsh-gptchat-runtime'] === token ? undefined : 403)
   } catch {
     return 401
   }
@@ -429,14 +478,14 @@ function sandboxAdmission(ctx, req, token) {
  */
 export function createWebview(ctx, home) {
   const runtimeToken = randomBytes(24).toString('base64url')
-  return async function handle(req, res) {
+  return async function handle(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const { pathname } = url
     const method = (req.method ?? 'GET').toUpperCase()
     const isGet = method === 'GET' || method === 'HEAD'
 
     // 与 DSH 自己的 /api 一样要求可信 Host/Origin 与已登录浏览器凭据。
-    const rejection = untrustedRejection(ctx, req)
+    const rejection = untrustedRejection(ctx, req, peer)
     if (rejection !== undefined) {
       sendJson(res, { error: { message: rejection === 403 ? '请求来源不受信任' : '需要 DSH 登录' } }, rejection)
       return
@@ -495,7 +544,7 @@ export function createWebview(ctx, home) {
     if (pathname === '/webchat/api/import/stage' && method === 'POST') {
       const body = await readJsonBody(req)
       const sessionId = String(body.sessionId ?? '')
-      const session = readDshSession(home, sessionId)
+      const session = await readHostDshSession(ctx, home, sessionId)
       if (session === undefined) {
         sendJson(res, { ok: false, error: '找不到这条会话，或它没有可导入的内容' }, 404)
         return
@@ -540,7 +589,7 @@ export function createWebview(ctx, home) {
 
     // Python 操作独立要求宿主认证与同源页面发出的运行标记。
     if (pathname.startsWith('/webchat/api/sandbox/')) {
-      const rejection = sandboxAdmission(ctx, req, runtimeToken)
+      const rejection = sandboxAdmission(ctx, req, runtimeToken, peer)
       if (rejection !== undefined) {
         sendJson(res, { state: 'unsupported', error: '当前 DSH 宿主无法认证此 Python 请求' }, rejection)
         return

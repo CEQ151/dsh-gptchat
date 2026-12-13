@@ -4,7 +4,7 @@
 
 ## 版本边界
 
-产品与架构文档描述 `main` 的 v2.0.0 源码。其他分支或工作树中的候选改动，以对应提交和验收记录为准；合入主分支时同步更新文档。`codex/v3-hybrid-explanations` 中的原生公式卡片、HTML 知识树选型和输出风格改动需按候选版本核对。已发布功能与修复记录见 `CHANGELOG.md`。
+已发布基线为 v2.0.0；本地 v2.0.1 候选增加 DSH 0.3.0-rc.1 适配，验证范围见 [适配记录](plans/dsh-030-compat.md)。产品与架构文档随当前源码维护。其他分支或工作树中的候选改动，以对应提交和验收记录为准；合入主分支时同步更新文档。`codex/v3-hybrid-explanations` 中的原生公式卡片、HTML 知识树选型和输出风格改动需按候选版本核对。已发布功能与修复记录见 `CHANGELOG.md`。
 
 ## 面向用户
 
@@ -28,6 +28,7 @@
 
 | 文档 | 状态 | 内容 |
 |---|---|---|
+| [plans/dsh-030-compat.md](plans/dsh-030-compat.md) | 本地候选 | DSH 0.3.0-rc.1 接口核查、适配范围与验证记录 |
 | [plans/dsh-gptchat-release.md](plans/dsh-gptchat-release.md) | 历史计划 | 首次发布的实施顺序与验收记录 |
 | [plans/progressive-thinking-output.md](plans/progressive-thinking-output.md) | 设计讨论稿 | 两阶段出图的请求拆分、交接格式、状态与验收指标 |
 | [plans/progressive-thinking-recovery.md](plans/progressive-thinking-recovery.md) | 设计讨论稿 | 阶段切换、停止/派发竞态与组件级恢复 |

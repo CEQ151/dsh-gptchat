@@ -57,13 +57,13 @@ GPTChat 由三部分组成：
 
 ### 凭据解析
 
-`resolveUpstreamAuth` 的优先级：
+`resolveUpstreamAuth` 按宿主能力选择授权接口：
 
-1. DSH 账户登录：`deepseekAccount.resolveToken()` → `x-dsh-auth-token`
-2. DSH 模型设置里的 API Key：按 `apiKeyEnv` 描述名取 `credentials.resolve()`；没有则回退 `DEEPSEEK_API_KEY` 环境变量 → `x-api-key`
-3. 两者都没有：返回 401，文案提示登录账户或配置 API Key
+- 新宿主使用 `deepseekAuth.authorize()`，固定官方目的地，按 `auto` 与 `deepseek-account` 路由规则选择凭据。服务存在但无授权或报错时，不回读旧凭据。
+- 无统一授权服务的旧宿主先使用 `deepseekAccount.resolveToken()` → `x-dsh-auth-token`；无账户令牌时，按模型设置的 `apiKeyEnv` 取 `credentials.resolve()`，再回退对应环境变量 → `x-api-key`。
+- 没有可用授权时返回 401，提示登录账户或配置 API Key。
 
-附件转发在 API Key 路径下额外带 `Authorization: Bearer <key>`。
+附件与语音转发在 API Key 路径下额外带 `Authorization: Bearer <key>`，语音请求不使用浏览器占位 Authorization 覆盖宿主凭据。
 
 ### Messages
 
@@ -151,6 +151,8 @@ GPTChat 由三部分组成：
 
 ## 导入
 
+- 新宿主优先通过 `sessionQuery.readSession()` 读取逻辑日志，覆盖 JSONL / SQLite 与当前运行中的会话；查询失败不回读可能过时的文件。无查询服务时沿用 v4 JSONL 文件读取。
+
 - 左侧面板由 `slots` 和 `layout` 注册。会话导入优先接入 `contextMenus`；旧宿主在 `sidebar.workspaces.session.menu.item` 渲染宿主自带的菜单按钮。两个入口共用同一次暂存请求，菜单服务就绪或卸载时切换注册。
 - 每次主动导入一个 `importId`；回执先 pending，会话保存成功后 done；ACK 按 `importId` 精确匹配，旧/无标识确认不能删新暂存。
 - 已有本地会话时只做前缀更新/追加，本地续聊、分支、标题、置顶优先保留；ZIP 导出/回导保留消息原始 ID，以便之后继续从 DSH 导入。
@@ -167,6 +169,8 @@ GPTChat 由三部分组成：
 - Python 运行时：`$DSH_HOME/dsh-gptchat/runtime/`。
 
 ## 桌面壳
+
+- 新宿主 `/webchat` 路由显式要求认证，使用 WebServer 传入的所有者 Peer；直接调用时走 `connection.admit()`，旧版继续走 `requestRejection()`。Python 同时要求同源页面运行标记。
 
 - 一个入口：`main` 与 `sidebar.panellist` 用同一个 key 注册左侧面板；iframe 指向 `/webchat/`。
 - 会话右键菜单：新版 `contextMenus`，旧版 `sidebar.workspaces.session.menu.item`；同一时刻只保留一个入口。
@@ -199,6 +203,9 @@ npm run build:webview
 只改 `webview/dist` 或 `client.js` 时通常刷新页面即可；宿主 `index.js` / `src/*` 改动需要重新安装插件。
 
 ## 兼容性
+
+- 2.0.1 候选支持 DSH 0.3.0-rc.1，保留 0.1.7-alpha.1 起的旧接口回退；实际核查与验证边界见 [适配记录](plans/dsh-030-compat.md)。
+- 新版统一授权的 `revoked` 信号覆盖完整响应读取；上游 HTTP 401 正文处理后调用 `reject()`。新服务无授权或报错时不回读旧凭据。
 
 - DSH Go / Android WebView 可能停留在 Chromium 110 之前。上游 v0.1.4 已把 `Array.prototype.toSorted` / `toReversed` 改为不依赖 ES2023 的写法；`frontend-compat` 测试继续守住源码和构建产物。
 - `engines.dsh` / 可选 peer 最低兼容 `0.1.7-alpha.1`；不能只靠降低版本号，插件必须在新旧宿主都能挂载。

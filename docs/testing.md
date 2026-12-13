@@ -19,11 +19,14 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 | 文件 | 覆盖 |
 |---|---|
 | `test/protocol.test.js` | 端点根补 `/v1`、静态资源路径越界 |
-| `test/dsh-import.test.js` | 多帧 zstd 解压、DSH 日志解析、上下文注入合并、子代理过滤、暂存与 `importId` ACK |
+| `test/dsh-import.test.js` | 多帧 zstd 解压、DSH 日志与查询服务读取、旧文件回退、上下文注入合并、子代理过滤、暂存与 `importId` ACK |
 | `test/frontend-compat.test.js` | vendor 源码与 `webview/dist` 不使用旧内核不支持的 ES2023 数组方法 |
 | `test/request-tools.test.js` | 工具声明只含客户端工具、每轮声明一致、调用上限那一轮不摘工具、只开搜索时循环仍执行 |
 | `test/models.test.js` | 官方模型白名单与旧别名、拒绝第三方模型、只走官方 API |
-| `test/webview-auth.test.js` | 账户令牌、API Key、环境变量的优先级与缺失处理 |
+| `test/webview-auth.test.js` | 新旧授权、目标绑定、401 失效、退登取消、API Key 与环境变量回退 |
+| `test/webview-upstream.test.js` | 聊天、搜索、附件、语音、自检的新版授权链路、401 与语音宿主凭据 |
+| `test/webview-admission.test.js` | 新版 Peer / admit 与旧版 requestRejection、所有者限制、Python 页面标记 |
+| `test/dsh-host-compat.test.js` | 可选真实 DSH 0.3 运行时集成：挂载、授权、HTTP 认证、静态资源、卸载 |
 | `test/web-search.test.js` | 宿主搜索请求形状、结果去重与截断、错误文案 |
 | `test/client-menu.test.js` | 新旧宿主导入菜单、菜单服务晚启动与卸载、导入失败重试、拖动命中层 |
 | `test/attachment-limit.test.js` | 文档 20 / 图片 600 分别计数、历史 `serverId`、纯文本不受历史附件限制、图片字节与 MIME 回退、上传回包字段 |
@@ -38,6 +41,8 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 
 新增可自动化的逻辑时，优先补对应 `test/*.test.js`，不要先在文档里写一套“让 Agent 自己看”的验收标准。
 
+真实 DSH 0.3 集成可设置 `DSH_GPTCHAT_HOST_ROOT` 为包含 `package.json` 与 `node_modules` 的宿主安装目录，再运行 `node --test test/dsh-host-compat.test.js`。使用满足目标宿主要求的 Node；测试只在隔离 Context 中挂载服务，并使用测试凭据。未设置该变量时该项跳过。具体执行记录见 [0.3 适配记录](plans/dsh-030-compat.md)。
+
 ## 系统自检
 
 - `GET /webchat/api/self-test`：入口页注入、静态主资源存在、一次真实 Messages 请求返回 `message_stop`；三项全绿才算通过。
@@ -49,7 +54,7 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 
 ### 安装与宿主兼容
 
-- 在 `0.1.7-alpha.1`、`0.2.0-rc.2`、`0.2.1-rc.4` 和 `0.2.2-rc.5` 检查安装、登录后发消息和会话导入；新版检查菜单、键盘与通知。
+- 在 `0.1.7-alpha.1`、`0.2.0-rc.2`、`0.2.1-rc.4`、`0.2.2-rc.5` 和 `0.3.0-rc.1` 检查安装、登录后发消息和会话导入；新版检查菜单、键盘与通知。
 - 最终包安装后的发布前 smoke。
 
 ### 聊天与渲染

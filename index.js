@@ -24,7 +24,8 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/webchat',
-    handler: (req, res) => webview(req, res),
+    auth: 'required',
+    handler: (req, res, peer) => webview(req, res, peer),
   }), 'webchat.routes')
 }
 
