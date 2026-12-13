@@ -35,14 +35,13 @@
 
 Intelligent UI 是回答内嵌可视化的统称，各类型按实际渲染器区分。
 
-| 类型 | 当前主分支实现 |
+| 类型 | 当前实验分支实现 |
 |---|---|
 | DSUI 图形与交互组件 | `ui` 围栏内调用 DSUI，绘制几何、矢量、曲线及参数控件 |
 | SVG 示意图 | `svg` 围栏，由前端处理静态或流式 SVG |
 | HTML 视图 | `ui` 或 `html` 围栏中的 HTML，在隔离 iframe 中运行；支持内置 KaTeX |
 | Mermaid 图 | `mermaid` 围栏，由 Mermaid 渲染器处理 |
-
-候选分支中的 `dsh-visual` 原生矩阵、对照与公式流程卡片，以及知识树优先使用 HTML 的选型规则，需随对应代码合入后补入当前能力清单。版本边界见[文档索引](README.md#版本边界)。
+| 原生图文卡片 | `dsh-visual` 的矩阵、对照和公式流程，详见[协议](plans/v3-rendering-protocol.md) |
 
 ## 非目标
 

@@ -111,3 +111,28 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 - 可自动化的行为：写测试。
 - 测试命令、测试分层、无法自动化的缺口：写本文件。
 - 不要把逐条功能验收步骤搬进 `AGENTS.md` 或本文件；那样只会让文档和真实测试脱节。
+
+## 混合图文宿主回放
+
+在 macOS 上用独立 DSH Web 配置重放固定 Messages SSE。先构建当前前端，再把测试包安装至临时配置。测试包保留现有宿主和 GPTChat 面板入口，仅替换 Messages 代理调用。未定义的请求返回 422，测试包用于本地回放。
+
+```bash
+npm run build:webview
+qa_dir="$(mktemp -d)"
+node scripts/prepare-hybrid-web-replay.mjs "$qa_dir/bundle"
+DSH_HOME="$qa_dir/home" dsh plugin --profile web add "link:$qa_dir/bundle"
+mkdir -p "$qa_dir/browser-tools"
+npm install --prefix "$qa_dir/browser-tools" --no-audit --no-fund --ignore-scripts playwright-core
+DSH_HOME="$qa_dir/home" dsh web --no-open --host 127.0.0.1 --port 0 > "$qa_dir/host.log" 2>&1 &
+qa_host_pid=$!
+```
+
+启动日志出现本地 URL 后，在同一终端运行以下命令。日志包含临时登录 URL，请保存在隔离测试目录。完成后停止该测试宿主。
+
+```bash
+node scripts/smoke-hybrid-web.mjs "$qa_dir/host.log" "$qa_dir/screenshots" \
+  "$qa_dir/browser-tools" '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+kill "$qa_host_pid"
+```
+
+结果保存 PNG 和 `evidence.json`。回放检查 Jordan 卡片流式提交和选中状态、分支 Mermaid、毕奥–萨伐尔沙箱滑块、窄面板、双主题、故障隔离和重开读取。完整条件见[实施计划](plans/v3-rendering-implementation.md)。

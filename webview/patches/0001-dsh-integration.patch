@@ -2961,12 +2961,67 @@ index 0000000..d3c9bc3
 +    </div>
 +  )
 +})
+diff --git a/src/components/markdown/Markdown.tsx b/src/components/markdown/Markdown.tsx
+index a420f2d..911690e 100644
+--- a/src/components/markdown/Markdown.tsx
++++ b/src/components/markdown/Markdown.tsx
+@@ -1,12 +1,15 @@
+-import { memo, useMemo } from 'react'
++import { memo, useMemo, useSyncExternalStore } from 'react'
+ import type { Source } from '../../services/chat/view.js'
+-import { toMdAst } from '../../services/markdown/parse.js'
++import { loadGenerativeUi, subscribeGenerativeUi } from '../../services/chat/generativeUi.js'
++import { toMdAst, type VisualCardScope } from '../../services/markdown/parse.js'
+ import { useScrollToBottom } from '../messages/scrollContext.js'
+ import { MarkdownAstRenderer } from './MarkdownAstRenderer.js'
+ import { useThrottleMarkdownRender } from './useThrottleMarkdownRender.js'
+ import './markdown.css'
+ import './highlight.css'
+ 
++const isGenerativeUiEnabled = () => loadGenerativeUi().enabled
++
+ /**
+  * 渲染链路：节流 → 解析 AST → 渲染。
+  * 传入 sources 时把正文里的 [citation:N] 渲染为角标。
+@@ -18,6 +21,8 @@ export const Markdown = memo(function Markdown({
+   className,
+   disableLink,
+   sources,
++  visualCards = false,
++  visualCardScope,
+ }: {
+   content: string
+   loading: boolean
+@@ -25,12 +30,15 @@ export const Markdown = memo(function Markdown({
+   className?: string
+   disableLink: boolean
+   sources?: Source[]
++  visualCards?: boolean
++  visualCardScope?: VisualCardScope
+ }) {
+   const scrollToBottom = useScrollToBottom()
+   const throttledMarkdown = useThrottleMarkdownRender(content, loading)
++  const visualEnabled = useSyncExternalStore(subscribeGenerativeUi, isGenerativeUiEnabled)
+   const ast = useMemo(
+-    () => (throttledMarkdown ? toMdAst(throttledMarkdown, { sources, disableLink }) : null),
+-    [throttledMarkdown, sources, disableLink]
++    () => (throttledMarkdown ? toMdAst(throttledMarkdown, { sources, disableLink, visualCards: visualCards && visualEnabled, visualCardScope, streaming: loading }) : null),
++    [throttledMarkdown, sources, disableLink, visualCards, visualEnabled, visualCardScope, loading]
+   )
+   return ast ? (
+     <MarkdownAstRenderer
 diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
-index ce4b643..3c146a9 100644
+index ce4b643..939353a 100644
 --- a/src/components/markdown/MarkdownAstRenderer.tsx
 +++ b/src/components/markdown/MarkdownAstRenderer.tsx
-@@ -11,7 +11,7 @@ import type {
+@@ -9,9 +9,13 @@ import type {
+   Table as TableNode,
+ } from 'mdast'
  import { CitationLink } from '../search/CitationLink.js'
++import { useTranslate } from '../../i18n/index.js'
++import { VisualFlowCard } from './VisualFlowCard.js'
++import { VisualComparisonCard } from './VisualComparisonCard.js'
++import { VisualMatrixCard } from './VisualMatrixCard.js'
  import { CodeBlock } from './CodeBlock.js'
  import { ImageAsLink, Link } from './Link.js'
 -import { InlineMath, MathBlock } from './MathFormula.js'
@@ -2974,7 +3029,7 @@ index ce4b643..3c146a9 100644
  
  const Html = memo(function Html({ value }: { value: string }) {
    if (/^<br\s*\/?>$/i.test(value)) {
-@@ -108,7 +108,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
+@@ -108,7 +112,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
  }) {
    switch (node.type) {
      case 'inlineMath':
@@ -2983,7 +3038,37 @@ index ce4b643..3c146a9 100644
      case 'break':
        return <br />
      case 'emphasis':
-@@ -197,6 +197,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -163,6 +167,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+     nodes: Array<BlockContent | DefinitionContent>
+     loading: boolean
+   }) {
++    const t = useTranslate()
+     return nodes.map((node, index) => {
+       switch (node.type) {
+         case 'math':
+@@ -191,15 +196,32 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+               <MarkdownPhrasingContent nodes={node.children} />
+             </p>
+           )
+-        case 'code':
++        case 'code': {
++          const visual = node.data?.visualCard
++          if (visual?.ok) {
++            const { card } = visual
++            if (card.kind === 'flow') return <VisualFlowCard key={card.id} card={card} />
++            return card.kind === 'matrix'
++              ? <VisualMatrixCard key={card.id} card={card} />
++              : <VisualComparisonCard key={card.id} card={card} />
++          }
++          if (visual) {
++            return visual.reason === 'incomplete' && loading ? null : (
++              <div key={index} className="ds-visual-card-unavailable" data-visual-error={visual.reason}>
++                {t('visualCardUnavailable')}
++              </div>
++            )
++          }
+           return (
+             <CodeBlock
                key={index}
                code={node.value}
                infostring={node.lang || 'text'}
@@ -2991,7 +3076,11 @@ index ce4b643..3c146a9 100644
                loading={loading}
              />
            )
-@@ -236,10 +237,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
++        }
+         case 'table':
+           return <Table node={node} key={index} />
+         case 'list':
+@@ -236,10 +258,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
      () => (
        <div className={clsx('ds-markdown', className)}>
          {/* 解析器在根节点下产出块级内容。 */}
@@ -3119,6 +3208,173 @@ index 72e86c9..4d46bb2 100644
 +    </div>
 +  )
  })
+diff --git a/src/components/markdown/VisualComparisonCard.tsx b/src/components/markdown/VisualComparisonCard.tsx
+new file mode 100644
+index 0000000..274d8f6
+--- /dev/null
++++ b/src/components/markdown/VisualComparisonCard.tsx
+@@ -0,0 +1,29 @@
++import { memo, useId } from 'react'
++import type { ComparisonCard } from '../../services/markdown/visualCard.js'
++import { MathBlock } from './MathFormula.js'
++import './visualComparisonCard.css'
++
++export const VisualComparisonCard = memo(function VisualComparisonCard({ card }: { card: ComparisonCard }) {
++  const labelId = useId()
++
++  return (
++    <section className="ds-visual-comparison" data-visual-id={card.id} aria-labelledby={labelId}>
++      <div className="ds-visual-comparison-title" id={labelId}>{card.title}</div>
++      <div className="ds-visual-comparison-items" data-layout={card.layout} role="list">
++        {card.items.map(({ label, note, math }, index) => (
++          <div className="ds-visual-comparison-item" key={index} role="listitem">
++            <div>
++              <div className="ds-visual-comparison-label">{label}</div>
++              {note && <div className="ds-visual-comparison-note">{note}</div>}
++            </div>
++            {math && (
++              <div className="ds-visual-comparison-math">
++                {math.map((formula, formulaIndex) => <MathBlock key={formulaIndex} value={formula} />)}
++              </div>
++            )}
++          </div>
++        ))}
++      </div>
++    </section>
++  )
++})
+diff --git a/src/components/markdown/VisualFlowCard.tsx b/src/components/markdown/VisualFlowCard.tsx
+new file mode 100644
+index 0000000..69c19c5
+--- /dev/null
++++ b/src/components/markdown/VisualFlowCard.tsx
+@@ -0,0 +1,57 @@
++import { memo, useId, type CSSProperties } from 'react'
++import type { FlowCard } from '../../services/markdown/visualCard.js'
++import { useTranslate } from '../../i18n/index.js'
++import { MathBlock } from './MathFormula.js'
++import './visualFlowCard.css'
++
++function Connector({ before, after }: { before: number; after: number }) {
++  const branches = Math.max(before, after)
++  return (
++    <div className="ds-visual-flow-connector" aria-hidden="true">
++      <svg viewBox="0 0 300 28" preserveAspectRatio="none" focusable="false">
++        <path d={branches === 1 ? 'M150 0 V28' : before === 1 ? 'M150 0 V12' : 'M150 12 V28'}
++          vectorEffect="non-scaling-stroke" />
++        {branches > 1 && Array.from({ length: branches }, (_, index) => {
++          const center = 300 * (index + 0.5) / branches
++          const path = before > 1 ? `M${center} 0 V12 H150` : `M150 12 H${center} V28`
++          return <path key={index} d={path} vectorEffect="non-scaling-stroke" />
++        })}
++      </svg>
++      <div className="ds-visual-flow-arrowheads" style={{ '--flow-columns': after } as CSSProperties}>
++        {Array.from({ length: after }, (_, index) => <span key={index} />)}
++      </div>
++    </div>
++  )
++}
++
++export const VisualFlowCard = memo(function VisualFlowCard({ card }: { card: FlowCard }) {
++  const titleId = useId()
++  const t = useTranslate()
++  return (
++    <section className="ds-visual-flow" data-visual-id={card.id} aria-labelledby={titleId}>
++      <div className="ds-visual-flow-title" id={titleId}>{card.title}</div>
++      <ol className="ds-visual-flow-stages" role="list">
++        {card.stages.map((stage, index) => (
++          <li key={index} className="ds-visual-flow-stage">
++            {index > 0 && <Connector before={card.stages[index - 1].length} after={stage.length} />}
++            <div className="ds-visual-flow-lanes" data-branches={stage.length > 1 || undefined}
++              role={stage.length > 1 ? 'group' : undefined}
++              aria-label={stage.length > 1 ? t('visualFlowBranches') : undefined}
++              style={{ '--flow-columns': stage.length } as CSSProperties}>
++              {stage.length > 1 && <div className="ds-visual-flow-branch-label" aria-hidden="true">{t('visualFlowBranches')}</div>}
++              {stage.map(({ label, note, math }, itemIndex) => (
++                <div key={itemIndex} className="ds-visual-flow-node"
++                  data-result={index === card.stages.length - 1 && stage.length === 1 || undefined}>
++                  <div className="ds-visual-flow-label">{label}</div>
++                  {math?.length === 2 && <MathBlock value={math[0]} />}
++                  {note && <div className="ds-visual-flow-note">{note}</div>}
++                  {math && <MathBlock value={math[math.length - 1]} />}
++                </div>
++              ))}
++            </div>
++          </li>
++        ))}
++      </ol>
++    </section>
++  )
++})
+diff --git a/src/components/markdown/VisualMatrixCard.tsx b/src/components/markdown/VisualMatrixCard.tsx
+new file mode 100644
+index 0000000..e9ee624
+--- /dev/null
++++ b/src/components/markdown/VisualMatrixCard.tsx
+@@ -0,0 +1,63 @@
++import { memo, useId, useState } from 'react'
++import type { MatrixCard } from '../../services/markdown/visualCard.js'
++import { InlineMath } from './MathFormula.js'
++import './visualMatrixCard.css'
++
++export const VisualMatrixCard = memo(function VisualMatrixCard({ card }: { card: MatrixCard }) {
++  const labelId = useId()
++  const [selected, setSelected] = useState(card.defaultId)
++  const option = card.options.find(({ id }) => id === selected) ??
++    card.options.find(({ id }) => id === card.defaultId) ?? card.options[0]
++
++  const blocks = new Map<number, number>()
++  let start = 0
++  for (const [index, size] of (option.diagonalBlocks ?? []).entries()) {
++    for (let offset = 0; offset < size; offset++) blocks.set(start + offset, index)
++    start += size
++  }
++
++  return (
++    <section className="ds-visual-matrix" data-visual-id={card.id} aria-labelledby={labelId}>
++      <div id={labelId} className="ds-visual-matrix-title">{card.title}</div>
++      {card.options.length > 1 ? (
++        <div className="ds-visual-matrix-options" role="radiogroup" aria-labelledby={labelId}>
++          {card.options.map((item) => (
++            <label key={item.id}>
++              <input type="radio" name={labelId} checked={option.id === item.id}
++                onChange={() => setSelected(item.id)} />
++              <span>{item.label}</span>
++            </label>
++          ))}
++        </div>
++      ) : null}
++      <div className="ds-visual-matrix-result" aria-live="polite" data-selected-option={option.id}>
++        <div className="ds-visual-matrix-scroll">
++          <table className="ds-visual-matrix-grid" aria-label={option.label}>
++            <tbody>
++              {option.rows.map((row, i) => (
++                <tr key={i}>
++                  {row.map((cell, j) => {
++                    const group = blocks.get(i)
++                    return (
++                      <td key={j} data-block={group !== undefined && group === blocks.get(j) ? group : undefined}>
++                        <InlineMath value={cell} />
++                      </td>
++                    )
++                  })}
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        </div>
++        {option.metrics?.length ? (
++          <dl className="ds-visual-matrix-metrics">
++            {option.metrics.map((metric, index) => (
++              <div key={index}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
++            ))}
++          </dl>
++        ) : null}
++        {option.note ? <div className="ds-visual-matrix-note">{option.note}</div> : null}
++      </div>
++    </section>
++  )
++})
 diff --git a/src/components/markdown/markdown.css b/src/components/markdown/markdown.css
 index 7b90b33..00d7aea 100644
 --- a/src/components/markdown/markdown.css
@@ -3384,6 +3640,332 @@ index 7b90b33..00d7aea 100644
 +  cursor: pointer;
 +}
 \ No newline at end of file
+diff --git a/src/components/markdown/visualComparisonCard.css b/src/components/markdown/visualComparisonCard.css
+new file mode 100644
+index 0000000..6b66c86
+--- /dev/null
++++ b/src/components/markdown/visualComparisonCard.css
+@@ -0,0 +1,78 @@
++.ds-visual-comparison {
++  --comparison-line: var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  container-type: inline-size;
++  margin-block: 16px;
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++
++.ds-visual-comparison-title {
++  border-inline-start: 3px solid var(--ds-theme, #4263eb);
++  padding-inline-start: 10px;
++  font-weight: 600;
++  margin-bottom: 10px;
++}
++
++.ds-visual-comparison-items {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++}
++
++.ds-visual-comparison-items[data-layout="rows"] {
++  border-block: 1px solid var(--comparison-line);
++}
++
++.ds-visual-comparison-items[data-layout="rows"] > * + * {
++  border-top: 1px solid var(--comparison-line);
++}
++
++.ds-visual-comparison-items[data-layout="grid"] {
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
++  gap: 10px;
++}
++
++.ds-visual-comparison-item {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  align-content: start;
++  gap: 6px 16px;
++  padding: 12px 14px;
++}
++
++.ds-visual-comparison-items[data-layout="grid"] > .ds-visual-comparison-item {
++  border: 1px solid var(--comparison-line);
++  border-radius: 10px;
++  background: color-mix(in srgb, currentColor 3%, transparent);
++}
++
++.ds-visual-comparison-label {
++  font-weight: 600;
++}
++
++.ds-visual-comparison-note {
++  margin-top: 4px;
++  font-size: .9em;
++}
++
++.ds-visual-comparison .ds-visual-comparison-math > .ds-markdown-math.katex-display {
++  margin-block: 4px;
++}
++
++@container (min-width: 32rem) {
++  .ds-visual-comparison-items[data-layout="rows"] > .ds-visual-comparison-item:has(.ds-visual-comparison-math) {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++  }
++
++  .ds-visual-comparison-items[data-layout="rows"] .ds-visual-comparison-item > :first-child {
++    flex: 1 0 42%;
++    min-inline-size: 0;
++  }
++
++  .ds-visual-comparison-items[data-layout="rows"] .ds-visual-comparison-math {
++    flex: 1 0 auto;
++    min-inline-size: 51%;
++    max-inline-size: 100%;
++  }
++}
+diff --git a/src/components/markdown/visualFlowCard.css b/src/components/markdown/visualFlowCard.css
+new file mode 100644
+index 0000000..e404c09
+--- /dev/null
++++ b/src/components/markdown/visualFlowCard.css
+@@ -0,0 +1,135 @@
++.ds-visual-flow {
++  --flow-border: var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  --flow-accent: var(--ds-theme, #4263eb);
++  --flow-wire: color-mix(in srgb, currentColor 44%, transparent);
++  container-type: inline-size;
++  min-width: 0;
++  overflow-wrap: anywhere;
++  margin-block: 16px;
++  padding: 14px clamp(10px, 3%, 20px) 16px;
++  border: 1px solid var(--flow-border);
++  border-radius: 12px;
++}
++
++.ds-visual-flow-title {
++  font-weight: 650;
++  margin-bottom: 12px;
++}
++
++.ds-markdown .ds-visual-flow .ds-visual-flow-stages {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++
++.ds-markdown .ds-visual-flow .ds-visual-flow-stage {
++  margin: 0;
++}
++
++.ds-visual-flow-connector {
++  position: relative;
++  height: 28px;
++  color: var(--flow-wire);
++}
++
++.ds-visual-flow-connector > svg {
++  display: block;
++  width: 100%;
++  height: 100%;
++  fill: none;
++  stroke: currentColor;
++  stroke-width: 1.5;
++}
++
++.ds-visual-flow-arrowheads,
++.ds-visual-flow-lanes {
++  display: grid;
++  grid-template-columns: repeat(var(--flow-columns), minmax(0, 1fr));
++}
++
++.ds-visual-flow-arrowheads {
++  position: absolute;
++  inset: auto 0 1px;
++  justify-items: center;
++}
++
++.ds-visual-flow-arrowheads > span {
++  width: 7px;
++  height: 7px;
++  margin-inline-start: 0;
++  border-right: 1.5px solid currentColor;
++  border-bottom: 1.5px solid currentColor;
++  transform: rotate(45deg);
++}
++
++.ds-visual-flow-node {
++  min-width: 0;
++  margin-inline: clamp(4px, 1cqi, 9px);
++  padding: 10px 12px;
++  border: 1px solid var(--flow-border);
++  border-radius: 8px;
++  text-align: center;
++  background: color-mix(in srgb, currentColor 3%, transparent);
++}
++
++.ds-visual-flow-lanes:not([data-branches]) .ds-visual-flow-node {
++  width: min(100% - 8px, 32rem);
++  justify-self: center;
++}
++
++.ds-visual-flow-node[data-result] {
++  border-color: color-mix(in srgb, var(--flow-accent) 46%, transparent);
++  background: color-mix(in srgb, var(--flow-accent) 7%, transparent);
++}
++
++.ds-visual-flow-label {
++  font-weight: 600;
++}
++
++.ds-visual-flow-note {
++  font-size: .9em;
++  margin-block-start: 4px;
++}
++
++.ds-visual-flow .ds-visual-flow-node > .ds-markdown-math.katex-display {
++  margin-block: 3px 0;
++}
++
++.ds-visual-flow-branch-label {
++  display: none;
++}
++
++@container (max-width: 30rem) {
++  .ds-visual-flow-connector > svg {
++    display: none;
++  }
++
++  .ds-visual-flow-connector::before {
++    content: '';
++    position: absolute;
++    inset: 0 auto 1px 50%;
++    border-left: 1.5px solid currentColor;
++  }
++
++  .ds-visual-flow-arrowheads {
++    grid-template-columns: minmax(0, 1fr);
++  }
++
++  .ds-visual-flow-arrowheads > span:not(:first-child) {
++    display: none;
++  }
++
++  .ds-visual-flow-lanes[data-branches] {
++    grid-template-columns: minmax(0, 1fr);
++    gap: 7px;
++    padding-block: 5px 7px;
++    border: 1px solid var(--flow-border);
++    border-radius: 8px;
++  }
++
++  .ds-visual-flow-branch-label {
++    display: block;
++    text-align: center;
++    font-size: .85em;
++  }
++}
+diff --git a/src/components/markdown/visualMatrixCard.css b/src/components/markdown/visualMatrixCard.css
+new file mode 100644
+index 0000000..3c3be98
+--- /dev/null
++++ b/src/components/markdown/visualMatrixCard.css
+@@ -0,0 +1,95 @@
++.ds-visual-matrix {
++  margin-block: 14px;
++  padding: clamp(12px, 3%, 20px);
++  border: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  border-radius: 12px;
++  min-width: 0;
++}
++.ds-visual-matrix-title {
++  font-weight: 600;
++  margin-bottom: 10px;
++}
++.ds-visual-matrix-options {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 6px 8px;
++}
++.ds-visual-matrix-options label {
++  position: relative;
++  cursor: pointer;
++}
++.ds-visual-matrix-options input {
++  position: absolute;
++  opacity: 0;
++  width: 1px;
++  height: 1px;
++}
++.ds-visual-matrix-options span {
++  display: block;
++  padding: 4px 12px;
++  border-radius: 8px;
++  border: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++}
++.ds-visual-matrix-options input:checked + span {
++  color: var(--ds-theme, #4263eb);
++  border-color: currentColor;
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 10%, transparent);
++}
++.ds-visual-matrix-options input:focus-visible + span {
++  outline: 2px solid var(--ds-theme, #4263eb);
++  outline-offset: 2px;
++}
++.ds-visual-matrix-scroll {
++  overflow-x: auto;
++  padding-block: 10px;
++  margin-block: 4px;
++}
++.ds-visual-matrix .ds-visual-matrix-grid {
++  width: max-content;
++  margin: 0 auto;
++  border: 0;
++  border-inline: 2px solid currentColor;
++  border-spacing: 3px;
++  border-collapse: separate;
++  border-radius: 5px;
++}
++.ds-visual-matrix .ds-visual-matrix-grid td {
++  min-width: 3.35em;
++  font-size: 1.125em;
++  padding: 6px 9px;
++  border: 0;
++  border-radius: 4px;
++  text-align: center;
++  background: color-mix(in srgb, currentColor 5%, transparent);
++}
++.ds-visual-matrix .ds-visual-matrix-grid td[data-block] {
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 13%, transparent);
++}
++.ds-visual-matrix .ds-visual-matrix-grid td[data-block="1"] {
++  background: color-mix(in srgb, #1a9b72 17%, transparent);
++}
++.ds-visual-matrix .ds-visual-matrix-grid td[data-block="2"] {
++  background: color-mix(in srgb, #cc8616 19%, transparent);
++}
++.ds-visual-matrix .ds-visual-matrix-metrics {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
++  gap: 6px 20px;
++  margin: 0;
++}
++.ds-visual-matrix-metrics dt {
++  font-size: .875em;
++  opacity: .82;
++}
++.ds-visual-matrix-metrics dd {
++  margin: 0;
++  font-weight: 600;
++}
++.ds-visual-matrix-note {
++  margin-top: 8px;
++}
++.ds-visual-card-unavailable {
++  padding: 6px 10px;
++  border-inline-start: 2px solid var(--ds-line-2, currentColor);
++  font-size: .875em;
++}
 diff --git a/src/components/markdown/widgetContext.ts b/src/components/markdown/widgetContext.ts
 new file mode 100644
 index 0000000..530bcbb
@@ -3439,7 +4021,7 @@ index b620d69..dca40c6 100644
    transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
  }
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
-index cfeb9e0..948c10f 100644
+index cfeb9e0..c25eb15 100644
 --- a/src/components/messages/AssistantMessage.tsx
 +++ b/src/components/messages/AssistantMessage.tsx
 @@ -1,8 +1,12 @@
@@ -3456,9 +4038,11 @@ index cfeb9e0..948c10f 100644
  import { canContinueReply } from '../../services/chat/reply.js'
  import { continueReply, regenerateReply } from '../../services/chat/store.js'
  import { stopReadAloud } from '../../services/speech/readAloud.js'
-@@ -11,11 +15,18 @@ import { openSettings } from '../settings/settingsDialogState.js'
+@@ -10,12 +14,20 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
+ import { openSettings } from '../settings/settingsDialogState.js'
  import { IconButton } from '../base/IconButton.js'
  import { Button } from '../base/Button.js'
++import { nextVisualCardScope, summarizeVisualCards, type VisualCardScope } from '../../services/markdown/parse.js'
  import { Markdown } from '../markdown/Markdown.js'
 +import { WidgetMessageContext } from '../markdown/widgetContext.js'
  import { SiteThumbnails } from '../search/SiteLogo.js'
@@ -3475,7 +4059,22 @@ index cfeb9e0..948c10f 100644
  import { useReplyView } from './useReplyView.js'
  import {
    BranchSwitcher,
-@@ -46,18 +57,31 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -33,6 +45,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+   streaming,
+   busy,
+   versions,
++  visualCards,
+   onSelectVersion,
+ }: {
+   sessionId: string
+@@ -40,24 +53,50 @@ export const AssistantMessage = memo(function AssistantMessage({
+   isLast: boolean
+   streaming: boolean
+   busy: boolean
++  visualCards: boolean
+   versions: MessageVersions
+   onSelectVersion: SelectMessageVersion
+ }) {
    const t = useTranslate()
    const view = useReplyView(message, streaming)
    const panelEntry = useSearchPanel((state) => state.entry)
@@ -3490,13 +4089,26 @@ index cfeb9e0..948c10f 100644
 +  const responseText = [cleanAnswerText, notice?.presentation === 'response' ? notice.text : null]
      .filter(Boolean)
      .join('\n\n')
-   const copyText = responseText || notice?.text
+-  const copyText = responseText || notice?.text
++  const copyText = useMemo(() => (visualCards ? summarizeVisualCards(responseText) : responseText) || notice?.text, [responseText, notice?.text, visualCards])
++  const phase = message.visualPhase
 +  const inlineVisual = useMemo(() => {
-+    if (!answer || !message.visualPhase) return null
-+    const split = splitMarkdownByVisualSlots(answer.markdown, message.visualPhase.artifacts)
-+    const hasSlots = split.segments.some((seg) => seg.type === 'slot')
-+    return hasSlots ? split : null
-+  }, [answer, message.visualPhase])
++    if (!answer) return null
++    if (phase) return splitMarkdownByVisualSlots(answer.markdown, phase.artifacts)
++    return {
++      segments: [{ type: 'markdown' as const, key: 'md-0', content: answer.markdown }],
++      trailingIds: [],
++    }
++  }, [answer, phase])
++  const visualCardScopes = useMemo(() => {
++    if (!visualCards || !inlineVisual || inlineVisual.segments.length < 2) return []
++    let scope: VisualCardScope | undefined
++    return inlineVisual.segments.map((segment) => {
++      const previous = scope
++      if (segment.type === 'markdown') scope = nextVisualCardScope(segment.content, scope)
++      return previous
++    })
++  }, [inlineVisual, visualCards])
    const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
    const summaryEntry = `${message.id}-summary`
 +  const widgetCtx = useMemo(
@@ -3509,7 +4121,7 @@ index cfeb9e0..948c10f 100644
        {refused ? null : (
          <ReplyArea
            message={message}
-@@ -67,14 +91,79 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -67,14 +106,55 @@ export const AssistantMessage = memo(function AssistantMessage({
          />
        )}
        {answer ? (
@@ -3522,68 +4134,44 @@ index cfeb9e0..948c10f 100644
 -          sources={view.sources}
 -        />
 +        <WidgetMessageContext.Provider value={widgetCtx}>
-+          {inlineVisual && message.visualPhase ? (
-+            <>
-+              {inlineVisual.segments.map((seg, segIdx) => {
-+                if (seg.type === 'markdown') {
-+                  return (
-+                    <Markdown
-+                      key={seg.key}
-+                      className="ds-assistant-message-main-content"
-+                      content={seg.content}
-+                      loading={
-+                        streaming &&
-+                        message.status !== 'done' &&
-+                        segIdx === inlineVisual.segments.length - 1
-+                      }
-+                      cacheKey={`${message.id}-${seg.key}`}
-+                      disableLink={false}
-+                      sources={view.sources}
-+                    />
-+                  )
-+                }
-+                const artifactIdx = message.visualPhase!.artifacts.findIndex((a) => a.id === seg.id)
-+                const artifact = artifactIdx >= 0 ? message.visualPhase!.artifacts[artifactIdx] : undefined
-+                return artifact ? (
-+                  <VisualArtifactCard
-+                    key={artifact.id}
-+                    sessionId={sessionId}
-+                    messageId={message.id}
-+                    artifact={artifact}
-+                    index={artifactIdx}
-+                  />
-+                ) : (
-+                  <VisualSlotPending key={seg.key} id={seg.id} />
-+                )
-+              })}
-+              <VisualArtifactsSection
++          {inlineVisual?.segments.map((seg, segIdx) => {
++            if (seg.type === 'markdown') {
++              return (
++                <Markdown
++                  key={seg.key}
++                  className="ds-assistant-message-main-content"
++                  content={seg.content}
++                  visualCards={visualCards}
++                  visualCardScope={visualCardScopes[segIdx]}
++                  loading={streaming && message.status !== 'done' && segIdx === inlineVisual.segments.length - 1}
++                  cacheKey={seg.key}
++                  disableLink={false}
++                  sources={view.sources}
++                />
++              )
++            }
++            if (!phase) return null
++            const artifactIdx = phase.artifacts.findIndex((artifact) => artifact.id === seg.id)
++            const artifact = phase.artifacts[artifactIdx]
++            return artifact ? (
++              <VisualArtifactCard
++                key={seg.key}
 +                sessionId={sessionId}
 +                messageId={message.id}
-+                visualPhase={message.visualPhase}
-+                busy={busy}
-+                onlyIds={inlineVisual.trailingIds}
++                artifact={artifact}
++                index={artifactIdx}
 +              />
-+            </>
-+          ) : (
-+            <>
-+              <Markdown
-+                className="ds-assistant-message-main-content"
-+                content={answer.markdown}
-+                loading={streaming && message.status !== 'done'}
-+                cacheKey={message.id}
-+                disableLink={false}
-+                sources={view.sources}
-+              />
-+              {!refused && message.visualPhase ? (
-+                <VisualArtifactsSection
-+                  sessionId={sessionId}
-+                  messageId={message.id}
-+                  visualPhase={message.visualPhase}
-+                  busy={busy}
-+                />
-+              ) : null}
-+            </>
-+          )}
++            ) : <VisualSlotPending key={seg.key} id={seg.id} />
++          })}
++          {phase ? (
++            <VisualArtifactsSection
++              sessionId={sessionId}
++              messageId={message.id}
++              visualPhase={phase}
++              busy={busy}
++              onlyIds={inlineVisual?.trailingIds}
++            />
++          ) : null}
 +        </WidgetMessageContext.Provider>
 +      ) : !refused && message.visualPhase ? (
 +        <WidgetMessageContext.Provider value={widgetCtx}>
@@ -3597,7 +4185,7 @@ index cfeb9e0..948c10f 100644
        ) : null}
        {waiting ? (
          <div className={styles.waiting}>
-@@ -138,25 +227,28 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -138,25 +218,28 @@ export const AssistantMessage = memo(function AssistantMessage({
            </span>
          </div>
        ) : null}
@@ -3643,11 +4231,6 @@ index cfeb9e0..948c10f 100644
            {isLast && canContinueReply(message) ? (
              <Button
                variant="outlined"
-@@ -176,3 +268,4 @@ export const AssistantMessage = memo(function AssistantMessage({
-     </div>
-   )
- })
-+
 diff --git a/src/components/messages/MessageFile.tsx b/src/components/messages/MessageFile.tsx
 index 8fbbd9b..967b5ae 100644
 --- a/src/components/messages/MessageFile.tsx
@@ -3809,7 +4392,7 @@ index 31f7b73..6e876f8 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
-index 6b8c0e9..887426c 100644
+index 6b8c0e9..36589ca 100644
 --- a/src/components/messages/MessageList.tsx
 +++ b/src/components/messages/MessageList.tsx
 @@ -1,5 +1,8 @@
@@ -3821,8 +4404,11 @@ index 6b8c0e9..887426c 100644
  import {
    buildMessageVersions,
    getVisibleMessages,
-@@ -10,6 +13,8 @@ import type { Session } from '../../services/chat/types.js'
+@@ -8,8 +11,11 @@ import {
+ import { selectMessageVersion } from '../../services/chat/store.js'
+ import type { Session } from '../../services/chat/types.js'
  import { closeSearchPanel } from '../search/searchPanelState.js'
++import { allowsInlineVisual } from '../../services/chat/progressiveVisual.js'
  import { AssistantMessage } from './AssistantMessage.js'
  import { ScrollToBottomContext } from './scrollContext.js'
 +import { TurnRail } from './TurnRail.js'
@@ -3830,7 +4416,7 @@ index 6b8c0e9..887426c 100644
  import { UserMessage } from './UserMessage.js'
  import type { Message } from '../../services/chat/types.js'
  
-@@ -42,7 +47,14 @@ export const MessageList = ({
+@@ -42,7 +48,14 @@ export const MessageList = ({
    streaming: boolean
    footer: React.ReactNode
  }) => {
@@ -3845,7 +4431,7 @@ index 6b8c0e9..887426c 100644
    const scrollRef = useRef<HTMLDivElement>(null)
    const contentRef = useRef<HTMLDivElement>(null)
    const stickyRef = useRef(true)
-@@ -101,6 +113,53 @@ export const MessageList = ({
+@@ -101,6 +114,53 @@ export const MessageList = ({
  
    useEffect(closeSearchPanel, [session.id, lastMessageId])
  
@@ -3899,7 +4485,7 @@ index 6b8c0e9..887426c 100644
    const selectVersion = useCallback(
      (messageId: string, anchorTop: number) => {
        if (streaming) {
-@@ -139,10 +198,20 @@ export const MessageList = ({
+@@ -139,15 +199,26 @@ export const MessageList = ({
      return () => el.removeEventListener('scroll', onScroll)
    }, [isMobile, scrollToBottom])
  
@@ -3920,7 +4506,27 @@ index 6b8c0e9..887426c 100644
        <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
          <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
            <div ref={contentRef} className={styles.column}>
-@@ -175,6 +244,28 @@ export const MessageList = ({
+-            {messages.map((message, index) =>
+-              message.role === 'user' ? (
++            {messages.map((message, index) => {
++              const previous = messages[index - 1]
++              return message.role === 'user' ? (
+                 <UserMessage
+                   key={message.id}
+                   sessionId={session.id}
+@@ -165,16 +236,39 @@ export const MessageList = ({
+                   sessionId={session.id}
+                   message={message}
+                   isLast={index === lastIndex}
++                  visualCards={previous?.role === 'user' && allowsInlineVisual(previous.content)}
+                   streaming={streaming && index === lastIndex}
+                   busy={streaming}
+                   versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                   onSelectVersion={selectVersion}
+                 />
+               )
+-            )}
++            })}
            </div>
          </div>
          {footer}
@@ -9020,7 +9626,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..ba9df1f 100644
+index 2d49027..b7c53ba 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -1,10 +1,37 @@
@@ -9033,7 +9639,7 @@ index 2d49027..ba9df1f 100644
 +  promptIdentity: 'Base system prompt',
 +  promptIdentityHint: 'Used in chat, title generation, and visual requests.',
 +  promptStyle: 'Answer style',
-+  promptStyleHint: 'Used in chat when interactive views are enabled.',
++  promptStyleHint: 'Used for chat responses independently of interactive views.',
 +  promptInteractive: 'Interactive views',
 +  promptInteractiveHint: 'Used when generating, staging, or refining interactive content.',
 +  promptVisualPlanning: 'Staged visuals · Answer',
@@ -9099,7 +9705,7 @@ index 2d49027..ba9df1f 100644
    copy: 'Copy',
    copied: 'Copied',
    copyFailed: 'Copy failed. Please long-press or select the text to copy.',
-@@ -42,12 +86,30 @@ export const en = {
+@@ -42,12 +86,32 @@ export const en = {
    previousVersion: 'Previous version',
    nextVersion: 'Next version',
    searchResult: 'Search results',
@@ -9126,11 +9732,13 @@ index 2d49027..ba9df1f 100644
 +  genUiSvgTitle: 'Vector preview',
 +  genUiEmpty: 'Widget content is empty.',
 +  genUiLoading: 'Building interactive view...',
++  visualFlowBranches: 'Branches',
++  visualCardUnavailable: 'This card is unavailable. See the surrounding explanation.',
 +  genUiRenderFail: 'Interactive view encountered a runtime error.',
    toolSearchIntro: 'Searching for',
    messageSearching: 'Searching...',
    imageSearching: 'Searching by image...',
-@@ -69,11 +131,30 @@ export const en = {
+@@ -69,11 +133,30 @@ export const en = {
    toolFindFailTooltip: 'No related content found',
    readingLink: 'Reading',
    commonNetworkErrorToast: 'Network Error. Please check your network status.',
@@ -9161,7 +9769,7 @@ index 2d49027..ba9df1f 100644
    unknownError: 'Unknown error',
    replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
    messageThinkDuration: 'Thought for {count} second',
-@@ -99,6 +180,7 @@ export const en = {
+@@ -99,6 +182,7 @@ export const en = {
    settingsLocationRegion: 'Select country or region',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
@@ -9169,7 +9777,7 @@ index 2d49027..ba9df1f 100644
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
    avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
    avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
-@@ -119,8 +201,10 @@ export const en = {
+@@ -119,8 +203,10 @@ export const en = {
      'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
    historyImportedOne: 'Imported 1 chat',
    historyImported: 'Imported {count} chats',
@@ -9182,7 +9790,7 @@ index 2d49027..ba9df1f 100644
    historyExportFailed: 'Export failed: {message}',
    exportAllLabel: 'Export all chats',
    historyExportDescription:
-@@ -147,6 +231,9 @@ export const en = {
+@@ -147,6 +233,9 @@ export const en = {
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
@@ -9192,7 +9800,7 @@ index 2d49027..ba9df1f 100644
    uploadFileStatusUploading: 'Uploading...',
    uploadServerBusy: 'Server busy',
    uploadParseFailed: 'Parsing failed',
-@@ -154,7 +241,11 @@ export const en = {
+@@ -154,7 +243,11 @@ export const en = {
    uploadStorageLimit: 'Uploaded file storage limit reached ({limit} GB). ',
    uploadDeleteFiles: 'Delete files',
    dragFileToUpload: 'Drop files here to upload',
@@ -9205,7 +9813,7 @@ index 2d49027..ba9df1f 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -174,8 +265,35 @@ export const en = {
+@@ -174,8 +267,35 @@ export const en = {
    ttsStop: 'Stop reading',
    ttsUnavailable: 'This answer cannot be read aloud right now',
    ttsFailed: 'Failed to read aloud. Please try again later.',
@@ -9242,7 +9850,7 @@ index 2d49027..ba9df1f 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..373c58f 100644
+index d99f058..6ed42e0 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -1,8 +1,35 @@
@@ -9253,7 +9861,7 @@ index d99f058..373c58f 100644
 +  promptIdentity: '基础系统提示词',
 +  promptIdentityHint: '用于聊天、生成标题和绘图请求。',
 +  promptStyle: '答题风格',
-+  promptStyleHint: '交互视图开启时用于聊天正文。',
++  promptStyleHint: '用于聊天正文，独立于交互视图设置。',
 +  promptInteractive: '交互视图',
 +  promptInteractiveHint: '用于直接生成交互内容、独立出图和图形精修。',
 +  promptVisualPlanning: '分段出图 · 文字解答',
@@ -9318,7 +9926,7 @@ index d99f058..373c58f 100644
    copy: '复制',
    copied: '已复制',
    copyFailed: '复制失败，请长按或选中文本后复制',
-@@ -38,12 +82,30 @@ export const zh = {
+@@ -38,12 +82,32 @@ export const zh = {
    previousVersion: '上一个版本',
    nextVersion: '下一个版本',
    searchResult: '搜索结果',
@@ -9345,11 +9953,13 @@ index d99f058..373c58f 100644
 +  genUiSvgTitle: '矢量图形预览',
 +  genUiEmpty: '视图内容为空',
 +  genUiLoading: '交互视图构建中...',
++  visualFlowBranches: '分支',
++  visualCardUnavailable: '此卡片暂不可用，请参阅相邻说明。',
 +  genUiRenderFail: '交互视图运行出错',
    toolSearchIntro: '搜索',
    messageSearching: '搜索中...',
    imageSearching: '图像搜索中...',
-@@ -66,9 +128,28 @@ export const zh = {
+@@ -66,9 +130,28 @@ export const zh = {
    readingLink: '正在阅读',
    commonNetworkErrorToast: '网络异常，请检查你的网络状况',
    replyInvalidApiKey: 'API Key 无效或已被删除，请更换后重试',
@@ -9378,7 +9988,7 @@ index d99f058..373c58f 100644
    unknownError: '未知错误',
    replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
    messageThinkDuration: '已思考（用时 {count} 秒）',
-@@ -94,6 +175,7 @@ export const zh = {
+@@ -94,6 +177,7 @@ export const zh = {
    settingsLocationRegion: '请选择国家或地区',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
@@ -9386,7 +9996,7 @@ index d99f058..373c58f 100644
    avatarMenuSettingsDialogThemeItemLabel: '主题',
    avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
    avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
-@@ -112,8 +194,10 @@ export const zh = {
+@@ -112,8 +196,10 @@ export const zh = {
    historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
    historyImportedOne: '已导入 1 个对话',
    historyImported: '已导入 {count} 个对话',
@@ -9399,7 +10009,7 @@ index d99f058..373c58f 100644
    historyExportFailed: '导出失败：{message}',
    exportAllLabel: '导出所有历史对话',
    historyExportDescription:
-@@ -130,7 +214,7 @@ export const zh = {
+@@ -130,7 +216,7 @@ export const zh = {
      '上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。',
    uploadFileStatusFailed: '上传失败',
    uploadRetry: '{message}，点击重试',
@@ -9408,7 +10018,7 @@ index d99f058..373c58f 100644
    deactivatedThinkTooltip: '先思考后回答，解决推理问题',
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
-@@ -139,6 +223,9 @@ export const zh = {
+@@ -139,6 +225,9 @@ export const zh = {
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
@@ -9418,7 +10028,7 @@ index d99f058..373c58f 100644
    uploadFileStatusUploading: '上传中...',
    uploadServerBusy: '服务器繁忙',
    uploadParseFailed: '解析失败',
-@@ -146,7 +233,11 @@ export const zh = {
+@@ -146,7 +235,11 @@ export const zh = {
    uploadStorageLimit: '已上传文件占用空间达到上限（{limit}GB），可 ',
    uploadDeleteFiles: '删除文件',
    dragFileToUpload: '文件拖动到此处即可上传',
@@ -9431,7 +10041,7 @@ index d99f058..373c58f 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
-@@ -165,7 +256,33 @@ export const zh = {
+@@ -165,7 +258,33 @@ export const zh = {
    ttsStop: '停止朗读',
    ttsUnavailable: '这条回答暂时无法朗读',
    ttsFailed: '朗读失败，请稍后再试',
@@ -11128,10 +11738,12 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..1aec5c1
+index 0000000..5937d24
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,195 @@
++import { VISUAL_CARD_PROMPT } from '../markdown/visualCard.js'
++
 +/**
 + * 实验性功能：Generative UI（生成式交互界面与矢量图）。
 + * - ```svg：白板风格矢量示意图，支持流式「一笔一画」实时渲染；
@@ -11211,14 +11823,14 @@ index 0000000..1aec5c1
 +  return next
 +}
 +
-+export const GENERATIVE_UI_SYSTEM_PROMPT = [
-+  '【可视化与交互组件（Generative UI）】',
-+  '纯文字定义、简单算术或常规代码不出图；仅在空间几何/受力/场线、≥3 步流程/递归、或参数联动曲线时四路选一：',
-+  '1. 流程/时序/状态机 → ```mermaid。',
++export const GENERATIVE_UI_RENDERING_PROMPT = [
++  '【Intelligent UI 选型】',
++  '依据想呈现的关系选格式。文字规则和图形摆放遵循首要输出策略：',
++  '1. 解法选择、数学流程或分支合流 → ```dsh-visual 的 flow，节点用 KaTeX 公式。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
 +  '2. 2D/3D 物理与几何图 → ```ui 调用 `DSUI.scene({title?,eq?:String.raw`LaTeX`,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points:[p,...]}],curves?:[{points,color?,arrow?:"mid"|"end",label?}],vectors?:[[p1,p2,label?,color?,width?,dashed?]],segments?:[[p1,p2,label?,color?,dashed?]],angles?:[[v,p1,p2,label?,color?,right?]],points?:[[p,"out"|"in"|"dot"|"plus"|"minus",label?,sublabel?,color?]],circles?:[{center:p,r,normal?,color?,dashed?,label?}],legend?:[{symbol?:"arrow"|"out"|"in"|"dashed"|"dot",color?,text}]})`。',
-+  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`（或组合 `DSUI.controls` + `DSUI.plot` + `DSUI.readout`）。',
-+  '4. 拓扑/树/分步算法 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
-+  '5. 仅用户点名原生 SVG 时用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
++  '3. 函数曲线/参数仿真 → ```ui 用 `DSUI.lab({title?,eq?,controls:{k:[初值,最小,最大,步长,单位?,名称?]|{type:"stepper"|"select"|"toggle",...}},play?,render:s=>({scene?,plot?,diagram?,readout?})})`。也可调用 DSUI.controls(params, onChange)，在回调中用 DSUI.plot 和 DSUI.readout。没有 DSUI.render。',
++  '4. 需要动态交互的拓扑或算法图 → ```ui 用 `DSUI.diagram({layout?:"flow-h"|"flow-v"|"tree",nodes:[{id,label,sub?,color?}],edges:[{from,to,label?,color?,dashed?}]})`。',
++  '5. 精确的静态链条、箭头或几何布局可用 ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
 +  '',
 +  '【```ui 精准铁律（免 HTML/CSS/`<script>`，直写合法 ES6，循环先外部 `push`）】',
 +  '- 色板：`accent,teal,amber,danger,success,purple,text,wire,muted,axis`。',
@@ -11227,6 +11839,9 @@ index 0000000..1aec5c1
 +  '- 交互与动画：坐标原点、轴范围、投影视角和画布尺寸必须独立于滑块状态。2D/函数图设固定 x/y 范围，3D 的 axes3d 各轴范围覆盖控件全部取值；自行绘制时使用固定 viewBox、投影和容器尺寸。提前为最宽读数、公式和标签留空间，状态更新只改动运动对象。',
 +  '- 排版：SVG 标签用简洁 Unicode（`I dl`、`θ`、`φ`），完整公式填 `eq` 嵌底。',
 +].join('\n')
++
++export const GENERATIVE_UI_SYSTEM_PROMPT =
++  [VISUAL_CARD_PROMPT, GENERATIVE_UI_RENDERING_PROMPT].join('\n\n')
 +
 +export const appendGenerativeUiPrompt = (
 +  baseSystem: string | undefined,
@@ -11682,14 +12297,17 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..d83e630
+index 0000000..d594c98
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,816 @@
+@@ -0,0 +1,847 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
-+import { appendGenerativeUiPrompt, GENERATIVE_UI_SYSTEM_PROMPT } from './generativeUi.js'
++import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
++import { summarizeVisualCards } from '../markdown/parse.js'
 +import { readPrompt } from './systemPrompts.js'
 +import { buildSvgDataUri, extractStreamingSvg } from '../markdown/generativeUiRunner.js'
++
++import { VISUAL_CARD_PROMPT } from '../markdown/visualCard.js'
 +
 +export type VisualArtifactKind = 'svg' | 'ui' | 'mermaid'
 +
@@ -11806,16 +12424,23 @@ index 0000000..d83e630
 +    .replace(/"[^"\n]*"/gu, ' ')
 +
 +const VISUAL_NEGATION_RE =
-+  /(?:不要|不用|别|无需|不需要|不必|勿|禁止|跳过)[^\n，。！？;；]{0,8}(?:画图|绘图|配图|画|图示|图表|示意图|矢量图|交互|滑块|组件|可视化)|(?:纯文字|仅文字|只用文字|文字说明即可|只要文字)|(?:\b(?:don't|do not|no|without|avoid|skip)\s+(?:\w+\s+){0,2}(?:draw|diagram|plot|chart|figure|visual|svg|interactive|slider|widget)\b|\btext[- ]only\b)/iu
++  /(?:不要|不用|(?<!分)别|无需|不需要|不必|勿|禁止|跳过)[^\n，。！？;；]{0,8}(?:画图|绘图|配图|画|图示|图表|示意图|矢量图|交互|滑块|组件|可视化)|(?:纯文字|仅文字|只用文字|文字说明即可|只要文字)|(?:\b(?:don't|do not|no|without|avoid|skip)\s+(?:\w+\s+){0,2}(?:draw|diagram|plot|chart|figure|visual|svg|interactive|slider|widget)\b|\btext[- ]only\b)/iu
 +
 +const TEXT_EXPLAIN_RE =
 +  /(?:解释|讲解|阐述|推导|说明|分析|原理|定律|公式|计算|证明|求解|比较|对比|区别|联系|为什么|如何|怎么|是什么|介绍|总结|含义|意义|例子|实例|案例|\b(?:explain|derive|prove|solve|analyz\w*|compare|contrast|why|how|what is|law|theorem|principle|equation|formula|calculate)\b)/iu
 +
 +const VISUAL_REQUEST_RE =
-+  /(?:(?:^|[，。！？；;、+]\s*|并|请|用|以|再|同时|顺便|然后|需要|要|帮我|给我|可以)\s*(?:画图|绘图|配图|附图|图解)|图文并茂|画一[个张幅份]|画个|画张|画幅)|(?:画|绘制|绘出|生成|制作|给出|提供|做|画出|加上|附上|配上|结合|带)[^\n，。！？;；]{0,12}(?:示意图|矢量图|交互图|交互组件|交互滑块|交互式|滑块|模拟器|动态演示|可视化|函数图|曲线图|流程图|时序图|状态图|图表|图示|svg|mermaid)|\b(?:draw|plot|visualiz(?:e|ise)|diagram)\s+(?:it|this|the|a|an|[xy])\b|用[^\n，。！？;；]{0,12}(?:示意图|图表|图示|流程图|交互组件|交互滑块|mermaid\s*画|svg\s*画)|\b(?:draw|plot|create|make|provide|add|include|show|generate|with)\s+(?:[\w-]+\s+){0,4}(?:diagram|plot|chart|figure|svg|mermaid|slider|simulation|visualization|flowchart|interactive (?:widget|component|demo))s?\b/iu
++  /(?:(?:^|[，。！？；;、+]\s*|并|请|用|以|再|同时|顺便|然后|需要|要|帮我|给我|可以)\s*(?:画图|绘图|配图|附图|图解)|图文并茂|画一[个张幅份]|画个|画张|画幅)|(?:画|绘制|绘出|生成|制作|给出|提供|做|画出|加上|附上|配上|结合|带)[^\n，。！？;；]{0,12}(?:示意图|矢量图|交互图|交互组件|交互滑块|交互式|滑块|模拟器|动态演示|可视化|函数图|曲线图|流程图|时序图|状态图|图表|图示|svg|mermaid)|\b(?:draw|plot|visualiz(?:e|ise)|diagram)\s+(?:it|this|the|a|an|[xy])\b|用[^\n，。！？;；]{0,12}(?:示意图|图表|图示|流程图|交互图|交互组件|交互滑块|图文讲解|图文解释|mermaid\s*画|svg\s*画)|\b(?:draw|plot|create|make|provide|add|include|show|generate|with)\s+(?:[\w-]+\s+){0,4}(?:diagram|plot|chart|figure|svg|mermaid|slider|simulation|visualization|flowchart|interactive (?:widget|component|demo))s?\b/iu
 +
 +const PURE_DIAGRAM_ONLY_RE =
 +  /^(?:请)?(?:只|仅|直接)?(?:帮我|给我)?(?:画|绘制|生成|做)(?:一[个张幅份])?[^\n，。！？;；]{0,20}(?:图|流程图|示意图|图表|矢量图|svg|mermaid)[。！!\s]*$|^(?:please\s+)?(?:just|only)\s+(?:draw|plot|generate|make|create)\b/iu
++
++/** Let the model pick inline visuals for any prompt except explicit format opt-outs. */
++export function allowsInlineVisual(question: string): boolean {
++  const text = stripQuotedSegments(question).trim()
++  const wantsSource = /(?:只|仅|直接|原始|原样)[^\n，。！？]{0,12}(?:代码|JSON|围栏)|(?:示例|演示)[^\n，。！？]{0,6}(?:代码|围栏)|\b(?:raw|only|example)\s+(?:code|source|json)\b/iu.test(text)
++  return !wantsSource && !VISUAL_NEGATION_RE.test(text)
++}
 +
 +export type TwoPhaseTriggerInput = {
 +  question: string
@@ -11846,10 +12471,16 @@ index 0000000..d83e630
 +
 +/** 阶段一文字解答补充指令（替代完整绘图规范，减少首轮推理负担）。 */
 +export const PHASE1_PROGRESSIVE_PROMPT = [
-+  '【两阶段出图：本轮仅写正文 + 交接图规】',
-+  '1. 首段给出可独立阅读的核心结论和必要依据，再补全推导。**本轮禁止输出 ```svg/```ui/```mermaid 代码块**。',
-+  '2. 在最适合插图的位置单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`（与末尾图规 `id` 一致）。',
-+  `3. 正文末尾另起一行附加且仅附加一个交接块：`,
++  VISUAL_CARD_PROMPT,
++  '【原位图与复杂出图交接】',
++  '1. 开头最多一句结论，紧接第一张原位图或第一个复杂图槽位。若原题明确要求多处图示、对比或交互，必须逐项交付，每张紧跟对应内容。正文与公式要能在等图时独立阅读。',
++  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
++  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
++  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
++  '   - 步骤/条件分支/合流 → ```dsh-visual flow，使用 KaTeX 字段排版。仅用户点名 Mermaid，或图需要时序、循环和跨层连线时使用 ```mermaid，含括号和公式等标点的节点或边标签须加双引号；',
++  '   - 简单静态箭头链或几何示意 → ```svg；须含 xmlns="http://www.w3.org/2000/svg" 与 viewBox="0 0 W H"，线条和文字用 currentColor，文本中的 < 与 & 转义为 &lt; 与 &amp;，不含 <script>，完整闭合 </svg>。',
++  '3. 需要连续滑块或复杂动态交互时，正文必须给出固定参数、公式和关键数值，再单独占一行插原位槽位：`<!-- DS_VISUAL_SLOT: id -->`。',
++  '4. 仅在正文放了原位槽位时，才在正文末尾附下列严格合法的 JSON 交接块（ID 与槽位一一对应，items 至少 1 项）；若本轮已全部原位交付且没有原位槽位，严禁输出 DS_VISUAL_SPEC 块或空 items: []。本轮不写 ui 代码；已直接交付的图不列入清单。JSON 字符串内禁止未转义的反斜杠（符号请直接写 Unicode 如 μ₀、θ、dℓ、≠，避免写原始 \\mu 等）：',
 +  `${VISUAL_SPEC_START}`,
 +  '{"version":1,"items":[{"id":"scene-1","kind":"ui","title":"标题","goal":"核心关系","facts":["与正文严格一致的方向/坐标/公式约束"],"coords":"可选","variables":["可选"],"params":{"可选":"初值/范围"}}]}',
 +  `${VISUAL_SPEC_END}`,
@@ -11858,13 +12489,14 @@ index 0000000..d83e630
 +
 +/** 阶段二出图交付格式约束。 */
 +export const PHASE2_DELIVERY_PROMPT = [
-+  '【阶段二分组件交付】',
-+  '按清单逐个输出，禁多余解释，严格按格式闭合围栏：',
++  '【阶段二分组件交付（严禁输出正文）】',
++  '回复的第一个字符必须是 `<!-- DS_VISUAL_ITEM: <id> -->`。严禁在围栏前、围栏间或围栏后输出任何前言、解释、标题、列表或建议。',
++  '必须严格按清单顺序逐项输出，每项前保留 ID 注释且闭合围栏：',
 +  '<!-- DS_VISUAL_ITEM: id -->',
 +  '```<kind>',
 +  '...完整代码...',
 +  '```',
-+  '要求：`id` 与围栏类型（`ui`/`svg`/`mermaid`）严格匹配清单；100% 保真 `facts` 中的方向、坐标、符号与参数范围。',
++  '要求：`id` 与围栏类型（`ui`/`svg`/`mermaid`）严格匹配清单；100% 保真 `facts` 中的方向、坐标、符号与参数范围；带滑块或控件的交互图优先使用 `DSUI.lab({ title, eq, controls, render: (s) => ({ scene, readout: [{ label, value, unit? }] }) })`，严禁调用不存在的 `DSUI.render` 或省略回调。',
 +].join('\n')
 +
 +/** 完整图规移除整个区间，未闭合的图规隐藏到正文末尾。 */
@@ -11893,7 +12525,8 @@ index 0000000..d83e630
 +  for (const [start, end] of visualSpecRanges(text, streaming).reverse()) {
 +    text = text.slice(0, start) + text.slice(end)
 +  }
-+  return text.trimEnd()
++  const trimmed = text.trimEnd()
++  return streaming && trimmed.endsWith('```') ? text : trimmed
 +}
 +
 +/** 清理跨文本块拆分的标记，保持文本、引用及其他块的相对位置。 */
@@ -12078,7 +12711,9 @@ index 0000000..d83e630
 +  const trimmedAnswer = answerText.trim()
 +  if (trimmedAnswer.length < 40) return null
 +  const wantsInteractive = /(?:交互|滑块|模拟|动态|参数|slider|interactive|simulat)/iu.test(question)
-+  const wantsMermaid = /(?:流程图|时序图|状态机|flowchart|sequence|mermaid)/iu.test(question)
++  const wantsMermaid = /(?:时序图|状态机|sequence diagram|mermaid)/iu.test(question)
++  // 普通公式流程由正文直接交付。无图规时不重试成另一种渲染格式。
++  if (!wantsMermaid && !wantsInteractive && /(?:流程图|流程|路线图|flowchart)/iu.test(question)) return null
 +  const items: VisualSpecItem[] = []
 +  if (wantsMermaid) {
 +    items.push({
@@ -12143,7 +12778,8 @@ index 0000000..d83e630
 +      ? spec.items.filter((item) => targetIds.includes(item.id))
 +      : spec.items
 +  const system = [
-+    appendGenerativeUiPrompt(baseSystem, { enabled: true }, readPrompt('interactive', GENERATIVE_UI_SYSTEM_PROMPT)),
++    baseSystem,
++    readPrompt('interactive', GENERATIVE_UI_RENDERING_PROMPT),
 +    readPrompt('visualDelivery', PHASE2_DELIVERY_PROMPT),
 +  ].filter(Boolean).join('\n\n')
 +  const userContent = [
@@ -12153,10 +12789,20 @@ index 0000000..d83e630
 +    question.slice(0, 2000),
 +    '',
 +    '【正文】',
-+    stripVisualSlotMarkers(answerText).slice(0, 6000),
++    summarizeVisualCards(stripVisualSlotMarkers(answerText)).slice(0, 6000),
 +    '',
 +    '【图规 JSON】',
 +    JSON.stringify({ version: 1, items: targets }, null, 2),
++    '',
++    '【交付框架】保留下面每个 ID 注释、围栏类型和顺序，只把占位行替换成对应代码。不要在框架外写正文。',
++    ...targets.flatMap(({ id, kind }) => [
++      `<!-- DS_VISUAL_ITEM: ${id} -->`,
++      '```' + kind,
++      '在此填写完整代码',
++      '```',
++      '',
++    ]),
++    `请直接从第一行 \`<!-- DS_VISUAL_ITEM: ${targets[0]?.id ?? 'id'} -->\` 开始输出，禁止在首个注释前或最后一个围栏后添加任何文字。`,
 +  ].join('\n')
 +
 +  const thinkingConfig = selectVisualThinkingConfig(model, effort)
@@ -13131,10 +13777,10 @@ index 0000000..1737161
 +  }
 +}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..813c826 100644
+index 85322eb..694d009 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
-@@ -8,28 +8,81 @@ import type {
+@@ -8,28 +8,82 @@ import type {
  } from '../api/types.js'
  import type {
    AssistantMessage,
@@ -13145,7 +13791,8 @@ index 85322eb..813c826 100644
    ReplyStatus,
    UserMessage,
  } from './types.js'
-+import { stripVisualSlotMarkers, stripVisualSpecFromBlocks, type VisualPhaseData } from './progressiveVisual.js'
++import { summarizeVisualCards } from '../markdown/parse.js'
++import { allowsInlineVisual, stripVisualSlotMarkers, stripVisualSpecFromBlocks, type VisualPhaseData } from './progressiveVisual.js'
 +
 +const TARGETED_VISUAL_EDIT_RE =
 +  /(?:修改|改动|调整|优化|重画|重绘|修复|加上|去掉|增加|减少|换成|改成|扩大|缩小)[^\n，。！？;；]{0,12}(?:图|示意图|矢量图|滑块|组件|交互|颜色|坐标|标签|曲线|范围|刻度)|(?:图|滑块|组件|示意图)[^\n，。！？;；]{0,10}(?:不对|错了|重叠|挡住|太小|太大|改一下|调一下|换一下)|\b(?:modify|edit|update|fix|adjust|redraw|change)\s+(?:the\s+)?(?:diagram|chart|svg|plot|slider|widget|component|figure)\b/iu
@@ -13227,7 +13874,7 @@ index 85322eb..813c826 100644
  
  const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null => {
    switch (block.type) {
-@@ -42,6 +95,17 @@ const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null =
+@@ -42,6 +96,17 @@ const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null =
          signature: block.signature,
          startedAt: now,
        }
@@ -13245,7 +13892,7 @@ index 85322eb..813c826 100644
      case 'server_tool_use':
      case 'web_search_tool_result':
      case 'web_fetch_tool_result':
-@@ -79,7 +143,8 @@ export const applyEvent = (
+@@ -79,7 +144,8 @@ export const applyEvent = (
      reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
    switch (event.type) {
      case 'message_start':
@@ -13255,7 +13902,7 @@ index 85322eb..813c826 100644
      case 'content_block_start': {
        blockIndexes.delete(event.index)
        const block = toReplyBlock(event.content_block, now)
-@@ -88,7 +153,11 @@ export const applyEvent = (
+@@ -88,7 +154,11 @@ export const applyEvent = (
          return event.content_block.type === 'tool_use' ? { ...next, prefix: false } : next
        }
        blockIndexes.set(event.index, next.blocks.length)
@@ -13268,7 +13915,7 @@ index 85322eb..813c826 100644
      }
      case 'content_block_delta': {
        const index = blockIndexes.get(event.index)
-@@ -109,6 +178,10 @@ export const applyEvent = (
+@@ -109,6 +179,10 @@ export const applyEvent = (
          if (block.type === 'text' && delta.type === 'citations_delta') {
            return { ...block, citations: [...(block.citations ?? []), delta.citation] }
          }
@@ -13279,7 +13926,7 @@ index 85322eb..813c826 100644
          return block
        })
      }
-@@ -118,11 +191,19 @@ export const applyEvent = (
+@@ -118,11 +192,19 @@ export const applyEvent = (
          return next
        }
        blockIndexes.delete(event.index)
@@ -13304,7 +13951,7 @@ index 85322eb..813c826 100644
      }
      case 'message_delta':
        return {
-@@ -153,6 +234,9 @@ export const settleReply = (
+@@ -153,6 +235,9 @@ export const settleReply = (
      if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
        return []
      }
@@ -13314,7 +13961,7 @@ index 85322eb..813c826 100644
      return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
        ? [{ ...block, endedAt: now }]
        : [block]
-@@ -179,6 +263,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
+@@ -179,6 +264,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
          block.type === 'server_tool_use' ||
          block.type === 'web_search_tool_result' ||
          block.type === 'web_fetch_tool_result' ||
@@ -13322,7 +13969,7 @@ index 85322eb..813c826 100644
          (block.type === 'text' && block.isTemplate)
      )
    ) {
-@@ -202,8 +287,8 @@ const isUsableReply = (message: Message): message is AssistantMessage =>
+@@ -202,8 +288,8 @@ const isUsableReply = (message: Message): message is AssistantMessage =>
    getReplyText(message) !== ''
  
  /** 有文件时用内容块数组：先文件后文本，文件按 Files API 的 file_id 引用 */
@@ -13333,7 +13980,7 @@ index 85322eb..813c826 100644
    return blocks.length === 0
      ? { role: 'user', content }
      : {
-@@ -221,10 +306,12 @@ const toUserParam = ({ content, files }: UserMessage): MessageParam => {
+@@ -221,10 +307,13 @@ const toUserParam = ({ content, files }: UserMessage): MessageParam => {
   * - 阅读链接结果原样回传，保留 signature：服务端解密后将页面拼回该轮提问末尾；
   */
  const toAssistantParam = (
@@ -13342,20 +13989,23 @@ index 85322eb..813c826 100644
    prefix = false,
 -  thinking = false
 +  thinking = false,
-+  includeVisualSource = false
++  includeVisualSource = false,
++  projectInlineCards = true
  ): Extract<MessageParam, { role: 'assistant' }> => {
 +  const { blocks } = reply
    const content: AssistantBlockParam[] = []
    // 成功阅读的网页靠签名恢复正文；缺少有效签名时，调用与结果都不回传。
    const unsignedReadLinks = new Set(
-@@ -277,12 +364,79 @@ const toAssistantParam = (
+@@ -277,12 +366,81 @@ const toAssistantParam = (
        content.push(block)
      }
    }
 +  const filtered = (reply.visualPhase ? stripVisualSpecFromBlocks(content) : content)
-+    .map((block) => reply.visualPhase && block.type === 'text'
-+      ? { ...block, text: stripVisualSlotMarkers(block.text, true) }
-+      : block)
++    .map((block) => {
++      if (block.type !== 'text') return block
++      const text = reply.visualPhase ? stripVisualSlotMarkers(block.text, true) : block.text
++      return { ...block, text: prefix || includeVisualSource || !projectInlineCards ? text : summarizeVisualCards(text) }
++    })
 +    .filter((block) => block.type !== 'text' || block.text !== '')
 +  if (!prefix && reply.visualPhase) {
 +    const visualContext = projectVisualHistory(reply.visualPhase, includeVisualSource)
@@ -13429,7 +14079,7 @@ index 85322eb..813c826 100644
  /** 历史中会进入请求上下文的轮次：提问后紧跟可用回答的才保留 */
  export const getContextRounds = (history: Message[]): [UserMessage, AssistantMessage][] => {
    const rounds: [UserMessage, AssistantMessage][] = []
-@@ -300,13 +454,14 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
+@@ -300,13 +458,14 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
   * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
   * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
   */
@@ -13447,7 +14097,7 @@ index 85322eb..813c826 100644
    const messages: MessageParam[] = []
    let previousReminder: string | undefined
    const appendReminder = (reminder: string | undefined) => {
-@@ -316,16 +471,32 @@ export const toRequestMessages = (
+@@ -316,16 +475,32 @@ export const toRequestMessages = (
        previousReminder = reminder
      }
    }
@@ -13475,7 +14125,7 @@ index 85322eb..813c826 100644
 -    messages.push(toUserParam(user), toAssistantParam(reply))
 +    messages.push(
 +      await toUserParam(user, loadInline),
-+      toAssistantParam(reply, false, false, wantsVisualSource && i === lastVisualRoundIdx)
++      toAssistantParam(reply, false, false, wantsVisualSource && i === lastVisualRoundIdx, allowsInlineVisual(user.content))
 +    )
    }
    appendReminder(latestReminder)
@@ -13527,15 +14177,16 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..a0ee4c2 100644
+index 4e37a75..587584f 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -3,16 +3,60 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+@@ -3,16 +3,62 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
  import { createId } from '../../utils/id.js'
  import { ApiError, streamMessage } from '../api/client.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
 -import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
 +import { DEFAULT_MODEL } from './models.js'
++import { hasInlineVisual } from '../markdown/parse.js'
 +import { composeChatSystemPrompt, getSystemPrompt, readPrompt } from './systemPrompts.js'
 +import {
 +  extractFileIds,
@@ -13580,6 +14231,7 @@ index 4e37a75..a0ee4c2 100644
 +  settleVisualPhase,
 +  settleVisualPhaseInterrupted,
 +  shouldUseTwoPhaseVisual,
++  allowsInlineVisual,
 +  stripVisualSpecForDisplay,
 +  stripVisualSpecFromBlocks,
 +  type StageUsageEntry,
@@ -13592,7 +14244,7 @@ index 4e37a75..a0ee4c2 100644
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,13 +66,35 @@ import {
+@@ -22,13 +68,35 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -13628,7 +14280,7 @@ index 4e37a75..a0ee4c2 100644
  import {
    toSessionSummary,
    type AssistantMessage,
-@@ -39,32 +105,26 @@ import {
+@@ -39,32 +107,26 @@ import {
    type UserMessage,
  } from './types.js'
  
@@ -13671,7 +14323,7 @@ index 4e37a75..a0ee4c2 100644
  
  type ChatState = {
    ready: boolean
-@@ -104,6 +164,23 @@ const getSession = (id: string) => {
+@@ -104,6 +166,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -13695,7 +14347,7 @@ index 4e37a75..a0ee4c2 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +193,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +195,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -13710,7 +14362,7 @@ index 4e37a75..a0ee4c2 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +271,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +273,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -13719,7 +14371,7 @@ index 4e37a75..a0ee4c2 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -195,7 +280,7 @@ const persist = (sessionId: string) => {
+@@ -195,7 +282,7 @@ const persist = (sessionId: string) => {
      }
      const epoch = historyEpoch
      const files = pendingFiles.get(sessionId)
@@ -13728,7 +14380,7 @@ index 4e37a75..a0ee4c2 100644
        .saveSession(session, files)
        .then(() => {
          if (epoch !== historyEpoch || !getSession(sessionId)) {
-@@ -214,7 +299,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +301,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -13752,7 +14404,7 @@ index 4e37a75..a0ee4c2 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -223,11 +323,17 @@ const persist = (sessionId: string) => {
+@@ -223,11 +325,17 @@ const persist = (sessionId: string) => {
          }
        })
    }
@@ -13772,7 +14424,7 @@ index 4e37a75..a0ee4c2 100644
    }
  }
  
-@@ -260,14 +366,14 @@ export const bindChatPersistence = () => {
+@@ -260,14 +368,14 @@ export const bindChatPersistence = () => {
    }
  }
  
@@ -13789,7 +14441,7 @@ index 4e37a75..a0ee4c2 100644
      thinking,
      search,
      prefix: true,
-@@ -278,20 +384,291 @@ const createReply = (): AssistantMessage => {
+@@ -278,20 +386,291 @@ const createReply = (): AssistantMessage => {
  
  /** 仍在生成中的回复（页面关闭或导出时未结束）按「已停止」处理 */
  const settleInterrupted = (session: Session): Session => {
@@ -14091,7 +14743,7 @@ index 4e37a75..a0ee4c2 100644
    }
  }
  
-@@ -306,6 +683,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,6 +685,7 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -14099,7 +14751,7 @@ index 4e37a75..a0ee4c2 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -339,7 +717,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -339,7 +719,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
    sessionLoads.set(id, load)
    load.promise = (async () => {
      try {
@@ -14121,7 +14773,7 @@ index 4e37a75..a0ee4c2 100644
        if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
          return
        }
-@@ -350,13 +741,14 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -350,13 +743,14 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
        if (!stored) {
          throw new Error(`Session ${id} is missing from local storage`)
        }
@@ -14139,7 +14791,7 @@ index 4e37a75..a0ee4c2 100644
        }
        trimSessionCache()
      } catch (error) {
-@@ -423,6 +815,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +817,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -14147,7 +14799,7 @@ index 4e37a75..a0ee4c2 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +856,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +858,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -14222,7 +14874,7 @@ index 4e37a75..a0ee4c2 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +932,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +934,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -14332,7 +14984,7 @@ index 4e37a75..a0ee4c2 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -546,7 +1096,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
+@@ -546,7 +1098,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
    }
  }
  
@@ -14367,7 +15019,7 @@ index 4e37a75..a0ee4c2 100644
  
  /**
   * 提交指定会话的最新草稿；null 表示新建会话。
-@@ -561,6 +1137,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1139,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -14386,7 +15038,7 @@ index 4e37a75..a0ee4c2 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1183,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1185,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -14395,7 +15047,7 @@ index 4e37a75..a0ee4c2 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1192,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1194,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -14403,7 +15055,7 @@ index 4e37a75..a0ee4c2 100644
      })),
      createdAt: now,
    }
-@@ -641,6 +1230,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
+@@ -641,6 +1232,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
      return
    }
    const history = path.slice(0, index - 1)
@@ -14414,7 +15066,7 @@ index 4e37a75..a0ee4c2 100644
    const reply = createReply()
    updateSession(sessionId, (s) => ({
      ...appendBranch(s, question.id, [reply]),
-@@ -694,6 +1287,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1289,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -14459,7 +15111,7 @@ index 4e37a75..a0ee4c2 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -718,7 +1349,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
+@@ -718,7 +1351,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
    const reply: AssistantMessage = {
      ...previous,
      // 未记录请求配置的回复，续写时使用默认模型和当前开关。
@@ -14468,7 +15120,7 @@ index 4e37a75..a0ee4c2 100644
      thinking: previous.thinking ?? thinking,
      search: previous.search ?? search,
      status: 'pending',
-@@ -917,6 +1548,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1550,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -14500,7 +15152,7 @@ index 4e37a75..a0ee4c2 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,34 +1635,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,34 +1637,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -14680,7 +15332,7 @@ index 4e37a75..a0ee4c2 100644
 +  /** 命中 32k 上限后只降级一次，用普通模式重发同一批消息。 */
 +  let dropExtensions = false
 +  let includePythonTool = loadPythonSandbox().enabled && (await fetchSandboxStatus()).available
-+  const interactive = loadGenerativeUi().enabled
++  const interactive = loadGenerativeUi().enabled && allowsInlineVisual(request.question.content)
 +  const twoPhase = shouldUseTwoPhaseVisual({
 +    question: request.question.content,
 +    thinking: initial.thinking ?? false,
@@ -14721,7 +15373,7 @@ index 4e37a75..a0ee4c2 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1014,53 +1854,272 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1014,53 +1856,275 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          reply = { ...reply, latestReminder }
          updateReply(sessionId, reply)
          persist(sessionId)
@@ -14958,6 +15610,9 @@ index 4e37a75..a0ee4c2 100644
 +            } else {
 +              reply = { ...reply, visualPhase: settleVisualPhase(pendingPhase, 'stopped') }
 +            }
++          } else if (canEnterVisual && specResult.status === 'missing' && hasInlineVisual(specResult.visibleText)) {
++            const { visualPhase: _phase, ...inlineReply } = reply
++            reply = inlineReply
 +          } else if (canEnterVisual && specResult.status !== 'ok') {
 +            const fallback = buildFallbackVisualSpec(
 +              request.question.content,
@@ -15022,7 +15677,7 @@ index 4e37a75..a0ee4c2 100644
            break
          }
          if (preparing) {
-@@ -1072,6 +2131,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +2136,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -15047,7 +15702,7 @@ index 4e37a75..a0ee4c2 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1086,15 +2163,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1086,15 +2168,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            continue
          }
          if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -15138,7 +15793,7 @@ index 4e37a75..a0ee4c2 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1104,16 +2249,333 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1104,16 +2254,333 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          break
        }
      }
@@ -15995,10 +16650,10 @@ index 0000000..02e2088
 +}
 diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
 new file mode 100644
-index 0000000..e304590
+index 0000000..5e16c9f
 --- /dev/null
 +++ b/src/services/chat/systemPrompts.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,63 @@
 +const prefix = 'chat-demo:system-prompt:'
 +
 +export type PromptId = 'identity' | 'style' | 'interactive' | 'visualPlanning' |
@@ -16006,12 +16661,23 @@ index 0000000..e304590
 +
 +export const IDENTITY_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
 +
++export const INTELLIGENT_UI_PRIORITY_PROMPT = [
++  '【首要输出策略 · Intelligent UI】',
++  '回答任何问题前，先判断有没有值得画出来的关系。遇到介绍、讲解、说明、分析或比较，即使题目没说画图，只要有结构、步骤、分支、空间关系、数值变化或值得并列的差异，就必须交付至少一个承载核心信息的图形或原生卡片。',
++  '适合出图时，把第一张图放在开头，或紧跟一句约 30 个中文字的直接结论；额外条件放在图后。展开后，遇到独立的第二种或第三种关系时，在对应段落继续用合适的图或卡片。用图形、连线、短标签和公式减少文字密度，正文补上必要的理由、条件和细节。',
++  '单一事实、寒暄、简单一步结果和源代码交付，如果图形不会增加信息，就简答。遵守用户明确给出的输出格式。避免装饰图、套话和正文逐句复述图中标签。',
++].join('\n')
++
++const DISPLAY_MATH_RULE = [
++  '【公式排版】',
++  '关键等式、定义式、公式结论和每步推导必须单独成块。正文中先放一句短解释，再空一行，使用独占行的 `$$` 开始和结束公式块，然后另起短段。矩阵、积分、分式、求和和连等式都放在独立公式块中。例题给定的矩阵和中间计算式也独立排版，可以让多个矩阵共享同一个公式块。卡片中的公式写入专用公式字段。',
++  '行内只放短变量、索引或简短符号引用，如 `$x_0$`、`$A$` 或 `$t>0$`。避免在一句话里串列等式或让长公式挤在叙述中。如果要在句中写“积分得到某个表达式，于是……”，把它拆成一句“积分得到待定向量。”、一个独立公式块、下一段“代回可得通解。”。交付前检查行内数学只用于指代已有量，独立可读的计算式移出。用户要求原始源码或指定其他格式时遵守其格式。',
++].join('\n')
++
 +export const RESPONSE_STYLE_PROMPT = [
 +  '【表达风格】',
-+  '- 结论先行：首段直给核心结论，再按逻辑展开推导或解释；不写“接下来我将…”等过渡套话，不重复总结。',
-+  '- 排版清晰：简短标题分层、加粗关键结论；并列用列表、对比用表格、因果推导用连贯段落；不机械拆句、不过度分点，篇幅随复杂度自适应。',
-+  '- 公式排版：独立公式用 `$$...$$`，行内分式/积分/求和/极限统一用 `\\dfrac` 或 `\\displaystyle` 大号显示。',
-+  '- 可视化优先：空间几何、多步流程或参数联动优先配图/交互组件，不画装饰性配图。',
++  '结论直给，开头通常只用一句。标题用短语。每段讲一个动作、条件或结论，通常 1–2 句。中文解释句尽量控制在 30 字左右，复杂条件拆段或列点，保留因果与限定条件。段间留空行，由界面自然折行。',
++  '按信息结构选择排版。独立条目用列表，查询多字段用表格，分步推导用短说明与公式交替。保留讲清问题所需的细节，省略套话、重复总结和逐字复述。',
 +].join('\n')
 +
 +export const readPrompt = (id: PromptId, fallback: string): string => {
@@ -16041,11 +16707,12 @@ index 0000000..e304590
 +): string | undefined => {
 +  const parts = [base]
 +  if (options.interactive) {
-+    parts.push(readPrompt('style', RESPONSE_STYLE_PROMPT))
++    parts.push(INTELLIGENT_UI_PRIORITY_PROMPT)
 +    parts.push(options.staged
 +      ? readPrompt('visualPlanning', defaults.visualPlanning)
 +      : readPrompt('interactive', defaults.interactive))
 +  }
++  parts.push(DISPLAY_MATH_RULE, readPrompt('style', RESPONSE_STYLE_PROMPT))
 +  if (options.python) parts.push(readPrompt('python', defaults.python))
 +  if (options.search) parts.push(readPrompt('search', defaults.search))
 +  return parts.filter(Boolean).join('\n\n') || undefined
@@ -17426,10 +18093,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..b0bd08a
+index 0000000..8a4dfbc
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,3646 @@
+@@ -0,0 +1,3654 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -18150,6 +18817,11 @@ index 0000000..b0bd08a
 +        if (item === null || item === undefined) return;
 +        if (typeof item === 'string') {
 +          html.push('<span>' + formatMathHtml(item) + '</span>');
++        } else if (Array.isArray(item)) {
++          var tcol = item[2] ? ' style="color:' + escHtml(resolveColor(item[2])) + '"' : '';
++          var tlbl = item[0] !== undefined ? String(item[0]) : '';
++          var tval = escHtml(item[1] !== undefined ? String(item[1]) : '');
++          html.push('<span>' + formatMathHtml(tlbl) + (tlbl ? ' ' : '') + '<b' + tcol + '>' + tval + '</b></span>');
 +        } else if (item.eq !== undefined || item.math !== undefined) {
 +          html.push('<span class="ui-eq">' + formatEquation(item.eq !== undefined ? item.eq : item.math) + '</span>');
 +        } else {
@@ -20630,6 +21302,9 @@ index 0000000..b0bd08a
 +  };
 +  var _origControls = DSUI.controls;
 +  DSUI.controls = function(target, params, onChange, opts) {
++    if (arguments.length === 1 && target && typeof target === 'object' && !target.nodeType) {
++      throw new TypeError('DSUI.controls(params, onChange) requires an onChange callback. Use DSUI.lab for combined controls and rendering.');
++    }
 +    if (typeof params === 'function' && target && typeof target === 'object' && !target.nodeType) {
 +      return _origControls(ensureAutoContainer('controls', 'ui-panel'), normalizeControlParams(target), params, onChange);
 +    }
@@ -21344,7 +22019,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..27cc4b0 100644
+index 2c7cca2..397798f 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -21353,21 +22028,23 @@ index 2c7cca2..27cc4b0 100644
  import { findAndReplace } from 'mdast-util-find-and-replace'
  import { fromMarkdown } from 'mdast-util-from-markdown'
  import { gfmFromMarkdown } from 'mdast-util-gfm'
-@@ -6,6 +6,7 @@ import { mathFromMarkdown } from 'mdast-util-math'
+@@ -6,6 +6,8 @@ import { mathFromMarkdown } from 'mdast-util-math'
  import { gfm } from 'micromark-extension-gfm'
  import { math } from 'micromark-extension-llm-math'
  import type { Source } from '../chat/view.js'
 +import { normalizeDisplayMath } from './normalizeMath.js'
++import { MAX_VISUAL_CARDS, parseVisualCard, VISUAL_CARD_LANG, type VisualCardResult } from './visualCard.js'
  
  /** 正文里的 [citation:N]，已换成对应来源 */
  export interface CitationNode extends MdAstNode {
-@@ -21,6 +22,16 @@ declare module 'mdast' {
+@@ -21,8 +23,21 @@ declare module 'mdast' {
    interface PhrasingContentMap {
      citation: CitationNode
    }
 +
 +  interface CodeData {
 +    occurrence?: number
++    visualCard?: VisualCardResult
 +  }
 +}
 +
@@ -21377,16 +22054,23 @@ index 2c7cca2..27cc4b0 100644
 +  }
  }
  
++export type VisualCardScope = { count: number; acceptedIds: readonly string[] }
++
  const text = (value: string): Text => ({ type: 'text', value })
-@@ -33,9 +44,14 @@ const text = (value: string): Text => ({ type: 'text', value })
+ 
+ /**
+@@ -33,9 +48,17 @@ const text = (value: string): Text => ({ type: 'text', value })
   */
  export function toMdAst(
    input: string,
 -  { sources, disableLink }: { sources: Source[] | undefined; disableLink: boolean }
-+  { sources, disableLink, preserveOffsets = false }: {
++  { sources, disableLink, preserveOffsets = false, visualCards = false, streaming = false, visualCardScope }: {
 +    sources: Source[] | undefined
 +    disableLink: boolean
 +    preserveOffsets?: boolean
++    visualCards?: boolean
++    visualCardScope?: VisualCardScope
++    streaming?: boolean
 +  }
  ): Root {
 -  const ast = fromMarkdown(input, {
@@ -21395,7 +22079,7 @@ index 2c7cca2..27cc4b0 100644
      extensions: [
        // codeIndented 语法导致有前导空格的列表无法正常渲染
        { ...gfm(), disable: { null: ['codeIndented'] } },
-@@ -57,13 +73,24 @@ export function toMdAst(
+@@ -57,13 +80,24 @@ export function toMdAst(
        { ignore: ['linkReference'] }
      )
    }
@@ -21421,8 +22105,11 @@ index 2c7cca2..27cc4b0 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -85,3 +112,18 @@ export function toMdAst(
+@@ -83,5 +117,108 @@ export function toMdAst(
+     }
+   }
    simplify(ast)
++  if (visualCards) markVisualCards(ast, normalized, streaming, visualCardScope)
    return ast
  }
 +
@@ -21440,6 +22127,257 @@ index 2c7cca2..27cc4b0 100644
 +  }
 +  return visit(ast)
 +}
++
++/** Markdown also creates a code node for an unclosed fence. Verify the raw closing line. */
++function closedFence(node: Code, source: string, streaming: boolean): boolean {
++  const end = node.position?.end.offset
++  if (end === undefined) return false
++  const raw = source.slice(node.position?.start.offset, end)
++  return /\r?\n```[ \t]*$/.test(raw) && (!streaming || /^\r?\n/.test(source.slice(end)))
++}
++
++function markVisualCards(ast: Root, source: string, streaming: boolean, scope?: VisualCardScope): void {
++  const seenIds = new Set(scope?.acceptedIds)
++  let count = scope?.count ?? 0
++  for (const node of ast.children) {
++    if (node.type !== 'code' || node.lang !== VISUAL_CARD_LANG ||
++      !/^```dsh-visual[ \t]*\r?\n/.test(source.slice(node.position?.start.offset, node.position?.end.offset))) continue
++
++    count += 1
++    let result: VisualCardResult = count > MAX_VISUAL_CARDS
++      ? { ok: false, reason: 'too_many' }
++      : closedFence(node, source, streaming)
++        ? parseVisualCard(node.value)
++        : { ok: false, reason: 'incomplete' }
++    if (result.ok) {
++      if (seenIds.has(result.card.id)) result = { ok: false, reason: 'duplicate_id' }
++      else seenIds.add(result.card.id)
++    }
++    node.data = { ...node.data, visualCard: result }
++  }
++}
++
++/** A separately rendered Markdown segment still shares its message's card limit and IDs. */
++export function nextVisualCardScope(source: string, scope?: VisualCardScope): VisualCardScope | undefined {
++  if (!source.includes(VISUAL_CARD_LANG)) return scope
++  const ast = toMdAst(source, { sources: undefined, disableLink: false, visualCards: true, visualCardScope: scope })
++  let count = scope?.count ?? 0
++  const acceptedIds = [...(scope?.acceptedIds ?? [])]
++  for (const node of ast.children) {
++    const visual = node.type === 'code' ? node.data?.visualCard : undefined
++    if (!visual) continue
++    count += 1
++    if (visual.ok) acceptedIds.push(visual.card.id)
++  }
++  return { count, acceptedIds }
++}
++
++export function hasInlineVisual(source: string): boolean {
++  if (!/```(?:dsh-visual|svg|mermaid)/.test(source)) return false
++  const ast = toMdAst(source, { sources: undefined, disableLink: false, preserveOffsets: true, visualCards: true })
++  return ast.children.some((node) => node.type === 'code' && (
++    node.data?.visualCard?.ok === true ||
++    ((node.lang === 'svg' || node.lang === 'mermaid') && closedFence(node, source, false))
++  ))
++}
++
++/** Keep ordinary conversation and summaries readable without embedding the renderer's JSON. */
++export function summarizeVisualCards(source: string): string {
++  if (!source.includes('```dsh-visual')) return source
++  const ast = toMdAst(source, { sources: undefined, disableLink: false, preserveOffsets: true, visualCards: true })
++  let cursor = 0
++  let output = ''
++  for (const node of ast.children) {
++    if (node.type !== 'code' || !node.data?.visualCard || !node.position) continue
++    const start = node.position.start.offset
++    const end = node.position.end.offset
++    if (start === undefined || end === undefined) continue
++    const result = node.data.visualCard
++    output += source.slice(cursor, start)
++    if (result.ok) {
++      const { card } = result
++      output += card.title
++      if (card.kind !== 'matrix') {
++        const stages = card.kind === 'flow' ? card.stages : [card.items]
++        output += '\n\n' + stages.map((items, index) => {
++          const text = items.map(({ label, note, math }) => [
++            label + (note ? ' — ' + note : ''),
++            ...(math ?? []).map((formula) => '$' + formula.replace(/\s*\n\s*/g, ' ') + '$'),
++          ].join('  '))
++          if (card.kind === 'comparison') return text.map((item) => '- ' + item).join('\n')
++          return text.length === 1 ? `${index + 1}. ${text[0]}` :
++            `${index + 1}.\n${text.map((item) => '   - ' + item).join('\n')}`
++        }).join('\n')
++      }
++    }
++    cursor = end
++  }
++  return output + source.slice(cursor)
++}
+diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
+new file mode 100644
+index 0000000..0174b1b
+--- /dev/null
++++ b/src/services/markdown/visualCard.ts
+@@ -0,0 +1,158 @@
++export const VISUAL_CARD_LANG = 'dsh-visual'
++export const MAX_VISUAL_CARDS = 4
++
++type Metric = { label: string; value: string }
++
++type MatrixOption = {
++  id: string
++  label: string
++  rows: string[][]
++  diagonalBlocks?: number[]
++  metrics?: Metric[]
++  note?: string
++}
++
++export type MatrixCard = {
++  v: 1
++  id: string
++  kind: 'matrix'
++  title: string
++  defaultId: string
++  options: MatrixOption[]
++}
++
++type ExplanationItem = {
++  label: string
++  note?: string
++  math?: string[]
++}
++
++export type ComparisonCard = {
++  v: 1
++  id: string
++  kind: 'comparison'
++  title: string
++  layout: 'rows' | 'grid'
++  items: ExplanationItem[]
++}
++
++export type FlowCard = {
++  v: 1
++  id: string
++  kind: 'flow'
++  title: string
++  stages: ExplanationItem[][]
++}
++
++export type VisualCard = MatrixCard | ComparisonCard | FlowCard
++
++export type VisualCardError = 'incomplete' | 'too_large' | 'invalid_json' |
++  'invalid_schema' | 'unsupported_version' | 'duplicate_id' | 'too_many'
++
++export type VisualCardResult =
++  | { ok: true; card: VisualCard }
++  | { ok: false; reason: VisualCardError }
++
++const isRecord = (value: unknown): value is Record<string, unknown> =>
++  typeof value === 'object' && value !== null && !Array.isArray(value)
++
++const hasOnly = (value: Record<string, unknown>, keys: readonly string[]) =>
++  Object.keys(value).every((key) => keys.includes(key))
++
++const isText = (value: unknown, limit: number): value is string =>
++  typeof value === 'string' && value.trim() !== '' && value.length <= limit
++
++const isId = (value: unknown): value is string =>
++  typeof value === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(value)
++
++function isMatrixOption(value: unknown): value is MatrixOption {
++  if (!isRecord(value) || !hasOnly(value, ['id', 'label', 'rows', 'diagonalBlocks', 'metrics', 'note'])) return false
++  if (!isId(value.id) || !isText(value.label, 80)) return false
++  if (value.note !== undefined && !isText(value.note, 400)) return false
++
++  const rows = value.rows
++  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 6 || !Array.isArray(rows[0])) return false
++  const columns = rows[0].length
++  if (columns < 1 || columns > 6 || !rows.every((row) =>
++    Array.isArray(row) && row.length === columns && row.every((cell) => isText(cell, 128)))) return false
++
++  const blocks = value.diagonalBlocks
++  if (blocks !== undefined && (rows.length !== columns || !Array.isArray(blocks) ||
++    blocks.length < 1 || blocks.length > columns ||
++    !blocks.every((size) => Number.isInteger(size) && size > 0) ||
++    blocks.reduce((sum, size) => sum + size, 0) !== columns)) return false
++
++  const metrics = value.metrics
++  return metrics === undefined || (Array.isArray(metrics) && metrics.length <= 4 &&
++    metrics.every((metric) => isRecord(metric) && hasOnly(metric, ['label', 'value']) &&
++      isText(metric.label, 80) && isText(metric.value, 80)))
++}
++
++function isExplanationItem(value: unknown): value is ExplanationItem {
++  if (!isRecord(value) || !hasOnly(value, ['label', 'note', 'math']) || !isText(value.label, 80)) return false
++  const { note, math } = value
++  if (note !== undefined && !isText(note, 280)) return false
++  return math === undefined || (Array.isArray(math) && math.length >= 1 && math.length <= 2 &&
++    math.every((formula) => isText(formula, 400)))
++}
++
++export function parseVisualCard(raw: string): VisualCardResult {
++  if (new TextEncoder().encode(raw).length > 8192) return { ok: false, reason: 'too_large' }
++  let value: unknown
++  try {
++    value = JSON.parse(raw)
++  } catch {
++    return { ok: false, reason: 'invalid_json' }
++  }
++
++  if (!isRecord(value)) return { ok: false, reason: 'invalid_schema' }
++  if (value.v !== 1) return { ok: false, reason: 'unsupported_version' }
++  const { id, kind, title } = value
++  if (!isId(id) || !isText(title, 80)) return { ok: false, reason: 'invalid_schema' }
++  if (kind === 'comparison') {
++    const { layout, items } = value
++    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'layout', 'items']) ||
++      (layout !== 'rows' && layout !== 'grid') ||
++      !Array.isArray(items) || items.length < 2 || items.length > 4 ||
++      !items.every((item) => isExplanationItem(item) && (item.note !== undefined || item.math !== undefined))) return { ok: false, reason: 'invalid_schema' }
++    return { ok: true, card: { v: 1, id, kind, title, layout, items } }
++  }
++
++  if (kind === 'flow') {
++    const { stages } = value
++    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'stages']) ||
++      !Array.isArray(stages) || stages.length < 2 || stages.length > 10 ||
++      !stages.every((stage) => Array.isArray(stage) && stage.length >= 1 && stage.length <= 3 &&
++        stage.every(isExplanationItem))) return { ok: false, reason: 'invalid_schema' }
++    if (stages[0].length !== 1 || stages.some((stage, i) => stage.length > 1 && stages[i - 1].length !== 1)) {
++      return { ok: false, reason: 'invalid_schema' }
++    }
++    return { ok: true, card: { v: 1, id, kind, title, stages } }
++  }
++
++  const { defaultId, options } = value
++  if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'defaultId', 'options']) ||
++    kind !== 'matrix' || !isId(defaultId) ||
++    !Array.isArray(options) || options.length < 1 || options.length > 4 ||
++    !options.every(isMatrixOption)) return { ok: false, reason: 'invalid_schema' }
++
++  const optionIds = new Set(options.map((option) => option.id))
++  const rows = options[0].rows.length
++  const columns = options[0].rows[0].length
++  if (optionIds.size !== options.length || !optionIds.has(defaultId) ||
++    options.some((option) => option.rows.length !== rows || option.rows[0].length !== columns)) {
++    return { ok: false, reason: 'invalid_schema' }
++  }
++
++  return { ok: true, card: { v: 1, id, kind, title, defaultId, options } }
++}
++
++export const VISUAL_CARD_PROMPT = [
++  '【段落内的结构化讲解】按信息关系选最能承载结论的结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix。',
++  '把第一张主图放在开头或一句结论之后。其他图紧跟相应部分。需要选路径时用 flow，需要同时看差异时用 comparison。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
++  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复最多 4 块，所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
++  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
++  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，禁止相邻两层都是多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
++  'flow 顶层只接收 v、id、kind、title、stages。不要添加 last、edges 或任何扩展键，也不要给选填字段填 null。分支结束后，先用一层单项写清交接或结果，再画下一个分支。一个节点足以说明的环节用单项。flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
++  'matrix 示例：{"v":1,"id":"matrix-1","kind":"matrix","title":"观察矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。每块 1–4 档，同尺寸、最大 6×6。defaultId 指向已有档位。diagonalBlocks、metrics、note 均可省略；diagonalBlocks 只用于方阵，正整数之和等于矩阵阶数。逐格核对卡片与正文的公式、含义和数值。',
++].join('\n')
 diff --git a/src/services/previewState.ts b/src/services/previewState.ts
 new file mode 100644
 index 0000000..3381be9

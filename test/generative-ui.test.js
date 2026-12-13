@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { registerHooks } from 'node:module'
+import * as frontendHooks from './fixtures/frontend-module-loader.mjs'
+
+registerHooks(frontendHooks)
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -32,8 +36,9 @@ let tempDir
 function ensurePatchFiles(files) {
   tempDir ??= mkdtempSync(path.join(tmpdir(), 'chat-in-dsh-genui-'))
   for (const file of files) {
-    const target = path.join(tempDir, path.basename(file))
+    const target = path.join(tempDir, file)
     if (!existsSync(target)) {
+      mkdirSync(path.dirname(target), { recursive: true })
       writeFileSync(target, sourceFromPatch(file), 'utf8')
     }
   }
@@ -45,7 +50,7 @@ function frontendModuleUrl(file, deps = []) {
     return pathToFileURL(vendorFile).href
   }
   ensurePatchFiles([file, ...deps])
-  return pathToFileURL(path.join(tempDir, path.basename(file))).href
+  return pathToFileURL(path.join(tempDir, file)).href
 }
 
 function createMemoryStorage(initial = {}) {
@@ -60,7 +65,7 @@ function createMemoryStorage(initial = {}) {
   }
 }
 
-const genUi = await import(frontendModuleUrl('src/services/chat/generativeUi.ts'))
+const genUi = await import(frontendModuleUrl('src/services/chat/generativeUi.ts', ['src/services/markdown/visualCard.ts']))
 const runner = await import(frontendModuleUrl('src/services/markdown/generativeUiRunner.ts'))
 
 test.after(() => {
@@ -209,10 +214,11 @@ test('交互公式完整排版毕奥－萨伐尔定律的分式、向量和帽�
   const window = { DSUI: {}, katex }
   new Function('window', 'document', runner.DSUI_RUNTIME_SCRIPT)(window, { querySelector: () => output })
   const eq = String.raw`d\vec{B}=\frac{\mu_0}{4\pi}\frac{I\,d\vec{l}\times\hat{r}}{r^2}`
-  window.DSUI.readout('#r', [{ eq }, { label: '磁场强度', value: '181.5', unit: 'nT' }])
+  window.DSUI.readout('#r', [{ eq }, { label: '磁场强度', value: '181.5', unit: 'nT' }, ['方向', '+z']])
   assert.equal((output.innerHTML.match(/<mfrac>/gu) ?? []).length, 2)
   assert.equal((output.innerHTML.match(/<mover /gu) ?? []).length, 3)
   assert.match(output.innerHTML, /181\.5 nT/u)
+  assert.match(output.innerHTML, /方向.*<b>\+z<\/b>/u)
   assert.match(window.DSUI.formatMath(String.raw`\notacommand{<em>}`), /&lt;em&gt;/u)
 })
 
