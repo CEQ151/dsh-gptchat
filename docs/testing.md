@@ -40,6 +40,7 @@ CI（`.github/workflows/test.yml`）先做语法检查与清单解析，再执�
 | `test/python-sandbox.test.js` | 开关与持久化、工具定义与提示词、结果格式化、`tool_use` 流式解析、`input_json_delta` |
 | `test/sandbox.test.js` | 无运行时拒绝执行、Seatbelt 配置、真实科学计算、文件/网络隔离、Windows Job Object、超时/取消/输出上限 |
 | `test/sync-recovery.test.js` | 同步中断恢复保留已关联且已在本地删除的会话 |
+| `test/evidence-batch.test.js` | 证据批次的重算与校验：时钟、用量、费用与计费时段、缺失值、评阅与事件交叉核对、截图、脱敏规则、校验和、汇总口径；价目表与前端源码一致（需准备 vendor） |
 
 新增可自动化的逻辑时，优先补对应 `test/*.test.js`，不要先在文档里写一套“让 Agent 自己看”的验收标准。
 
@@ -150,3 +151,16 @@ kill "$qa_host_pid"
 ```
 
 结果保存 PNG 和 `evidence.json`。回放检查 Jordan 卡片流式提交和选中状态、分支 Mermaid、毕奥–萨伐尔沙箱滑块、窄面板、双主题、故障隔离和重开读取。该脚本使用固定样例，不能证明真实模型能生成对应内容。跨学科候选的分组、评分和证据要求见[实施计划](plans/intelligent-ui-generalization.md#evaluation)。
+
+## 证据批次
+
+Intelligent UI 评测的证据批次用 `scripts/evidence-batch.mjs` 校验与重算。字段、时钟起点、缺失值、费用口径与脱敏规则见[证据规范](plans/p0/t02-evidence-format.md)，可以直接复制的虚构样例在 `test/fixtures/evidence-batch/`。
+
+```bash
+node scripts/evidence-batch.mjs derive    <batch-dir> > <batch-dir>/results.csv
+node scripts/evidence-batch.mjs checksums <batch-dir> > <batch-dir>/checksums.sha256
+node scripts/evidence-batch.mjs check     <batch-dir>
+node scripts/evidence-batch.mjs aggregate <batch-dir>
+```
+
+`check` 从样本目录重算 `results.csv` 并逐字段比对，同时核对评阅、事件与截图是否自洽，扫描凭据、登录地址和个人路径，校验批次内每个文件的摘要。任何一项不符都以非零退出码结束。虚构批必须加 `--allow-synthetic`，否则拒绝处理，避免样例被当成评测结果。工具只核对已经记录的证据，不替代评阅，也不判断是否达到放行线。
