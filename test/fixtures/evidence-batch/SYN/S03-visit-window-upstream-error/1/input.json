@@ -1,0 +1,23 @@
+{
+  "schema": "iui-input/1",
+  "task_id": "T02",
+  "mode": "synthetic",
+  "group": "SYN",
+  "case_id": "S03-visit-window-upstream-error",
+  "attempt": 1,
+  "retry_of": null,
+  "case_type": "I",
+  "domain": "synthetic",
+  "build_sha": "synthetic",
+  "model": "deepseek-flash",
+  "question": "某展馆当天 17:00 闭馆，参观需要 60 分钟。到达时刻可以在 15:30、16:00、16:30 之间切换，排队时间可以在 0 分钟和 15 分钟之间切换。请做一张可以操作的图：切换任一条件后，同时显示结束时刻和能否在闭馆前完成，并说明依据。",
+  "materials": [],
+  "frozen_input_sha256": "f52c6c51e0099261b7a7a6b3831b09b1af2887ada23c180996e8fd6171e0cc87",
+  "switches": {
+    "thinking": "on",
+    "interactive_view": "on",
+    "search": "off",
+    "python": "off"
+  },
+  "note": "虚构题设，取自实施计划 4.3 节的演示数据；不是评测题，也从未发给模型。"
+}

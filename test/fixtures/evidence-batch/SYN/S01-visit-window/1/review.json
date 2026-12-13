@@ -1,0 +1,70 @@
+{
+  "schema": "iui-review/1",
+  "reviewers": [
+    {
+      "id": "synthetic",
+      "blinded": true,
+      "seen_case_before": false
+    }
+  ],
+  "case_type": "I",
+  "checks": [
+    {
+      "id": "coverage",
+      "pass": true,
+      "stage": "meaning",
+      "note": "闭馆时刻、参观时长、两个可切换条件与判定依据都能在图文中找到"
+    },
+    {
+      "id": "readable",
+      "pass": true,
+      "stage": "layout",
+      "note": "四个环境都能读出结束时刻与结论",
+      "environments": [
+        {
+          "width": 360,
+          "theme": "dark",
+          "pass": true
+        },
+        {
+          "width": 360,
+          "theme": "light",
+          "pass": true
+        },
+        {
+          "width": 666,
+          "theme": "dark",
+          "pass": true
+        },
+        {
+          "width": 666,
+          "theme": "light",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "id": "linked",
+      "pass": true,
+      "stage": "state",
+      "note": "两次状态变化与一次复位都与独立真值一致"
+    },
+    {
+      "id": "semantic",
+      "pass": true,
+      "stage": "meaning",
+      "note": "结束 = 到达 + 排队 + 60，且不晚于 17:00 才可完成"
+    },
+    {
+      "id": "isolation",
+      "pass": true,
+      "stage": "runtime",
+      "note": "卡片只影响自身，复位后回到初始状态"
+    }
+  ],
+  "blockers": [],
+  "next_check": "无",
+  "scores": [],
+  "disagreement": null,
+  "adjudication": null
+}

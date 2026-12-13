@@ -1,0 +1,118 @@
+{
+  "schema": "iui-events/1",
+  "send_wall_time": "2026-12-12T16:30:00.000+08:00",
+  "clock": {
+    "origin": "send",
+    "unit": "ms"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "t_ms": 0,
+      "type": "send"
+    },
+    {
+      "seq": 2,
+      "t_ms": 0,
+      "type": "request_start",
+      "id": "r1",
+      "kind": "main"
+    },
+    {
+      "seq": 3,
+      "t_ms": 1120,
+      "type": "first_readable",
+      "what": "正文首句"
+    },
+    {
+      "seq": 4,
+      "t_ms": 5180,
+      "type": "body_complete"
+    },
+    {
+      "seq": 5,
+      "t_ms": 5230,
+      "type": "request_end",
+      "id": "r1",
+      "kind": "main",
+      "http_status": 200,
+      "finish_reason": "end_turn",
+      "usage": {
+        "input_tokens": 7300,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 12600,
+        "output_tokens": 1540
+      }
+    },
+    {
+      "seq": 6,
+      "t_ms": 5470,
+      "type": "first_interactive",
+      "what": "闭馆前能否完成参观"
+    },
+    {
+      "seq": 7,
+      "t_ms": 5600,
+      "type": "final"
+    },
+    {
+      "seq": 8,
+      "t_ms": 18320,
+      "type": "action",
+      "control": "arrival",
+      "from": 930,
+      "to": 960,
+      "observed": {
+        "finish": "17:00",
+        "status": "可完成"
+      },
+      "truth": {
+        "finish": "17:00",
+        "status": "可完成"
+      },
+      "matches_truth": true
+    },
+    {
+      "seq": 9,
+      "t_ms": 24410,
+      "type": "action",
+      "control": "queue",
+      "from": 0,
+      "to": 15,
+      "observed": {
+        "finish": "17:00",
+        "status": "可完成"
+      },
+      "truth": {
+        "finish": "17:15",
+        "status": "超时"
+      },
+      "matches_truth": false,
+      "shots": [
+        "360-dark-s2-queue-15.png",
+        "360-light-s2-queue-15.png",
+        "666-dark-s2-queue-15.png",
+        "666-light-s2-queue-15.png"
+      ],
+      "first_failure": true
+    },
+    {
+      "seq": 10,
+      "t_ms": 30120,
+      "type": "reset",
+      "observed": {
+        "arrival": 930,
+        "queue": 0,
+        "finish": "16:30",
+        "status": "可完成"
+      },
+      "truth": {
+        "arrival": 930,
+        "queue": 0,
+        "finish": "16:30",
+        "status": "可完成"
+      },
+      "matches_truth": true
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "iui-manifest/1",
+  "run_id": "p0-zcode-20261213",
+  "synthetic": true,
+  "purpose": "T02 虚构样例批：演示证据格式、脱敏与重算流程。全部数值为虚构，没有评测含义，也没有发起过任何模型请求。",
+  "created": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "baseline": {
+    "root_sha": "003303ab3c63ceb9e005e3e7526e32fe7db7468a",
+    "tree": "ed98448ed919ab1e29e4b98020f1a2842c34e3e3",
+    "upstream": "cdf9617c5f265d58e0e1805635b2c10a3d41284d",
+    "patch_sha256": "cce2683ac2ef16c0cffef7fa7c83be8252c6072cbb0f23c8db7f6aa79899077a",
+    "main_js_sha256": "a49fbbea3e7e7adcdd2c45f86ac25f5f92465c5655fad782614884703f7b93d4"
+  },
+  "config": null,
+  "permissions": {
+    "engine_modification": false,
+    "real_requests": false,
+    "push": false,
+    "publish": false
+  },
+  "pricing": {
+    "currency": "CNY",
+    "unit": "分 / 百万 tokens",
+    "source": "前端 usageBreakdown.ts（基线补丁后）",
+    "file_sha256": "d4e5eeb054caeeae2f88d125fd1becff7b7399c0632b7a99994f8ab2219d460b"
+  },
+  "modes": {
+    "prototype": "手写原型",
+    "replay": "固定回放",
+    "live": "真实生成",
+    "live-replay": "真实生成后重放",
+    "synthetic": "虚构样例，仅限模板批"
+  }
+}

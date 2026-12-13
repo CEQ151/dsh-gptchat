@@ -1,0 +1,49 @@
+{
+  "schema": "iui-review/1",
+  "reviewers": [
+    {
+      "id": "synthetic",
+      "blinded": true,
+      "seen_case_before": false
+    }
+  ],
+  "case_type": "I",
+  "checks": [
+    {
+      "id": "coverage",
+      "pass": false,
+      "stage": "request",
+      "note": "没有收到任何回答"
+    },
+    {
+      "id": "readable",
+      "pass": false,
+      "stage": "request",
+      "note": "没有可读的图文",
+      "environments": []
+    },
+    {
+      "id": "linked",
+      "pass": false,
+      "stage": "request",
+      "note": "没有交付可操作图"
+    },
+    {
+      "id": "semantic",
+      "pass": null,
+      "stage": "meaning",
+      "note": "无内容可评"
+    },
+    {
+      "id": "isolation",
+      "pass": null,
+      "stage": "runtime",
+      "note": "无内容可评"
+    }
+  ],
+  "blockers": [],
+  "next_check": "换时间重试一次：恢复后作为新的 attempt 另列一行并保留本行；同题持续 5xx 则记为服务故障，归 request。",
+  "scores": [],
+  "disagreement": null,
+  "adjudication": null
+}

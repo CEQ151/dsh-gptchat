@@ -1,0 +1,25 @@
+{
+  "schema": "iui-screens/1",
+  "synthetic_render": true,
+  "crop": "message-container",
+  "device_scale_factor": 1,
+  "checks": {
+    "account_visible": false,
+    "sidebar_visible": false,
+    "url_bar_visible": false,
+    "real_conversation_visible": false,
+    "metadata_chunks": false
+  },
+  "note": "样例只保留了关键状态（排队切到 15 分钟之后，或错误提示）的截图，以控制仓库体积；真实批次每个被评阅的状态都要有四个环境的截图。",
+  "shots": [
+    {
+      "file": "666-light-error.png",
+      "css_width": 666,
+      "theme": "light",
+      "state": "error",
+      "pixel_width": 666,
+      "t_ms": 2010,
+      "sha256": "9eadfe8490a49066757baee9fe43bf0437d19d3121704d79dfd8027a39ebb13b"
+    }
+  ]
+}

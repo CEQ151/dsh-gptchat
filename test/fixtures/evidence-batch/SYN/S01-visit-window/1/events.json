@@ -1,0 +1,139 @@
+{
+  "schema": "iui-events/1",
+  "send_wall_time": "2026-12-14T10:02:00.000+08:00",
+  "clock": {
+    "origin": "send",
+    "unit": "ms"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "t_ms": 0,
+      "type": "send"
+    },
+    {
+      "seq": 2,
+      "t_ms": 0,
+      "type": "request_start",
+      "id": "r1",
+      "kind": "main"
+    },
+    {
+      "seq": 3,
+      "t_ms": 1380,
+      "type": "first_readable",
+      "what": "正文首句"
+    },
+    {
+      "seq": 4,
+      "t_ms": 6210,
+      "type": "body_complete"
+    },
+    {
+      "seq": 5,
+      "t_ms": 6390,
+      "type": "request_end",
+      "id": "r1",
+      "kind": "main",
+      "http_status": 200,
+      "finish_reason": "end_turn",
+      "usage": {
+        "input_tokens": 6120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 17890,
+        "output_tokens": 1240
+      }
+    },
+    {
+      "seq": 6,
+      "t_ms": 6620,
+      "type": "request_start",
+      "id": "r2",
+      "kind": "visual_phase"
+    },
+    {
+      "seq": 7,
+      "t_ms": 13140,
+      "type": "request_end",
+      "id": "r2",
+      "kind": "visual_phase",
+      "http_status": 200,
+      "finish_reason": "end_turn",
+      "usage": {
+        "input_tokens": 9450,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 14200,
+        "output_tokens": 1860
+      }
+    },
+    {
+      "seq": 8,
+      "t_ms": 13420,
+      "type": "first_interactive",
+      "what": "闭馆前能否完成参观"
+    },
+    {
+      "seq": 9,
+      "t_ms": 13610,
+      "type": "final"
+    },
+    {
+      "seq": 10,
+      "t_ms": 21520,
+      "type": "action",
+      "control": "arrival",
+      "from": 930,
+      "to": 960,
+      "observed": {
+        "finish": "17:00",
+        "status": "可完成"
+      },
+      "truth": {
+        "finish": "17:00",
+        "status": "可完成"
+      },
+      "matches_truth": true
+    },
+    {
+      "seq": 11,
+      "t_ms": 27940,
+      "type": "action",
+      "control": "queue",
+      "from": 0,
+      "to": 15,
+      "observed": {
+        "finish": "17:15",
+        "status": "超时"
+      },
+      "truth": {
+        "finish": "17:15",
+        "status": "超时"
+      },
+      "matches_truth": true,
+      "shots": [
+        "360-dark-s2-queue-15.png",
+        "360-light-s2-queue-15.png",
+        "666-dark-s2-queue-15.png",
+        "666-light-s2-queue-15.png"
+      ]
+    },
+    {
+      "seq": 12,
+      "t_ms": 33010,
+      "type": "reset",
+      "observed": {
+        "arrival": 930,
+        "queue": 0,
+        "finish": "16:30",
+        "status": "可完成"
+      },
+      "truth": {
+        "arrival": 930,
+        "queue": 0,
+        "finish": "16:30",
+        "status": "可完成"
+      },
+      "matches_truth": true
+    }
+  ]
+}

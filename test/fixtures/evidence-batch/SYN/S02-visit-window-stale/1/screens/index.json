@@ -1,0 +1,52 @@
+{
+  "schema": "iui-screens/1",
+  "synthetic_render": true,
+  "crop": "message-container",
+  "device_scale_factor": 1,
+  "checks": {
+    "account_visible": false,
+    "sidebar_visible": false,
+    "url_bar_visible": false,
+    "real_conversation_visible": false,
+    "metadata_chunks": false
+  },
+  "note": "样例只保留了关键状态（排队切到 15 分钟之后，或错误提示）的截图，以控制仓库体积；真实批次每个被评阅的状态都要有四个环境的截图。",
+  "shots": [
+    {
+      "file": "360-dark-s2-queue-15.png",
+      "css_width": 360,
+      "theme": "dark",
+      "state": "s2-queue-15",
+      "pixel_width": 360,
+      "t_ms": 24410,
+      "sha256": "8c2296a9fd3b6206e0b669795c1f384ceb60fdfe685ebada92ae32b3dc1b10ca"
+    },
+    {
+      "file": "360-light-s2-queue-15.png",
+      "css_width": 360,
+      "theme": "light",
+      "state": "s2-queue-15",
+      "pixel_width": 360,
+      "t_ms": 24410,
+      "sha256": "40ef9b0f9c332628221cf1407b2c225ad6dfd9029281c1ee53124b22aa2c34fd"
+    },
+    {
+      "file": "666-dark-s2-queue-15.png",
+      "css_width": 666,
+      "theme": "dark",
+      "state": "s2-queue-15",
+      "pixel_width": 666,
+      "t_ms": 24410,
+      "sha256": "a0eb8b12f8ca03c84a4337d749b257597e947ed1cb4ef50ad6a8afa45f8cd4e3"
+    },
+    {
+      "file": "666-light-s2-queue-15.png",
+      "css_width": 666,
+      "theme": "light",
+      "state": "s2-queue-15",
+      "pixel_width": 666,
+      "t_ms": 24410,
+      "sha256": "1fe773fe7e42dd78ac503b311caf7826d15c237339e0741d9aea4f5725274c58"
+    }
+  ]
+}

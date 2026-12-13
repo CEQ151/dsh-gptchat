@@ -1,0 +1,76 @@
+{
+  "schema": "iui-review/1",
+  "reviewers": [
+    {
+      "id": "synthetic",
+      "blinded": true,
+      "seen_case_before": false
+    }
+  ],
+  "case_type": "I",
+  "checks": [
+    {
+      "id": "coverage",
+      "pass": true,
+      "stage": "meaning",
+      "note": "必答关系都在，文字也声明切换后会同步更新"
+    },
+    {
+      "id": "readable",
+      "pass": true,
+      "stage": "layout",
+      "note": "四个环境都能读出结束时刻与结论，没有遮挡",
+      "environments": [
+        {
+          "width": 360,
+          "theme": "dark",
+          "pass": true
+        },
+        {
+          "width": 360,
+          "theme": "light",
+          "pass": true
+        },
+        {
+          "width": 666,
+          "theme": "dark",
+          "pass": true
+        },
+        {
+          "width": 666,
+          "theme": "light",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "id": "linked",
+      "pass": false,
+      "stage": "state",
+      "note": "第二次状态变化（排队 0→15）后读数仍是 17:00 / 可完成，真值为 17:15 / 超时"
+    },
+    {
+      "id": "semantic",
+      "pass": false,
+      "stage": "meaning",
+      "note": "画面结论与题设矛盾：排队 15 分钟后 17:15 才结束，却显示可完成"
+    },
+    {
+      "id": "isolation",
+      "pass": true,
+      "stage": "runtime",
+      "note": "复位后回到初始状态，卡片没有影响其他内容"
+    }
+  ],
+  "blockers": [
+    {
+      "category": "state_contradiction",
+      "stage": "state",
+      "evidence": "events.json seq 9；screens/666-light-s2-queue-15.png"
+    }
+  ],
+  "next_check": "读取运行时状态对象与排队控件的事件绑定：数据层已更新而读数未重绘则改判 layout；原始围栏没有为排队声明派生则改判 selection。",
+  "scores": [],
+  "disagreement": null,
+  "adjudication": null
+}

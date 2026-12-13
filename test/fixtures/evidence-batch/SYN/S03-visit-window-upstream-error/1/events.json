@@ -1,0 +1,40 @@
+{
+  "schema": "iui-events/1",
+  "send_wall_time": "2026-12-14T08:30:00.000+08:00",
+  "clock": {
+    "origin": "send",
+    "unit": "ms"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "t_ms": 0,
+      "type": "send"
+    },
+    {
+      "seq": 2,
+      "t_ms": 0,
+      "type": "request_start",
+      "id": "r1",
+      "kind": "main"
+    },
+    {
+      "seq": 3,
+      "t_ms": 1930,
+      "type": "error",
+      "class": "upstream_5xx",
+      "stage": "request",
+      "external": true,
+      "http_status": 502
+    },
+    {
+      "seq": 4,
+      "t_ms": 2010,
+      "type": "final",
+      "what": "错误提示稳定显示",
+      "shots": [
+        "666-light-error.png"
+      ]
+    }
+  ]
+}
