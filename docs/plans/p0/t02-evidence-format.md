@@ -273,7 +273,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 
 ## 11. 真实调用前的核对
 
-以下数值取自基线补丁后的源码、宿主代码或官方公开文档，只读核对，没有发起真实请求。前端路径相对于 vendor 的 `src/`。
+以下数值取自基线补丁后的源码、宿主代码或官方公开文档，只读核对，没有发起真实请求。前端路径相对于 vendor 的 `src/`。官方页面的读取结果连同出处记在证据批次的 `t02/real-call/public-facts.md`。
 
 | 项 | 值 | 出处 |
 |---|---|---|

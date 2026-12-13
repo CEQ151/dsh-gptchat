@@ -79,7 +79,7 @@ P0 整体**尚未验收通过**：T01 没有交付，两项条件未运行；恢
 | [`scripts/evidence-batch.mjs`](../../../scripts/evidence-batch.mjs) | `derive`、`check`、`aggregate`、`checksums` | `node scripts/evidence-batch.mjs check test/fixtures/evidence-batch --allow-synthetic` |
 | [`test/evidence-batch.test.js`](../../../test/evidence-batch.test.js) | 23 项测试：重算、计费时段、缺失值、评阅与事件交叉核对、截图、脱敏扫描及其覆盖范围、校验和、汇总、真实批次路径 | `npm test`。其中 1 项要读 vendor 源码，未准备 vendor 时跳过 |
 | [`test/fixtures/evidence-batch/`](../../../test/fixtures/evidence-batch/) | 虚构样例批，可直接复制为模板 | 同上，末行是「check 通过：3 行与重算结果逐字段一致」 |
-| 证据批次 `~/Documents/gptchat-intelligent-ui-evidence/p0-zcode-20261213/`，不入库 | `t00/` 指纹、保留件、恢复演练与冷跟随材料；`t02/` 样例生成工具与独立重算材料；`SYN/` 样例批副本；`handoff/` 交接单 | `node scripts/evidence-batch.mjs check <batch-dir> --allow-synthetic` |
+| 证据批次 `~/Documents/gptchat-intelligent-ui-evidence/p0-zcode-20261213/`，不入库 | `t00/` 指纹、保留件、恢复演练与冷跟随材料；`t02/` 样例生成工具、独立重算材料与公开事实核对记录；`SYN/` 样例批副本；`handoff/` 交接单 | `node scripts/evidence-batch.mjs check <batch-dir> --allow-synthetic` |
 | [`docs/README.md`](../../README.md)、[`docs/testing.md`](../../testing.md#证据批次) | 索引与测试清单的入口 | — |
 
 新增的脚本、测试、样例和文档都不在发布包里：`npm pack --dry-run` 仍是 189 项，大小、shasum 与完整性都与基线相同。
@@ -144,5 +144,5 @@ npm pack --dry-run --json | jq '.[0] | {entryCount, size, shasum}'
 - 独立重算不是人类第二复核人做的。
 - 样例只保留关键状态的截图。真实批次每个被评阅的状态都要有四个环境的截图，采集脚本尚未编写。
 - 截图里有没有账号、会话标题等信息靠人工检查项，工具识别不了画面内容。
-- 节假日表只到 2027 年，跨年前要更新前端和工具两处。定价页的现行价格本次没有重新核对，依据的是前端源码里的核对记录。
+- 节假日表只到 2027 年，跨年前要更新前端和工具两处。价格、时段规则和这两年的节假日日期都已对照官方公开信息；官方注明价格可能变动。
 - 前端只把两个旧模型名称当作 `deepseek-flash` 估价，宿主白名单接受四个。旧面板保存了另外两个名称时，界面不显示费用估算。这是现有行为，本次只记录。
