@@ -19,8 +19,9 @@ const expected = {
 }
 const labels = ['膜间隙', '基质', 'γ 旋转', 'F₁ 催化']
 const manifest = JSON.parse(fs.readFileSync(path.join(base, 'manifest.json')))
-const prototype = manifest.mode === 't10'
-const ids = prototype ? Object.keys(expected) : ['wrong', 'correct']
+assert.ok(['t10', 't12', 'points'].includes(manifest.mode))
+const prototype = manifest.mode !== 'points'
+const ids = manifest.mode === 't12' ? ['E', 'T'] : prototype ? Object.keys(expected) : ['wrong', 'correct']
 let checked = 0
 for (const id of ids) {
   const dir = path.join(base, id, '1')

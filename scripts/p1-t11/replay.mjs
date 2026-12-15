@@ -9,7 +9,7 @@ const [out, deps, chrome, mode = 'points'] = process.argv.slice(2)
 const { chromium } = createRequire(path.resolve(deps, 'package.json'))(
   'playwright-core',
 )
-assert(['points', 't10'].includes(mode))
+assert(['points', 't10', 't12'].includes(mode))
 const root = path.resolve(import.meta.dirname, '../..')
 process.chdir(root)
 assert(path.isAbsolute(out) && !out.startsWith(root + '/'))
@@ -31,8 +31,8 @@ const points = [
     .matchAll(/````text\n([\s\S]*?)\n````/g),
 ]
 const cases =
-  mode === 't10'
-    ? [...'CBET'].map((id) => ({
+  mode !== 'points'
+    ? [...(mode === 't12' ? 'ET' : 'CBET')].map((id) => ({
         id,
         text: fs.readFileSync('docs/eval/p1-t10/' + id + '.md', 'utf8'),
       }))
@@ -164,16 +164,20 @@ try {
           const ui = card.contentFrame()
           await ui.locator('body').waitFor()
           await page.waitForTimeout(1300)
-          for (const [step, index] of (mode === 't10'
+          for (const [step, index] of (mode !== 'points'
             ? [0, 1, 2, 0]
             : [0]
           ).entries()) {
-            if (step)
-              await ui
-                .locator('nav button')
-                .nth(index)
-                .evaluate((el) => el.click())
-            if (mode === 't10')
+            if (step) {
+              const button = ui.locator('nav button').nth(index)
+              if (mode === 't12') {
+                await button.focus()
+                await page.keyboard.press(step === 2 ? 'Space' : 'Enter')
+              } else {
+                await button.evaluate((el) => el.click())
+              }
+            }
+            if (mode !== 'points')
               assert.equal(
                 await ui
                   .locator('nav button')
