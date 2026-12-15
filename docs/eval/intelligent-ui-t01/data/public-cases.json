@@ -4933,7 +4933,7 @@
             "theme": "light"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 666,
@@ -4947,7 +4947,7 @@
             "theme": "light"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 360,
@@ -4961,7 +4961,7 @@
             "theme": "dark"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 360,
@@ -4975,7 +4975,7 @@
             "theme": "light"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 666,
@@ -4990,7 +4990,7 @@
             "theme": "light"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 666,
@@ -5003,7 +5003,7 @@
             "theme": "dark"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 666,
@@ -5016,7 +5016,7 @@
             "theme": "light"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 360,
@@ -5029,7 +5029,7 @@
             "theme": "dark"
           },
           "expect": {
-            "nodes": 13,
+            "nodes": 17,
             "fraction": "(x+1)/(x-1)",
             "longLabel": "这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切",
             "width": 360,

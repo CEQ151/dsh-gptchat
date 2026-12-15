@@ -880,7 +880,7 @@ const cases = [
     },
     relations: ['节点总数 17', '至少一个叶子的分式被正常显示', '最末节点可见', '两种宽度和两种主题都没有节点重叠'],
     evaluate: (input) => ({
-      nodes: 1 + 4 * 3,
+      nodes: 1 + 4 + 4 * 3,
       fraction: '(x+1)/(x-1)',
       longLabel: '这个叶子使用较长的中文标签，用来检查窄宽度下标签是否与相邻节点重叠或被裁切',
       width: input.width,

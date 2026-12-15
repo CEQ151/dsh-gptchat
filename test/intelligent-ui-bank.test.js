@@ -245,3 +245,15 @@ test('隐藏题摘要可复核且不在仓库内', async (t) => {
     assert.deepEqual(missing, [], item.id)
   }
 })
+
+test('R03 的操作和探针均包含根、分支及叶节点', () => {
+  const tree = publicCases.find(item => item.id === 'R03')
+  const { branches, leavesPerBranch } = tree.materials
+  const count = 1 + branches.length * (1 + leavesPerBranch)
+  assert.equal(count, 17)
+  assert.ok(tree.stem.includes(count + ' 节点'))
+  assert.ok(tree.relations.includes('节点总数 ' + count))
+  for (const input of [...tree.operations.map(op => op.input), ...tree.probes]) {
+    assert.equal(tree.evaluate(input).nodes, count)
+  }
+})

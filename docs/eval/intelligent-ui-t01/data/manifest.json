@@ -83,11 +83,11 @@
     },
     "data/public-cases.json": {
       "bytes": 151495,
-      "sha256": "eadbcea3f9b304378c107c6c12aeaadfb484b4340d89239a40fd13c6f945c45a"
+      "sha256": "b4a045233c1b8fd4739bd48939c8eed1d3dbaf7fd65d0509e35b533f8ad0ceef"
     },
     "bank.md": {
       "bytes": 98235,
-      "sha256": "0f33a3c4462f95966d2e217806fec5bacc0cb4c0b1262c078a9d4723d789af14"
+      "sha256": "981811bbb1f894f18b5c64769d7be65c81f7558dfc9ba6097690b9398c2791b0"
     }
   },
   "scoringExcludedFromModelPacket": [
