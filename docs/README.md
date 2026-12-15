@@ -26,6 +26,7 @@
 | [plans/p0/t00-t02-cross-review.md](plans/p0/t00-t02-cross-review.md) | 复核 | T00/T02 的 Agent 交叉复核、复跑命令与未闭合项 |
 | [plans/t10-content-review.md](plans/t10-content-review.md) | 内容 | T10 四原型的计算、画面与误导审核，以及通过项的 T12 草稿 |
 | [plans/t10-second-review.md](plans/t10-second-review.md) | 复核 | T10 三项修订的二审，以及按完整回放围栏写成的 T12 接口指南 |
+| [plans/t20-contract-review.md](plans/t20-contract-review.md) | 复核 | T20 冻结稿退回，以及各请求路径实际接口说明的只读差异 |
 | [release.md](release.md) | 维护者 | 版本策略、发布前门槛、发布步骤 |
 | [plans/p0/](plans/p0/README.md) | 开发 / 复核 | P0 交接索引：T00 版本指纹、权限清单、预算登记与恢复演练；T02 证据格式、脱敏与重算 |
 
