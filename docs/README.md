@@ -23,6 +23,7 @@
 | [architecture.md](architecture.md) | 开发 | 宿主/前端/补丁/存储/导入/同步/Python/转发链路 |
 | [testing.md](testing.md) | 开发 / 测试 | 自动化测试、CI、系统自检、人工 gate |
 | [eval/intelligent-ui-t01/README.md](eval/intelligent-ui-t01/README.md) | 评测 | 3.0.0 Intelligent UI 冻结题库、真值与隐藏题摘要 |
+| [plans/p0/t00-t02-cross-review.md](plans/p0/t00-t02-cross-review.md) | 复核 | T00/T02 的 Agent 交叉复核、复跑命令与未闭合项 |
 | [release.md](release.md) | 维护者 | 版本策略、发布前门槛、发布步骤 |
 | [plans/p0/](plans/p0/README.md) | 开发 / 复核 | P0 交接索引：T00 版本指纹、权限清单、预算登记与恢复演练；T02 证据格式、脱敏与重算 |
 
