@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { collectPrimitives, publicCases, REGRESSION_IDS, SCORED_PUBLIC_IDS } from '../docs/eval/intelligent-ui-t01/data/cases.mjs'
@@ -36,16 +37,15 @@ function text(path) {
 }
 
 function repoSources() {
+  if (existsSync(join(root, '.git'))) {
+    return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' })
+      .split('\0').filter(Boolean).map(name => join(root, name))
+      .filter(path => existsSync(path) && statSync(path).isFile())
+  }
   const files = []
-  for (const folder of ['docs', 'test']) {
-    const walk = (dir) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name)
-        if (statSync(path).isDirectory()) walk(path)
-        else if (/\.(md|json|mjs|js)$/.test(name)) files.push(path)
-      }
-    }
-    walk(join(root, folder))
+  for (const name of readdirSync(root, { recursive: true })) {
+    const path = join(root, name)
+    if (statSync(path).isFile()) files.push(path)
   }
   return files
 }
@@ -211,8 +211,12 @@ test('冻结文件与清单摘要一致', () => {
 })
 
 test('仓库不记录隐藏题目录', () => {
-  const leakedPath = ['.codex', 'eval-sealed'].join('/')
-  assert.equal(repoSources().some((file) => text(file).includes(leakedPath)), false)
+  const sealed = sealedDirFromEnv()
+  for (const file of repoSources()) {
+    const source = text(file)
+    assert.ok(!/T01_SEALED_DIR\s*=\s*["']?\//.test(source), file)
+    if (sealed) assert.ok(!source.includes(basename(sealed)), file)
+  }
 })
 
 test('隐藏题摘要可复核且不在仓库内', async (t) => {
