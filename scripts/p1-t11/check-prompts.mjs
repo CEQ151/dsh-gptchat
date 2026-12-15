@@ -11,6 +11,8 @@ const { DIRECT_UI_PROMPT } = await load('directUiPrompt')
 assert.ok(DIRECT_UI_PROMPT.startsWith(ui.GENERATIVE_UI_SYSTEM_PROMPT))
 const extra = DIRECT_UI_PROMPT.slice(ui.GENERATIVE_UI_SYSTEM_PROMPT.length).trim()
 assert.ok(extra.includes('dsui-root') && extra.includes('DSUI.readout'))
+assert.doesNotMatch(extra, /HTML|<script|<section/i)
+assert.match(extra, /直接写 JS/)
 const defaults = { interactive: DIRECT_UI_PROMPT, visualPlanning: pv.PHASE1_PROGRESSIVE_PROMPT }
 const chat = (interactive, staged) => p.composeChatSystemPrompt('base', { interactive, staged, python: false, search: false }, defaults)
 const items = ['first', 'second'].map(id => ({ id, kind: 'ui', title: id, goal: 'demo' }))
