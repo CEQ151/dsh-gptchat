@@ -13,7 +13,7 @@ svg{display:block;width:100%;height:120px;background:var(--ui-surface);border-ra
 function draw(markup){card.querySelector('svg').innerHTML=markup}
 function view(i){
 const pause=[0,35,15][i],m=20+pause
-draw('<rect x="15" y="40" width="80" height="18" fill="#149c91"/><rect x="95" y="40" width="'+pause*4+'" height="18" fill="#dc913d"/><path d="M175 27V68" stroke="currentColor" stroke-dasharray="3 2"/><text x="175" y="20">09:40 截止</text><text x="51" y="84">步行20分</text><text x="179" y="84">停留'+pause+'分</text>')
+draw('<rect x="15" y="40" width="80" height="18" fill="#149c91"/><rect x="95" y="40" width="'+pause*4+'" height="18" fill="#dc913d"/><path d="M175 27V68" stroke="currentColor" stroke-dasharray="3 2"/><text x="175" y="20">09:40 截止</text><text x="51" y="84">步行20分</text><text x="'+(95+pause*2)+'" y="84" font-size="13">'+(pause?'停留'+pause+'分':'')+'</text>')
 return '09:00 出发，09:'+m+' 到达。'+(m>40?'误船，迟到 '+(m-40):'可乘，剩余 '+(40-m))+' 分钟'
 }
 const buttons=card.querySelectorAll('button')
