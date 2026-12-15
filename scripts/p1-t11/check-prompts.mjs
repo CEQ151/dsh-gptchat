@@ -7,7 +7,11 @@ const load = name => import('../../webview/vendor/chat-demo/src/services/chat/' 
 const p = await load('systemPrompts')
 const ui = await load('generativeUi')
 const pv = await load('progressiveVisual')
-const defaults = { interactive: ui.GENERATIVE_UI_SYSTEM_PROMPT, visualPlanning: pv.PHASE1_PROGRESSIVE_PROMPT }
+const { DIRECT_UI_PROMPT } = await load('directUiPrompt')
+assert.ok(DIRECT_UI_PROMPT.startsWith(ui.GENERATIVE_UI_SYSTEM_PROMPT))
+const extra = DIRECT_UI_PROMPT.slice(ui.GENERATIVE_UI_SYSTEM_PROMPT.length).trim()
+assert.ok(extra.includes('dsui-root') && extra.includes('DSUI.readout'))
+const defaults = { interactive: DIRECT_UI_PROMPT, visualPlanning: pv.PHASE1_PROGRESSIVE_PROMPT }
 const chat = (interactive, staged) => p.composeChatSystemPrompt('base', { interactive, staged, python: false, search: false }, defaults)
 const items = ['first', 'second'].map(id => ({ id, kind: 'ui', title: id, goal: 'demo' }))
 const request = targetIds => pv.buildVisualPhaseRequest({
@@ -26,6 +30,10 @@ for (const custom of [null, 'LOCAL_TEST_ONLY', '', null]) {
   const partial = custom ?? ui.GENERATIVE_UI_RENDERING_PROMPT
   const delivery = request()
   const retry = request(['second'])
+  const refine = ui.appendGenerativeUiPrompt('base', { enabled: true }, p.readPrompt('interactive', ui.GENERATIVE_UI_SYSTEM_PROMPT))
+  assert.equal(chat(true, false).includes(extra), custom === null)
+  for (const other of [refine, delivery.system, retry.system, chat(true, true), chat(false, false)])
+    assert.ok(!other.includes(extra))
   assert.equal(retry.system, delivery.system)
   assert.ok(!retry.messages[0].content.includes('DS_VISUAL_ITEM: first'))
   assert.ok(retry.messages[0].content.includes('DS_VISUAL_ITEM: second'))

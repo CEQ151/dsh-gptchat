@@ -105,10 +105,15 @@ try {
             colorScheme: theme,
             serviceWorkers: 'block',
           })
+          let sent = false
           let fixture
           await ctx.route('**/*', (route) => {
             const u = new URL(route.request().url())
             if (u.origin !== new URL(url).origin) return route.abort()
+            if (u.pathname.endsWith('/messages') && fixture && process.env.CHECK_DIRECT_UI === '1') {
+              const system = JSON.stringify(route.request().postDataJSON().system)
+              sent = system.includes('自定义交互用 ui 围栏') && system.includes('dsui-root')
+            }
             if (u.pathname.endsWith('/messages'))
               return fixture
                 ? route.fulfill({
@@ -164,6 +169,7 @@ try {
           const ui = card.contentFrame()
           await ui.locator('body').waitFor()
           await page.waitForTimeout(1300)
+          if (process.env.CHECK_DIRECT_UI === '1') assert.ok(sent, 'missing ordinary UI contract')
           for (const [step, index] of (mode !== 'points'
             ? [0, 1, 2, 0]
             : [0]
