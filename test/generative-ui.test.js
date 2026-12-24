@@ -600,3 +600,18 @@ test('树图在窄屏保留所有节点与公式，图元组可复用且不修�
   assert.match(stage.innerHTML, /translate\(280 153\)/u)
   assert.match(stage.innerHTML, /stroke="#182334"/u)
 })
+
+test('SVG 蓝本与柔和语义色变量在明暗主题下均可正常注入并解析', () => {
+  const svgMatch = genUi.GENERATIVE_UI_RENDERING_PROMPT.match(/<svg\b[\s\S]*?<\/svg>/u)
+  assert.ok(svgMatch, '提示词应包含完整 SVG 概念图蓝本')
+  const svg = svgMatch[0]
+  assert.equal(runner.extractStreamingSvg(svg, false), svg)
+  assert.deepEqual(runner.parseSvgAspectRatio(svg), { width: 640, height: 310 })
+  for (const dark of [false, true]) {
+    const uri = runner.buildSvgDataUri(svg, dark)
+    const xml = decodeURIComponent(uri.split(',', 2)[1])
+    for (const token of ['--ui-success-soft', '--ui-amber-soft', '--ui-danger-soft', '--ui-purple-soft', 'text.no-halo']) {
+      assert.ok(xml.includes(token), `缺少 ${token}`)
+    }
+  }
+})

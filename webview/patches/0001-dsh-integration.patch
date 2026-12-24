@@ -293,7 +293,7 @@ index 01d47a4..017bfe8 100644
  }
  
 diff --git a/src/app/theme.css b/src/app/theme.css
-index 68849f3..8e5361b 100644
+index 68849f3..d0f1584 100644
 --- a/src/app/theme.css
 +++ b/src/app/theme.css
 @@ -135,6 +135,9 @@ body {
@@ -316,32 +316,45 @@ index 68849f3..8e5361b 100644
    --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
    --dsw-alias-interactive-bg-hover-danger: rgba(242, 90, 90, 0.15);
    --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
-@@ -223,19 +229,19 @@ body {
+@@ -223,29 +229,29 @@ body {
  }
  
  body {
 -  --dsw-font-markdown-h1: 700 24px/34px var(--dsw-font-family);
-+  --dsw-font-markdown-h1: 600 18.5px/26px var(--dsw-font-family);
++  --dsw-font-markdown-h1: 600 22px/31px var(--dsw-font-family);
  
 -  --dsw-font-markdown-h2: 700 22px/32px var(--dsw-font-family);
-+  --dsw-font-markdown-h2: 600 16.5px/24px var(--dsw-font-family);
++  --dsw-font-markdown-h2: 600 19px/28px var(--dsw-font-family);
  
 -  --dsw-font-markdown-h3: 700 20px/30px var(--dsw-font-family);
-+  --dsw-font-markdown-h3: 600 15.5px/23px var(--dsw-font-family);
++  --dsw-font-markdown-h3: 600 17px/26px var(--dsw-font-family);
  
 -  --dsw-font-markdown-h4: 600 16px/28px var(--dsw-font-family);
-+  --dsw-font-markdown-h4: 600 15px/22px var(--dsw-font-family);
++  --dsw-font-markdown-h4: 600 16px/25px var(--dsw-font-family);
  
 -  --dsw-font-markdown-base: 16px/28px var(--dsw-font-family);
-+  --dsw-font-markdown-base: 15px/26px var(--dsw-font-family);
++  --dsw-font-markdown-base: 16px/29px var(--dsw-font-family);
  
 -  --dsw-font-markdown-base-strong: 600 16px/28px var(--dsw-font-family);
-+  --dsw-font-markdown-base-strong: 600 15px/26px var(--dsw-font-family);
++  --dsw-font-markdown-base-strong: 600 16px/29px var(--dsw-font-family);
  
 -  --dsw-font-markdown-table: 15px/25px var(--dsw-font-family);
-+  --dsw-font-markdown-table: 14px/22px var(--dsw-font-family);
++  --dsw-font-markdown-table: 14.5px/24px var(--dsw-font-family);
  
-   --dsw-font-markdown-table-head: 500 15px/25px var(--dsw-font-family);
+-  --dsw-font-markdown-table-head: 500 15px/25px var(--dsw-font-family);
++  --dsw-font-markdown-table-head: 600 15px/25px var(--dsw-font-family);
+ 
+   --dsw-font-markdown-small: 14px/24px var(--dsw-font-family);
+ 
+   --dsw-font-markdown-small-strong: 600 14px/24px var(--dsw-font-family);
+ 
+-  --dsw-font-markdown-code: 14px/22px var(--ds-font-family-code);
++  --dsw-font-markdown-code: 14px/23px var(--ds-font-family-code);
+ 
+-  --dsw-font-markdown-code-block: 13px/22px var(--ds-font-family-code);
++  --dsw-font-markdown-code-block: 13.5px/23px var(--ds-font-family-code);
+ 
+   --dsw-font-s-strong-14: 500 14px/22px var(--dsw-font-family);
  
 diff --git a/src/components/base/IconButton.tsx b/src/components/base/IconButton.tsx
 index c6687e1..645159f 100644
@@ -2961,6 +2974,60 @@ index 0000000..d3c9bc3
 +    </div>
 +  )
 +})
+diff --git a/src/components/markdown/Link.tsx b/src/components/markdown/Link.tsx
+index e943bd5..49981a3 100644
+--- a/src/components/markdown/Link.tsx
++++ b/src/components/markdown/Link.tsx
+@@ -1,5 +1,7 @@
+ import type { Image, Link as LinkNode } from 'mdast'
+ import { memo, type ReactNode } from 'react'
++import { downloadSandboxArtifact } from '../../services/chat/pythonSandbox.js'
++import { useWidgetMessageContext } from './widgetContext.js'
+ 
+ const sanitizeUrl = (url: string) => {
+   // 如果URL没有协议，添加默认的https协议
+@@ -18,6 +20,13 @@ const sanitizeUrl = (url: string) => {
+   }
+ }
+ 
++const matchSandboxFilename = (rawUrl: string): string | null => {
++  const match = /^sandbox:(?:\/?output\/|\/?mnt\/data\/|\/)?(.+)$/iu.exec(rawUrl.trim())
++  if (!match) return null
++  const name = match[1].split('/').pop()?.trim() ?? ''
++  return name || null
++}
++
+ export const Link = memo(function Link({
+   node,
+   children,
+@@ -25,6 +34,27 @@ export const Link = memo(function Link({
+   node: LinkNode
+   children: ReactNode
+ }) {
++  const widgetCtx = useWidgetMessageContext()
++  const sandboxFile = matchSandboxFilename(node.url)
++  if (sandboxFile) {
++    const artifact = widgetCtx?.artifacts?.find((item) => item.name === sandboxFile)
++    if (artifact) {
++      return (
++        <a
++          href={`#download-${encodeURIComponent(artifact.name)}`}
++          title={`下载 ${artifact.name}`}
++          onClick={(event) => {
++            event.preventDefault()
++            void downloadSandboxArtifact(artifact)
++          }}
++        >
++          {children}
++        </a>
++      )
++    }
++    return <span>{children}</span>
++  }
++
+   // 页内锚点显示链接文字。
+   if (node.url.startsWith('#')) {
+     return children
 diff --git a/src/components/markdown/Markdown.tsx b/src/components/markdown/Markdown.tsx
 index a420f2d..911690e 100644
 --- a/src/components/markdown/Markdown.tsx
@@ -3011,10 +3078,10 @@ index a420f2d..911690e 100644
    return ast ? (
      <MarkdownAstRenderer
 diff --git a/src/components/markdown/MarkdownAstRenderer.tsx b/src/components/markdown/MarkdownAstRenderer.tsx
-index ce4b643..939353a 100644
+index ce4b643..45036b8 100644
 --- a/src/components/markdown/MarkdownAstRenderer.tsx
 +++ b/src/components/markdown/MarkdownAstRenderer.tsx
-@@ -9,9 +9,13 @@ import type {
+@@ -9,9 +9,14 @@ import type {
    Table as TableNode,
  } from 'mdast'
  import { CitationLink } from '../search/CitationLink.js'
@@ -3022,6 +3089,7 @@ index ce4b643..939353a 100644
 +import { VisualFlowCard } from './VisualFlowCard.js'
 +import { VisualComparisonCard } from './VisualComparisonCard.js'
 +import { VisualMatrixCard } from './VisualMatrixCard.js'
++import { VisualExplorerCard } from './VisualExplorerCard.js'
  import { CodeBlock } from './CodeBlock.js'
  import { ImageAsLink, Link } from './Link.js'
 -import { InlineMath, MathBlock } from './MathFormula.js'
@@ -3029,7 +3097,7 @@ index ce4b643..939353a 100644
  
  const Html = memo(function Html({ value }: { value: string }) {
    if (/^<br\s*\/?>$/i.test(value)) {
-@@ -108,7 +112,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
+@@ -108,7 +113,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
  }) {
    switch (node.type) {
      case 'inlineMath':
@@ -3038,7 +3106,7 @@ index ce4b643..939353a 100644
      case 'break':
        return <br />
      case 'emphasis':
-@@ -163,6 +167,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -163,6 +168,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
      nodes: Array<BlockContent | DefinitionContent>
      loading: boolean
    }) {
@@ -3046,7 +3114,7 @@ index ce4b643..939353a 100644
      return nodes.map((node, index) => {
        switch (node.type) {
          case 'math':
-@@ -191,15 +196,32 @@ const MarkdownBlockContentOrDefinitionContent = memo(
+@@ -191,15 +197,33 @@ const MarkdownBlockContentOrDefinitionContent = memo(
                <MarkdownPhrasingContent nodes={node.children} />
              </p>
            )
@@ -3056,6 +3124,7 @@ index ce4b643..939353a 100644
 +          if (visual?.ok) {
 +            const { card } = visual
 +            if (card.kind === 'flow') return <VisualFlowCard key={card.id} card={card} />
++            if (card.kind === 'explorer') return <VisualExplorerCard key={card.id} card={card} />
 +            return card.kind === 'matrix'
 +              ? <VisualMatrixCard key={card.id} card={card} />
 +              : <VisualComparisonCard key={card.id} card={card} />
@@ -3080,7 +3149,7 @@ index ce4b643..939353a 100644
          case 'table':
            return <Table node={node} key={index} />
          case 'list':
-@@ -236,10 +258,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
+@@ -236,10 +260,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
      () => (
        <div className={clsx('ds-markdown', className)}>
          {/* 解析器在根节点下产出块级内容。 */}
@@ -3243,6 +3312,161 @@ index 0000000..274d8f6
 +    </section>
 +  )
 +})
+diff --git a/src/components/markdown/VisualExplorerCard.tsx b/src/components/markdown/VisualExplorerCard.tsx
+new file mode 100644
+index 0000000..faec944
+--- /dev/null
++++ b/src/components/markdown/VisualExplorerCard.tsx
+@@ -0,0 +1,149 @@
++import { memo, useId, useMemo, useState } from 'react'
++import { resolveExplorerState, type ExplorerCard } from '../../services/markdown/visualCard.js'
++import { MathBlock } from './MathFormula.js'
++import './visualExplorerCard.css'
++
++const defaultSelection = (card: ExplorerCard): Record<string, string> => {
++  const initial: Record<string, string> = {}
++  for (const control of card.controls) initial[control.id] = control.defaultId
++  return initial
++}
++
++export const VisualExplorerCard = memo(function VisualExplorerCard({ card }: { card: ExplorerCard }) {
++  const labelId = useId()
++  const initial = useMemo(() => defaultSelection(card), [card])
++  const [selection, setSelection] = useState<Record<string, string>>(initial)
++
++  const activeState = useMemo(() => resolveExplorerState(card, selection), [card, selection])
++  const isDefault = card.controls.every((control) => selection[control.id] === control.defaultId)
++  const singleStepper = card.controls.length === 1 && card.controls[0].options.length >= 3 ? card.controls[0] : null
++  const currentStepIndex = singleStepper
++    ? Math.max(0, singleStepper.options.findIndex((opt) => opt.id === selection[singleStepper.id]))
++    : -1
++
++  const updateControl = (controlId: string, optionId: string) => {
++    setSelection((prev) => ({ ...prev, [controlId]: optionId }))
++  }
++
++  const stepBy = (delta: number) => {
++    if (!singleStepper) return
++    const nextIndex = (currentStepIndex + delta + singleStepper.options.length) % singleStepper.options.length
++    updateControl(singleStepper.id, singleStepper.options[nextIndex].id)
++  }
++
++  return (
++    <section className="ds-visual-explorer" data-visual-id={card.id} aria-labelledby={labelId}>
++      <div className="ds-visual-explorer-header">
++        <div id={labelId} className="ds-visual-explorer-title">{card.title}</div>
++        <div className="ds-visual-explorer-actions">
++          {singleStepper ? (
++            <>
++              <button
++                type="button"
++                className="ds-visual-explorer-btn"
++                onClick={() => stepBy(-1)}
++                aria-label="上一步"
++              >
++                上一步
++              </button>
++              <button
++                type="button"
++                className="ds-visual-explorer-btn"
++                onClick={() => stepBy(1)}
++                aria-label="下一步"
++              >
++                下一步
++              </button>
++            </>
++          ) : null}
++          {!isDefault ? (
++            <button
++              type="button"
++              className="ds-visual-explorer-btn"
++              onClick={() => setSelection(initial)}
++            >
++              重置
++            </button>
++          ) : null}
++        </div>
++      </div>
++
++      <div className="ds-visual-explorer-controls">
++        {card.controls.map((control) => {
++          const groupId = `${labelId}-${control.id}`
++          const current = selection[control.id] ?? control.defaultId
++          return (
++            <div key={control.id} className="ds-visual-explorer-control">
++              <span id={groupId} className="ds-visual-explorer-control-label">{control.label}</span>
++              <div className="ds-visual-explorer-options" role="radiogroup" aria-labelledby={groupId}>
++                {control.options.map((option) => (
++                  <label key={option.id}>
++                    <input
++                      type="radio"
++                      name={groupId}
++                      checked={current === option.id}
++                      onChange={() => updateControl(control.id, option.id)}
++                    />
++                    <span>{option.label}</span>
++                  </label>
++                ))}
++              </div>
++            </div>
++          )
++        })}
++      </div>
++
++      <div className="ds-visual-explorer-result" aria-live="polite">
++        {activeState.status ? (
++          <div className="ds-visual-explorer-status" data-tone={activeState.status.tone ?? 'primary'}>
++            {activeState.status.label}
++          </div>
++        ) : null}
++
++        {activeState.metrics?.length ? (
++          <dl className="ds-visual-explorer-metrics">
++            {activeState.metrics.map((metric, index) => (
++              <div key={index} data-tone={metric.tone}>
++                <dt>{metric.label}</dt>
++                <dd>{metric.value}</dd>
++              </div>
++            ))}
++          </dl>
++        ) : null}
++
++        {activeState.bars?.length ? (
++          <div className="ds-visual-explorer-bars">
++            {activeState.bars.map((bar, index) => {
++              const pct = Math.max(0, Math.min(100, (bar.value / bar.max) * 100))
++              return (
++                <div key={index} className="ds-visual-explorer-bar-row">
++                  <div className="ds-visual-explorer-bar-head">
++                    <span className="ds-visual-explorer-bar-label">{bar.label}</span>
++                    <span className="ds-visual-explorer-bar-val">{bar.display ?? String(bar.value)}</span>
++                  </div>
++                  <div className="ds-visual-explorer-bar-track">
++                    <div
++                      className="ds-visual-explorer-bar-fill"
++                      data-tone={bar.tone ?? 'primary'}
++                      style={{ width: `${pct.toFixed(1)}%` }}
++                    />
++                  </div>
++                </div>
++              )
++            })}
++          </div>
++        ) : null}
++
++        {activeState.math?.length ? (
++          <div className="ds-visual-explorer-math">
++            {activeState.math.map((formula, index) => (
++              <MathBlock key={index} value={formula} />
++            ))}
++          </div>
++        ) : null}
++
++        {activeState.note ? <div className="ds-visual-explorer-note">{activeState.note}</div> : null}
++      </div>
++    </section>
++  )
++})
 diff --git a/src/components/markdown/VisualFlowCard.tsx b/src/components/markdown/VisualFlowCard.tsx
 new file mode 100644
 index 0000000..69c19c5
@@ -3376,24 +3600,33 @@ index 0000000..e9ee624
 +  )
 +})
 diff --git a/src/components/markdown/markdown.css b/src/components/markdown/markdown.css
-index 7b90b33..00d7aea 100644
+index 7b90b33..810e40b 100644
 --- a/src/components/markdown/markdown.css
 +++ b/src/components/markdown/markdown.css
-@@ -40,18 +40,29 @@
+@@ -1,5 +1,6 @@
+ .ds-markdown {
+   font: var(--dsw-font-markdown-base);
++  letter-spacing: 0.005em;
+   color: var(--dsw-alias-label-primary);
+ }
+ 
+@@ -40,18 +41,31 @@
    }
  }
  .ds-markdown {
 -  h1,
 -  h2,
 +  h1 {
-+    margin: 22px 0 8px 0;
++    margin: 28px 0 12px 0;
++    letter-spacing: -0.01em;
 +  }
 +  h2 {
-+    margin: 20px 0 6px 0;
++    margin: 26px 0 10px 0;
++    letter-spacing: -0.01em;
 +  }
    h3 {
 -    margin: 32px 0 16px 0;
-+    margin: 16px 0 4px 0;
++    margin: 22px 0 8px 0;
 +  }
 +  h1:first-child,
 +  h2:first-child,
@@ -3406,39 +3639,45 @@ index 7b90b33..00d7aea 100644
    h5,
 -  h6,
 +  h6 {
-+    margin: 12px 0 4px 0;
++    margin: 16px 0 6px 0;
 +  }
    .ds-markdown-paragraph {
 -    margin: 16px 0;
-+    margin: 10px 0;
++    margin: 14px 0;
    }
  }
  
-@@ -103,14 +114,14 @@
+@@ -98,19 +112,19 @@
+ 
+ .ds-markdown li > ul,
+ .ds-markdown li > ol {
+-  margin-top: 4px;
++  margin-top: 6px;
+ }
  
  .ds-markdown ul,
  .ds-markdown ol {
 -  margin: 16px 0;
 -  padding-left: 18px;
-+  margin: 10px 0;
-+  padding-left: 20px;
++  margin: 12px 0;
++  padding-left: 22px;
  }
  .ds-markdown li:not(:first-child) {
 -  margin-top: 6px;
-+  margin-top: 4px;
++  margin-top: 8px;
  }
  .ds-markdown li::marker {
 -  line-height: 28px;
-+  line-height: 26px;
++  line-height: 29px;
    color: var(--dsw-alias-label-secondary);
  }
  
-@@ -140,41 +151,40 @@
+@@ -140,41 +154,40 @@
    display: block;
    border: none;
    height: 1px;
 -  margin: 32px 0;
-+  margin: 22px 0;
++  margin: 28px 0;
    background: var(--dsw-alias-border-l2);
  }
  
@@ -3483,24 +3722,28 @@ index 7b90b33..00d7aea 100644
  }
  .ds-markdown td:first-child {
    padding-left: 0;
-@@ -229,8 +239,15 @@
-   padding: 4px;
- }
- 
+@@ -226,11 +239,18 @@
+   overflow-x: auto;
+   overflow-y: hidden;
+   max-width: 100%;
+-  padding: 4px;
++  padding: 6px 4px;
++}
++
 +.ds-markdown-math.katex-display > .katex {
 +  display: block;
 +  width: max-content;
 +  min-width: 100%;
 +  text-align: center;
-+}
-+
+ }
+ 
  .ds-markdown > * .ds-markdown-math {
 -  margin: 16px 0;
-+  margin: 18px 0;
++  margin: 20px 0;
  }
  
  .ds-markdown > * .ds-markdown-math:first-child {
-@@ -326,6 +343,9 @@
+@@ -326,6 +346,9 @@
  }
  
  .md-code-block-banner {
@@ -3510,7 +3753,7 @@ index 7b90b33..00d7aea 100644
    background: var(--dsl-code-block-banner-background-color);
    display: flex;
    justify-content: space-between;
-@@ -378,3 +398,128 @@
+@@ -378,3 +401,128 @@
    color: var(--dsw-alias-label-secondary);
    font-size: 14px;
  }
@@ -3723,6 +3966,251 @@ index 0000000..6b66c86
 +    min-inline-size: 51%;
 +    max-inline-size: 100%;
 +  }
++}
+diff --git a/src/components/markdown/visualExplorerCard.css b/src/components/markdown/visualExplorerCard.css
+new file mode 100644
+index 0000000..269f536
+--- /dev/null
++++ b/src/components/markdown/visualExplorerCard.css
+@@ -0,0 +1,239 @@
++.ds-visual-explorer {
++  margin-block: 14px;
++  padding: clamp(12px, 3%, 20px);
++  border: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  border-radius: 12px;
++  min-width: 0;
++}
++
++.ds-visual-explorer-header {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  margin-bottom: 10px;
++}
++
++.ds-visual-explorer-title {
++  font-weight: 600;
++}
++
++.ds-visual-explorer-actions {
++  display: inline-flex;
++  gap: 6px;
++}
++
++.ds-visual-explorer-btn {
++  padding: 3px 10px;
++  border-radius: 7px;
++  border: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++  background: transparent;
++  color: inherit;
++  font-size: 0.8125em;
++  cursor: pointer;
++}
++
++.ds-visual-explorer-btn:hover {
++  background: color-mix(in srgb, currentColor 8%, transparent);
++}
++
++.ds-visual-explorer-btn:focus-visible {
++  outline: 2px solid var(--ds-theme, #4263eb);
++  outline-offset: 2px;
++}
++
++.ds-visual-explorer-controls {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  margin-bottom: 12px;
++}
++
++.ds-visual-explorer-control {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 6px 10px;
++}
++
++.ds-visual-explorer-control-label {
++  font-size: 0.875em;
++  opacity: 0.82;
++  min-width: 4.5em;
++}
++
++.ds-visual-explorer-options {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 6px;
++}
++
++.ds-visual-explorer-options label {
++  position: relative;
++  cursor: pointer;
++}
++
++.ds-visual-explorer-options input {
++  position: absolute;
++  opacity: 0;
++  width: 1px;
++  height: 1px;
++}
++
++.ds-visual-explorer-options span {
++  display: block;
++  padding: 4px 11px;
++  border-radius: 8px;
++  font-size: 0.875em;
++  border: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 18%, transparent));
++}
++
++.ds-visual-explorer-options input:checked + span {
++  color: var(--ds-theme, #4263eb);
++  border-color: currentColor;
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 10%, transparent);
++}
++
++.ds-visual-explorer-options input:focus-visible + span {
++  outline: 2px solid var(--ds-theme, #4263eb);
++  outline-offset: 2px;
++}
++
++.ds-visual-explorer-result {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++  padding-top: 10px;
++  border-top: 1px solid var(--ds-line-2, color-mix(in srgb, currentColor 12%, transparent));
++}
++
++.ds-visual-explorer-status {
++  align-self: flex-start;
++  padding: 3px 10px;
++  border-radius: 999px;
++  font-size: 0.8125em;
++  font-weight: 600;
++  color: var(--ds-theme, #4263eb);
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 12%, transparent);
++}
++
++.ds-visual-explorer-status[data-tone="success"] {
++  color: #168a63;
++  background: color-mix(in srgb, #1a9b72 14%, transparent);
++}
++
++.ds-visual-explorer-status[data-tone="warning"] {
++  color: #b8730e;
++  background: color-mix(in srgb, #cc8616 16%, transparent);
++}
++
++.ds-visual-explorer-status[data-tone="danger"] {
++  color: #c93b3b;
++  background: color-mix(in srgb, #d94848 14%, transparent);
++}
++
++.ds-visual-explorer-status[data-tone="muted"] {
++  color: inherit;
++  opacity: 0.8;
++  background: color-mix(in srgb, currentColor 9%, transparent);
++}
++
++.ds-visual-explorer-metrics {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
++  gap: 8px 16px;
++  margin: 0;
++}
++
++.ds-visual-explorer-metrics dt {
++  font-size: 0.8125em;
++  opacity: 0.78;
++}
++
++.ds-visual-explorer-metrics dd {
++  margin: 2px 0 0;
++  font-weight: 600;
++  font-size: 1.05em;
++}
++
++.ds-visual-explorer-metrics [data-tone="success"] dd {
++  color: #168a63;
++}
++
++.ds-visual-explorer-metrics [data-tone="warning"] dd {
++  color: #b8730e;
++}
++
++.ds-visual-explorer-metrics [data-tone="danger"] dd {
++  color: #c93b3b;
++}
++
++.ds-visual-explorer-bars {
++  display: flex;
++  flex-direction: column;
++  gap: 7px;
++}
++
++.ds-visual-explorer-bar-row {
++  display: flex;
++  flex-direction: column;
++  gap: 3px;
++}
++
++.ds-visual-explorer-bar-head {
++  display: flex;
++  justify-content: space-between;
++  gap: 10px;
++  font-size: 0.875em;
++}
++
++.ds-visual-explorer-bar-val {
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++}
++
++.ds-visual-explorer-bar-track {
++  height: 8px;
++  border-radius: 999px;
++  background: color-mix(in srgb, currentColor 10%, transparent);
++  overflow: hidden;
++}
++
++.ds-visual-explorer-bar-fill {
++  height: 100%;
++  border-radius: 999px;
++  background: var(--ds-theme, #4263eb);
++  transition: width 180ms ease-out;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .ds-visual-explorer-bar-fill {
++    transition: none;
++  }
++}
++
++.ds-visual-explorer-bar-fill[data-tone="success"] {
++  background: #1a9b72;
++}
++
++.ds-visual-explorer-bar-fill[data-tone="warning"] {
++  background: #cc8616;
++}
++
++.ds-visual-explorer-bar-fill[data-tone="danger"] {
++  background: #d94848;
++}
++
++.ds-visual-explorer-bar-fill[data-tone="muted"] {
++  background: color-mix(in srgb, currentColor 42%, transparent);
++}
++
++.ds-visual-explorer-math {
++  overflow-x: auto;
++}
++
++.ds-visual-explorer-note {
++  font-size: 0.9375em;
++  line-height: 1.55;
 +}
 diff --git a/src/components/markdown/visualFlowCard.css b/src/components/markdown/visualFlowCard.css
 new file mode 100644
@@ -3968,15 +4456,17 @@ index 0000000..3c3be98
 +}
 diff --git a/src/components/markdown/widgetContext.ts b/src/components/markdown/widgetContext.ts
 new file mode 100644
-index 0000000..530bcbb
+index 0000000..0609fe1
 --- /dev/null
 +++ b/src/components/markdown/widgetContext.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,17 @@
 +import { createContext, useContext } from 'react'
++import type { SandboxArtifact } from '../../services/chat/types.js'
 +
 +export type WidgetMessageContextValue = {
 +  sessionId: string
 +  messageId: string
++  artifacts?: readonly SandboxArtifact[]
 +} | null
 +
 +export const WidgetMessageContext = createContext<WidgetMessageContextValue>(null)
@@ -4021,7 +4511,7 @@ index b620d69..dca40c6 100644
    transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
  }
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
-index cfeb9e0..c25eb15 100644
+index cfeb9e0..3ad32a4 100644
 --- a/src/components/messages/AssistantMessage.tsx
 +++ b/src/components/messages/AssistantMessage.tsx
 @@ -1,8 +1,12 @@
@@ -4038,7 +4528,7 @@ index cfeb9e0..c25eb15 100644
  import { canContinueReply } from '../../services/chat/reply.js'
  import { continueReply, regenerateReply } from '../../services/chat/store.js'
  import { stopReadAloud } from '../../services/speech/readAloud.js'
-@@ -10,12 +14,20 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
+@@ -10,12 +14,21 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
  import { openSettings } from '../settings/settingsDialogState.js'
  import { IconButton } from '../base/IconButton.js'
  import { Button } from '../base/Button.js'
@@ -4050,6 +4540,7 @@ index cfeb9e0..c25eb15 100644
  import { ReadAloudButton } from './ReadAloudButton.js'
  import { CopyButton } from './CopyButton.js'
  import { ReplyArea } from './ReplyArea.js'
++import { SandboxArtifactsSection } from './SandboxArtifactsSection.js'
 +import { UsageBreakdownButton } from './UsageBreakdown.js'
 +import {
 +  VisualArtifactCard,
@@ -4059,7 +4550,7 @@ index cfeb9e0..c25eb15 100644
  import { useReplyView } from './useReplyView.js'
  import {
    BranchSwitcher,
-@@ -33,6 +45,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -33,6 +46,7 @@ export const AssistantMessage = memo(function AssistantMessage({
    streaming,
    busy,
    versions,
@@ -4067,7 +4558,7 @@ index cfeb9e0..c25eb15 100644
    onSelectVersion,
  }: {
    sessionId: string
-@@ -40,24 +53,50 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -40,24 +54,58 @@ export const AssistantMessage = memo(function AssistantMessage({
    isLast: boolean
    streaming: boolean
    busy: boolean
@@ -4111,9 +4602,17 @@ index cfeb9e0..c25eb15 100644
 +  }, [inlineVisual, visualCards])
    const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
    const summaryEntry = `${message.id}-summary`
++  const sandboxArtifacts = useMemo(() => {
++    const byName = new Map<string, NonNullable<Extract<typeof message.blocks[number], { type: 'client_tool' }>['artifacts']>[number]>()
++    for (const block of message.blocks) {
++      if (block.type !== 'client_tool' || !block.artifacts?.length) continue
++      for (const item of block.artifacts) byName.set(item.name, item)
++    }
++    return Array.from(byName.values())
++  }, [message.blocks])
 +  const widgetCtx = useMemo(
-+    () => ({ sessionId, messageId: message.id }),
-+    [sessionId, message.id]
++    () => ({ sessionId, messageId: message.id, artifacts: sandboxArtifacts }),
++    [sessionId, message.id, sandboxArtifacts]
 +  )
    return (
 -    <div className={styles.message}>
@@ -4121,7 +4620,7 @@ index cfeb9e0..c25eb15 100644
        {refused ? null : (
          <ReplyArea
            message={message}
-@@ -67,14 +106,55 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -67,14 +115,58 @@ export const AssistantMessage = memo(function AssistantMessage({
          />
        )}
        {answer ? (
@@ -4182,10 +4681,13 @@ index cfeb9e0..c25eb15 100644
 +            busy={busy}
 +          />
 +        </WidgetMessageContext.Provider>
++      ) : null}
++      {!refused && sandboxArtifacts.length > 0 ? (
++        <SandboxArtifactsSection artifacts={sandboxArtifacts} />
        ) : null}
        {waiting ? (
          <div className={styles.waiting}>
-@@ -138,25 +218,28 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -138,25 +230,28 @@ export const AssistantMessage = memo(function AssistantMessage({
            </span>
          </div>
        ) : null}
@@ -4556,7 +5058,7 @@ index 6b8c0e9..36589ca 100644
      </ScrollToBottomContext.Provider>
    )
 diff --git a/src/components/messages/ReplyArea.module.css b/src/components/messages/ReplyArea.module.css
-index f86d729..cca4bd6 100644
+index f86d729..54f4363 100644
 --- a/src/components/messages/ReplyArea.module.css
 +++ b/src/components/messages/ReplyArea.module.css
 @@ -3,11 +3,19 @@
@@ -4590,7 +5092,7 @@ index f86d729..cca4bd6 100644
  }
  
  .shimmer {
-@@ -314,3 +326,78 @@
+@@ -314,3 +326,134 @@
    text-overflow: ellipsis;
    white-space: nowrap;
  }
@@ -4669,11 +5171,67 @@ index f86d729..cca4bd6 100644
 +  color: var(--dsw-static-red-600);
 +  border-left: 2px solid var(--dsw-static-red-600);
 +}
++
++.artifactList {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.artifactItem {
++  display: flex;
++  flex-direction: column;
++  align-items: flex-start;
++  gap: 6px;
++}
++
++.artifactPreview {
++  max-width: min(100%, 480px);
++  max-height: 360px;
++  border-radius: 8px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  background: var(--dsw-alias-bg-base);
++  object-fit: contain;
++}
++
++.artifactChip {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  max-width: 100%;
++  padding: 5px 10px;
++  border-radius: 8px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  background: var(--dsw-alias-bg-layer-2);
++  color: var(--dsw-alias-label-primary);
++  font: var(--dsw-font-xs-13);
++  cursor: pointer;
++
++  &:hover:not(:disabled) {
++    background: var(--dsw-alias-interactive-bg-hover);
++  }
++
++  &:disabled {
++    opacity: 0.65;
++    cursor: wait;
++  }
++}
++
++.artifactName {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.artifactMeta {
++  color: var(--dsw-alias-label-tertiary);
++  flex-shrink: 0;
++}
 diff --git a/src/components/messages/ReplyArea.module.css.d.ts b/src/components/messages/ReplyArea.module.css.d.ts
-index 8320c09..2377c6f 100644
+index 8320c09..ecdc976 100644
 --- a/src/components/messages/ReplyArea.module.css.d.ts
 +++ b/src/components/messages/ReplyArea.module.css.d.ts
-@@ -33,6 +33,12 @@ declare const styles: {
+@@ -33,6 +33,18 @@ declare const styles: {
    readonly "chipFailed": string;
    readonly "chipIcon": string;
    readonly "chipText": string;
@@ -4683,14 +5241,20 @@ index 8320c09..2377c6f 100644
 +  readonly "pythonCode": string;
 +  readonly "pythonOut": string;
 +  readonly "pythonErr": string;
++  readonly "artifactList": string;
++  readonly "artifactItem": string;
++  readonly "artifactPreview": string;
++  readonly "artifactChip": string;
++  readonly "artifactName": string;
++  readonly "artifactMeta": string;
  };
  export = styles;
  
 diff --git a/src/components/messages/ReplyArea.tsx b/src/components/messages/ReplyArea.tsx
-index 5b8f527..54816c3 100644
+index 5b8f527..c1cab7b 100644
 --- a/src/components/messages/ReplyArea.tsx
 +++ b/src/components/messages/ReplyArea.tsx
-@@ -4,15 +4,12 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
+@@ -4,17 +4,14 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
  import {
    IconBrowseOutline16,
    IconBrowseWarningOutline16,
@@ -4704,9 +5268,12 @@ index 5b8f527..54816c3 100644
    IconSearchWarningOutline16,
 -  IconThinkOutline16,
  } from '../base/icons.js'
- import type { AssistantMessage } from '../../services/chat/types.js'
+-import type { AssistantMessage } from '../../services/chat/types.js'
++import type { AssistantMessage, SandboxArtifact } from '../../services/chat/types.js'
  import {
-@@ -22,15 +19,19 @@ import {
+   getAreaTitle,
+   isDeepSearchKind,
+@@ -22,15 +19,20 @@ import {
    type FindStep,
    type OpenStep,
    type PageItem,
@@ -4717,7 +5284,8 @@ index 5b8f527..54816c3 100644
    type Source,
    type Step,
  } from '../../services/chat/view.js'
-+import { WEB_SEARCH_TOOL_NAME } from '../../services/chat/webSearch.js'
++import { READ_URL_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../../services/chat/webSearch.js'
++import { fetchSandboxArtifactBlob } from '../../services/chat/pythonSandbox.js'
  import { Tooltip } from '../base/Tooltip.js'
  import { Markdown } from '../markdown/Markdown.js'
 +import { PlainCodeContext } from '../markdown/widgetContext.js'
@@ -4726,7 +5294,7 @@ index 5b8f527..54816c3 100644
  import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
  import styles from './ReplyArea.module.css'
  import './thinking.markdown.css'
-@@ -80,10 +81,10 @@ export const ReplyArea = memo(function ReplyArea({
+@@ -80,10 +82,10 @@ export const ReplyArea = memo(function ReplyArea({
        {title ? (
          <div className={styles.title} onClick={() => setOpen((value) => !value)}>
            <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
@@ -4739,7 +5307,7 @@ index 5b8f527..54816c3 100644
          </div>
        ) : null}
        {open || !title ? (
-@@ -105,7 +106,10 @@ export const ReplyArea = memo(function ReplyArea({
+@@ -105,7 +107,10 @@ export const ReplyArea = memo(function ReplyArea({
  })
  
  const stepKey = (step: Step, index: number) =>
@@ -4751,7 +5319,7 @@ index 5b8f527..54816c3 100644
      ? step.key
      : `${step.type}-${index}`
  
-@@ -129,12 +133,14 @@ const StepItem = ({
+@@ -129,12 +134,14 @@ const StepItem = ({
          streaming && lastBlock?.startedAt !== undefined && lastBlock.endedAt === undefined
        return (
          <ContentItem isLast={isLast} active={thinking}>
@@ -4772,7 +5340,7 @@ index 5b8f527..54816c3 100644
          </ContentItem>
        )
      }
-@@ -158,11 +164,81 @@ const StepItem = ({
+@@ -158,11 +165,164 @@ const StepItem = ({
        return <FindRow step={step} isLast={isLast} />
      case 'read_link':
        return <ReadLinkRow step={step} isLast={isLast} />
@@ -4783,6 +5351,71 @@ index 5b8f527..54816c3 100644
    }
  }
  
++const formatBytes = (bytes: number) =>
++  bytes >= 1024 * 1024
++    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
++    : `${Math.max(1, Math.round(bytes / 1024))} KB`
++
++const ArtifactImagePreview = ({ artifact }: { artifact: SandboxArtifact }) => {
++  const [src, setSrc] = useState<string | null>(null)
++  useEffect(() => {
++    const controller = new AbortController()
++    let objectUrl: string | null = null
++    void fetchSandboxArtifactBlob(artifact.url, controller.signal).then((blob) => {
++      if (!blob || controller.signal.aborted) return
++      objectUrl = URL.createObjectURL(blob)
++      setSrc(objectUrl)
++    })
++    return () => {
++      controller.abort()
++      if (objectUrl) URL.revokeObjectURL(objectUrl)
++    }
++  }, [artifact.url])
++  if (!src) return null
++  return <img className={styles.artifactPreview} src={src} alt={artifact.name} />
++}
++
++const ArtifactList = ({ artifacts }: { artifacts: SandboxArtifact[] }) => {
++  const [downloadingId, setDownloadingId] = useState<string | null>(null)
++  const handleDownload = async (artifact: SandboxArtifact) => {
++    setDownloadingId(artifact.id)
++    try {
++      const blob = await fetchSandboxArtifactBlob(artifact.url)
++      if (!blob) return
++      const href = URL.createObjectURL(blob)
++      const link = document.createElement('a')
++      link.href = href
++      link.download = artifact.name
++      document.body.appendChild(link)
++      link.click()
++      link.remove()
++      setTimeout(() => URL.revokeObjectURL(href), 1000)
++    } finally {
++      setDownloadingId(null)
++    }
++  }
++  return (
++    <div className={styles.artifactList}>
++      {artifacts.map((artifact) => (
++        <div key={artifact.id} className={styles.artifactItem}>
++          {artifact.isImage ? <ArtifactImagePreview artifact={artifact} /> : null}
++          <button
++            type="button"
++            className={styles.artifactChip}
++            disabled={downloadingId === artifact.id}
++            onClick={() => void handleDownload(artifact)}
++          >
++            <span className={styles.artifactName}>{artifact.name}</span>
++            <span className={styles.artifactMeta}>
++              {downloadingId === artifact.id ? '下载中...' : formatBytes(artifact.size)}
++            </span>
++          </button>
++        </div>
++      ))}
++    </div>
++  )
++}
++
 +/** 思考或过程性文字：左侧圆点 + 竖线，小号 markdown */
 +const PythonRow = ({
 +  step,
@@ -4804,20 +5437,33 @@ index 5b8f527..54816c3 100644
 +        : `${block.durationMs}ms`
 +      : ''
 +  const searching = block.name === WEB_SEARCH_TOOL_NAME
++  const readingUrl = block.name === READ_URL_TOOL_NAME
 +  const label =
 +    block.status === 'streaming'
-+      ? searching ? '正在准备搜索...' : '正在编写 Python 验证代码...'
++      ? searching
++        ? '正在准备搜索...'
++        : readingUrl
++          ? '正在准备读取网页...'
++          : '正在编写 Python 代码...'
 +      : block.status === 'running'
-+        ? searching ? '正在联网搜索...' : '正在沙箱中运行 Python 验证...'
++        ? searching
++          ? '正在联网搜索...'
++          : readingUrl
++            ? '正在读取网页...'
++            : '正在沙箱中运行 Python...'
 +        : failed
 +          ? searching
 +            ? '联网搜索失败'
-+            : block.timedOut
-+              ? `Python 执行超时${durationText ? ` · ${durationText}` : ''}`
-+              : `Python 执行出错（退出码 ${block.exitCode ?? -1}）${durationText ? ` · ${durationText}` : ''}`
++            : readingUrl
++              ? '网页读取失败'
++              : block.timedOut
++                ? `Python 执行超时${durationText ? ` · ${durationText}` : ''}`
++                : `Python 执行出错（退出码 ${block.exitCode ?? -1}）${durationText ? ` · ${durationText}` : ''}`
 +          : searching
 +            ? '联网搜索'
-+            : `Python 计算验证${durationText ? ` · ${durationText}` : ''}`
++            : readingUrl
++              ? '读取网页'
++              : `Python 沙箱${durationText ? ` · ${durationText}` : ''}`
 +
 +  return (
 +    <div className={clsx(styles.tool, isLast && styles.lastItem)}>
@@ -4833,10 +5479,15 @@ index 5b8f527..54816c3 100644
 +          <span>{label}</span>
 +          {expanded ? <IconArrowDown14 /> : <IconArrowRight14 />}
 +        </button>
++        {block.artifacts && block.artifacts.length > 0 ? (
++          <ArtifactList artifacts={block.artifacts} />
++        ) : null}
 +        {expanded ? (
 +          <div className={styles.pythonDetail}>
 +            {block.code ? (
-+              <pre className={styles.pythonCode}>{searching ? `查询：${block.code}` : block.code}</pre>
++              <pre className={styles.pythonCode}>
++                {searching ? `查询：${block.code}` : readingUrl ? `链接：${block.code}` : block.code}
++              </pre>
 +            ) : null}
 +            {block.stdout ? (
 +              <pre className={styles.pythonOut}>{block.stdout}</pre>
@@ -4854,6 +5505,123 @@ index 5b8f527..54816c3 100644
  /** 思考或过程性文字：左侧圆点 + 竖线，小号 markdown */
  const ContentItem = ({
    children,
+diff --git a/src/components/messages/SandboxArtifactsSection.tsx b/src/components/messages/SandboxArtifactsSection.tsx
+new file mode 100644
+index 0000000..eda473b
+--- /dev/null
++++ b/src/components/messages/SandboxArtifactsSection.tsx
+@@ -0,0 +1,111 @@
++import { memo, useEffect, useState } from 'react'
++import type { SandboxArtifact } from '../../services/chat/types.js'
++import {
++  downloadSandboxArtifact,
++  fetchSandboxArtifactBlob,
++} from '../../services/chat/pythonSandbox.js'
++import './sandboxArtifacts.css'
++
++const formatBytes = (bytes: number) =>
++  bytes >= 1024 * 1024
++    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
++    : `${Math.max(1, Math.round(bytes / 1024))} KB`
++
++const fileBadge = (name: string) => {
++  const dot = name.lastIndexOf('.')
++  if (dot <= 0 || dot === name.length - 1) return 'FILE'
++  return name.slice(dot + 1, dot + 6).toUpperCase()
++}
++
++const ArtifactImageCard = ({ artifact }: { artifact: SandboxArtifact }) => {
++  const [src, setSrc] = useState<string | null>(null)
++  const [failed, setFailed] = useState(false)
++  useEffect(() => {
++    const controller = new AbortController()
++    let objectUrl: string | null = null
++    setFailed(false)
++    void fetchSandboxArtifactBlob(artifact.url, controller.signal).then((blob) => {
++      if (controller.signal.aborted) return
++      if (!blob) {
++        setFailed(true)
++        return
++      }
++      objectUrl = URL.createObjectURL(blob)
++      setSrc(objectUrl)
++    })
++    return () => {
++      controller.abort()
++      if (objectUrl) URL.revokeObjectURL(objectUrl)
++    }
++  }, [artifact.url])
++
++  if (failed || !src) return null
++  return (
++    <figure className="ds-sandbox-image-card">
++      <img className="ds-sandbox-image-preview" src={src} alt={artifact.name} />
++      <figcaption className="ds-sandbox-image-caption">
++        <span>{artifact.name}</span>
++        <span>{formatBytes(artifact.size)}</span>
++      </figcaption>
++    </figure>
++  )
++}
++
++export const SandboxArtifactsSection = memo(function SandboxArtifactsSection({
++  artifacts,
++}: {
++  artifacts: readonly SandboxArtifact[]
++}) {
++  const [busyId, setBusyId] = useState<string | null>(null)
++  const [errorId, setErrorId] = useState<string | null>(null)
++
++  if (artifacts.length === 0) return null
++  const images = artifacts.filter((item) => item.isImage)
++
++  const onDownload = async (artifact: SandboxArtifact) => {
++    setBusyId(artifact.id)
++    setErrorId(null)
++    try {
++      const ok = await downloadSandboxArtifact(artifact)
++      if (!ok) setErrorId(artifact.id)
++    } finally {
++      setBusyId(null)
++    }
++  }
++
++  return (
++    <section className="ds-sandbox-artifacts" aria-label="生成的文件">
++      {images.length > 0 ? (
++        <div className="ds-sandbox-image-list">
++          {images.map((item) => (
++            <ArtifactImageCard key={item.id} artifact={item} />
++          ))}
++        </div>
++      ) : null}
++      <div className="ds-sandbox-file-grid">
++        {artifacts.map((artifact) => (
++          <button
++            key={artifact.id}
++            type="button"
++            className="ds-sandbox-file-card"
++            disabled={busyId === artifact.id}
++            onClick={() => void onDownload(artifact)}
++            title={`下载 ${artifact.name}`}
++          >
++            <span className="ds-sandbox-file-badge">{fileBadge(artifact.name)}</span>
++            <span className="ds-sandbox-file-info">
++              <span className="ds-sandbox-file-name">{artifact.name}</span>
++              <span className="ds-sandbox-file-meta">
++                {busyId === artifact.id
++                  ? '正在下载...'
++                  : errorId === artifact.id
++                    ? '文件已过期，请重新生成'
++                    : `${formatBytes(artifact.size)} · 点击下载`}
++              </span>
++            </span>
++          </button>
++        ))}
++      </div>
++    </section>
++  )
++})
 diff --git a/src/components/messages/TurnRail.module.css b/src/components/messages/TurnRail.module.css
 new file mode 100644
 index 0000000..a9c88aa
@@ -6302,6 +7070,121 @@ index 0000000..47f2d0e
 +    </div>
 +  )
 +})
+diff --git a/src/components/messages/sandboxArtifacts.css b/src/components/messages/sandboxArtifacts.css
+new file mode 100644
+index 0000000..b609006
+--- /dev/null
++++ b/src/components/messages/sandboxArtifacts.css
+@@ -0,0 +1,109 @@
++.ds-sandbox-artifacts {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++  margin-top: 12px;
++  margin-bottom: 4px;
++}
++
++.ds-sandbox-image-list {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++}
++
++.ds-sandbox-image-card {
++  margin: 0;
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  padding: 8px;
++  border-radius: 10px;
++  border: 1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
++  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 4%, transparent));
++  max-width: min(100%, 640px);
++}
++
++.ds-sandbox-image-preview {
++  display: block;
++  max-width: 100%;
++  max-height: 460px;
++  border-radius: 6px;
++  object-fit: contain;
++  background: var(--dsw-alias-bg-base, #fff);
++}
++
++.ds-sandbox-image-caption {
++  display: flex;
++  justify-content: space-between;
++  gap: 10px;
++  font-size: 12px;
++  color: var(--dsw-alias-label-secondary, inherit);
++  opacity: 0.85;
++}
++
++.ds-sandbox-file-grid {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
++  gap: 8px;
++}
++
++.ds-sandbox-file-card {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  padding: 9px 12px;
++  border-radius: 10px;
++  border: 1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
++  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 4%, transparent));
++  color: var(--dsw-alias-label-primary, inherit);
++  text-align: left;
++  cursor: pointer;
++  min-width: 0;
++  transition: background-color 140ms ease, border-color 140ms ease;
++}
++
++.ds-sandbox-file-card:hover:not(:disabled) {
++  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
++  border-color: var(--ds-theme, #4263eb);
++}
++
++.ds-sandbox-file-card:disabled {
++  opacity: 0.65;
++  cursor: wait;
++}
++
++.ds-sandbox-file-badge {
++  flex-shrink: 0;
++  min-width: 40px;
++  padding: 5px 6px;
++  border-radius: 7px;
++  text-align: center;
++  font-size: 11px;
++  font-weight: 700;
++  letter-spacing: 0.03em;
++  color: var(--ds-theme, #4263eb);
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 12%, transparent);
++}
++
++.ds-sandbox-file-info {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++  flex: 1;
++}
++
++.ds-sandbox-file-name {
++  font-size: 13px;
++  font-weight: 600;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.ds-sandbox-file-meta {
++  font-size: 11.5px;
++  color: var(--dsw-alias-label-tertiary, inherit);
++  opacity: 0.8;
++}
 diff --git a/src/components/messages/thinking.markdown.css b/src/components/messages/thinking.markdown.css
 index 0b88d12..cfdaf43 100644
 --- a/src/components/messages/thinking.markdown.css
@@ -7063,7 +7946,7 @@ index 0ca43d6..e09decf 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..4e7677c 100644
+index 8032733..125e62e 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,16 @@
@@ -7084,7 +7967,7 @@ index 8032733..4e7677c 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +18,41 @@ import {
+@@ -15,9 +18,44 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -7114,12 +7997,15 @@ index 8032733..4e7677c 100644
 +} from '../../services/chat/generativeUi.js'
 +import {
 +  PYTHON_SANDBOX_SYSTEM_PROMPT,
++  cleanupSandboxWorkspaces,
 +  fetchSandboxStatus,
++  fetchSandboxWorkspaces,
 +  loadPythonSandbox,
 +  savePythonSandbox,
 +  setupPythonSandbox,
 +  type PythonSandboxConfig,
 +  type SandboxStatus,
++  type SandboxWorkspaceSummary,
 +} from '../../services/chat/pythonSandbox.js'
 +import { PHASE1_PROGRESSIVE_PROMPT, PHASE2_DELIVERY_PROMPT } from '../../services/chat/progressiveVisual.js'
 +import { WEB_SEARCH_SYSTEM_PROMPT } from '../../services/chat/webSearch.js'
@@ -7128,7 +8014,7 @@ index 8032733..4e7677c 100644
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +68,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +71,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -7136,7 +8022,7 @@ index 8032733..4e7677c 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +88,8 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +91,8 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -7145,7 +8031,7 @@ index 8032733..4e7677c 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +98,8 @@ const SettingsContent = ({
+@@ -62,11 +101,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -7157,7 +8043,7 @@ index 8032733..4e7677c 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +112,8 @@ const SettingsContent = ({
+@@ -79,7 +115,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -7167,7 +8053,7 @@ index 8032733..4e7677c 100644
              closeSettings()
            }
          }}
-@@ -107,9 +141,12 @@ const SettingsContent = ({
+@@ -107,9 +144,12 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -7181,7 +8067,7 @@ index 8032733..4e7677c 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +164,6 @@ const SettingsContent = ({
+@@ -127,7 +167,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -7189,7 +8075,7 @@ index 8032733..4e7677c 100644
              </>
            )}
          </div>
-@@ -138,6 +174,795 @@ const SettingsContent = ({
+@@ -138,6 +177,822 @@ const SettingsContent = ({
    )
  }
  
@@ -7723,6 +8609,8 @@ index 8032733..4e7677c 100644
 +const PythonSandboxSetting = () => {
 +  const [config, setConfig] = useState<PythonSandboxConfig>(() => loadPythonSandbox())
 +  const [status, setStatus] = useState<SandboxStatus | null>(null)
++  const [workspace, setWorkspace] = useState<SandboxWorkspaceSummary | null>(null)
++  const [cleaning, setCleaning] = useState(false)
 +  const [installAttempt, setInstallAttempt] = useState(0)
 +  useEffect(() => {
 +    let active = true
@@ -7736,6 +8624,9 @@ index 8032733..4e7677c 100644
 +      }
 +    }
 +    void (config.enabled ? setupPythonSandbox(installAttempt > 0) : Promise.resolve()).then(check)
++    void fetchSandboxWorkspaces().then((info) => {
++      if (active) setWorkspace(info)
++    })
 +    return () => {
 +      active = false
 +      clearTimeout(timer)
@@ -7744,6 +8635,20 @@ index 8032733..4e7677c 100644
 +  const toggleEnabled = (nextEnabled: boolean) => {
 +    setConfig(savePythonSandbox({ enabled: nextEnabled }))
 +  }
++  const handleCleanup = async () => {
++    setCleaning(true)
++    try {
++      await cleanupSandboxWorkspaces()
++      const next = await fetchSandboxWorkspaces()
++      setWorkspace(next)
++    } finally {
++      setCleaning(false)
++    }
++  }
++  const formatSpace = (bytes: number) =>
++    bytes >= 1024 * 1024
++      ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
++      : `${Math.max(0, Math.round(bytes / 1024))} KB`
 +  const envSummary =
 +    status === null
 +      ? '正在检测本机 Python 环境...'
@@ -7752,19 +8657,27 @@ index 8032733..4e7677c 100644
 +        : status.state === 'installing'
 +          ? '正在下载和校验 Python 环境，可继续聊天'
 +          : status.error ?? (status.state === 'missing' ? '启用后自动安装 Python 环境' : '当前宿主不支持本地 Python 隔离')
++  const workspaceHint = workspace
++    ? ` · 工作区 ${workspace.count} 个（${formatSpace(workspace.totalBytes)}），目录：${workspace.root}`
++    : ''
 +  return (
 +    <SettingCell
-+      label="Python 计算沙箱"
++      label="Python 计算与文档沙箱"
 +      description={
 +        config.enabled
-+          ? `已开启 · 复杂数学与程序题自动运行 Python 验证（${envSummary}）`
-+          : `已关闭 · ${envSummary}`
++          ? `已开启 · 支持数学计算、PDF/表格处理与文件导出（${envSummary}${workspaceHint}）`
++          : `已关闭 · ${envSummary}${workspaceHint}`
 +      }
 +      status={null}
 +      action={
 +        <>
 +          {status?.state === 'error' && config.enabled ? (
 +            <button type="button" onClick={() => setInstallAttempt((attempt) => attempt + 1)}>重试安装</button>
++          ) : null}
++          {workspace && workspace.count > 0 ? (
++            <button type="button" disabled={cleaning} onClick={() => void handleCleanup()}>
++              {cleaning ? '清理中...' : '清理工作区'}
++            </button>
 +          ) : null}
 +          <CompactSwitch
 +            checked={config.enabled}
@@ -7985,7 +8898,7 @@ index 8032733..4e7677c 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1243,7 @@ const SettingCell = ({
+@@ -418,7 +1273,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -7994,7 +8907,7 @@ index 8032733..4e7677c 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1267,17 @@ const SettingCell = ({
+@@ -442,7 +1297,17 @@ const SettingCell = ({
    )
  }
  
@@ -8013,7 +8926,7 @@ index 8032733..4e7677c 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1291,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1321,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -8031,7 +8944,7 @@ index 8032733..4e7677c 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1312,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1342,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -8042,7 +8955,7 @@ index 8032733..4e7677c 100644
      confirm,
    }
  }
-@@ -608,3 +1439,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1469,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -8247,10 +9160,10 @@ index 6ccb2cf..dfb5dd3 100644
 +}
 \ No newline at end of file
 diff --git a/src/components/sider/SessionItem.tsx b/src/components/sider/SessionItem.tsx
-index c50dd62..859c46b 100644
+index c50dd62..a9db4ed 100644
 --- a/src/components/sider/SessionItem.tsx
 +++ b/src/components/sider/SessionItem.tsx
-@@ -1,8 +1,8 @@
+@@ -1,25 +1,46 @@
  import clsx from 'clsx'
  import { memo, useState } from 'react'
  import { useTranslate } from '../../i18n/index.js'
@@ -8258,10 +9171,25 @@ index c50dd62..859c46b 100644
 -import { renameSession, selectSession } from '../../services/chat/store.js'
 +import { IconCheckedOutline14, IconEditOutline16, IconEllipsisOutline16, IconMultiSelectOutline16, IconPinOutline16, IconTrashOutline16, IconUnpinOutline16 } from '../base/icons.js'
 +import { renameSession, selectSession, togglePinned } from '../../services/chat/store.js'
++import { openSandboxWorkspaceDir } from '../../services/chat/pythonSandbox.js'
  import type { SessionSummary } from '../../services/chat/types.js'
  import { IconButton } from '../base/IconButton.js'
  import { Menu } from '../base/Menu.js'
-@@ -13,13 +13,22 @@ export const SessionItem = memo(function SessionItem({
+ import { closeMobileSider } from './mobileSiderState.js'
+ import styles from './SessionItem.module.css'
+ 
++const IconFolderOutline16 = () => (
++  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
++    <path
++      d="M2.25 4.25C2.25 3.42157 2.92157 2.75 3.75 2.75H6.15C6.54 2.75 6.91 2.91 7.18 3.2L7.85 3.92C8.01 4.09 8.23 4.19 8.46 4.19H12.25C13.0784 4.19 13.75 4.86157 13.75 5.69V11.75C13.75 12.5784 13.0784 13.25 12.25 13.25H3.75C2.92157 13.25 2.25 12.5784 2.25 11.75V4.25Z"
++      stroke="currentColor"
++      strokeWidth="1.35"
++      strokeLinejoin="round"
++    />
++  </svg>
++)
++
+ export const SessionItem = memo(function SessionItem({
    session,
    active,
    onDelete,
@@ -8284,7 +9212,7 @@ index c50dd62..859c46b 100644
    const displayTitle = session.title || t('untitledChat')
  
    if (editing) {
-@@ -49,15 +58,26 @@ export const SessionItem = memo(function SessionItem({
+@@ -49,15 +70,26 @@ export const SessionItem = memo(function SessionItem({
  
    return (
      <div
@@ -8312,7 +9240,7 @@ index c50dd62..859c46b 100644
            options={[
              {
                key: 'rename',
-@@ -65,6 +85,18 @@ export const SessionItem = memo(function SessionItem({
+@@ -65,6 +97,24 @@ export const SessionItem = memo(function SessionItem({
                icon: <IconEditOutline16 />,
                onSelect: () => setEditing(true),
              },
@@ -8328,10 +9256,16 @@ index c50dd62..859c46b 100644
 +              icon: <IconMultiSelectOutline16 />,
 +              onSelect: () => onMultiSelect?.(),
 +            },
++            {
++              key: 'workspace',
++              label: t('sessionItemMenuWorkspaceOption'),
++              icon: <IconFolderOutline16 />,
++              onSelect: () => void openSandboxWorkspaceDir(session.id),
++            },
              {
                key: 'delete',
                label: t('delete'),
-@@ -79,6 +111,7 @@ export const SessionItem = memo(function SessionItem({
+@@ -79,6 +129,7 @@ export const SessionItem = memo(function SessionItem({
            )}
          </Menu>
        </div>
@@ -9626,7 +10560,7 @@ index 0000000..77baab0
 +
 +export const consumeScrollTarget = () => useSessionSearch.setState({ pending: null })
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..c602061 100644
+index 2d49027..a588ddb 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -1,10 +1,37 @@
@@ -9667,7 +10601,7 @@ index 2d49027..c602061 100644
    newChat: 'New chat',
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
-@@ -14,19 +41,36 @@ export const en = {
+@@ -14,19 +41,37 @@ export const en = {
      'Chats or attachments have not been saved locally. Retry before closing this page.',
    sessionDeleteFailed: 'Unable to delete this chat. Please try again.',
    settings: 'Settings',
@@ -9681,6 +10615,7 @@ index 2d49027..c602061 100644
 +  sessionItemMenuPinOption: 'Pin to top',
 +  sessionItemMenuUnpinOption: 'Unpin',
    sessionItemMenuRenameOption: 'Rename',
++  sessionItemMenuWorkspaceOption: 'Open workspace folder',
 +  sessionBatchSelectEnter: 'Select chats',
 +  sessionBatchSelectChatTitle: 'Select Chats',
 +  sessionBatchEntryButton: 'Multi-select',
@@ -9705,7 +10640,7 @@ index 2d49027..c602061 100644
    copy: 'Copy',
    copied: 'Copied',
    copyFailed: 'Copy failed. Please long-press or select the text to copy.',
-@@ -42,12 +86,32 @@ export const en = {
+@@ -42,12 +87,32 @@ export const en = {
    previousVersion: 'Previous version',
    nextVersion: 'Next version',
    searchResult: 'Search results',
@@ -9738,7 +10673,7 @@ index 2d49027..c602061 100644
    toolSearchIntro: 'Searching for',
    messageSearching: 'Searching...',
    imageSearching: 'Searching by image...',
-@@ -69,11 +133,30 @@ export const en = {
+@@ -69,11 +134,30 @@ export const en = {
    toolFindFailTooltip: 'No related content found',
    readingLink: 'Reading',
    commonNetworkErrorToast: 'Network Error. Please check your network status.',
@@ -9769,7 +10704,7 @@ index 2d49027..c602061 100644
    unknownError: 'Unknown error',
    replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
    messageThinkDuration: 'Thought for {count} second',
-@@ -99,6 +182,7 @@ export const en = {
+@@ -99,6 +183,7 @@ export const en = {
    settingsLocationRegion: 'Select country or region',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
@@ -9777,7 +10712,7 @@ index 2d49027..c602061 100644
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
    avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
    avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
-@@ -119,8 +203,10 @@ export const en = {
+@@ -119,8 +204,10 @@ export const en = {
      'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
    historyImportedOne: 'Imported 1 chat',
    historyImported: 'Imported {count} chats',
@@ -9790,7 +10725,7 @@ index 2d49027..c602061 100644
    historyExportFailed: 'Export failed: {message}',
    exportAllLabel: 'Export all chats',
    historyExportDescription:
-@@ -147,6 +233,9 @@ export const en = {
+@@ -147,6 +234,9 @@ export const en = {
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
@@ -9800,7 +10735,7 @@ index 2d49027..c602061 100644
    uploadFileStatusUploading: 'Uploading...',
    uploadServerBusy: 'Server busy',
    uploadParseFailed: 'Parsing failed',
-@@ -154,7 +243,11 @@ export const en = {
+@@ -154,7 +244,11 @@ export const en = {
    uploadStorageLimit: 'Uploaded file storage limit reached ({limit} GB). ',
    uploadDeleteFiles: 'Delete files',
    dragFileToUpload: 'Drop files here to upload',
@@ -9813,7 +10748,7 @@ index 2d49027..c602061 100644
    voiceInput: 'Voice input',
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
-@@ -174,8 +267,35 @@ export const en = {
+@@ -174,8 +268,35 @@ export const en = {
    ttsStop: 'Stop reading',
    ttsUnavailable: 'This answer cannot be read aloud right now',
    ttsFailed: 'Failed to read aloud. Please try again later.',
@@ -9850,7 +10785,7 @@ index 2d49027..c602061 100644
  } satisfies Record<keyof typeof zh, string>
 +
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..d4a79ab 100644
+index d99f058..dbda71e 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -1,8 +1,35 @@
@@ -9889,7 +10824,7 @@ index d99f058..d4a79ab 100644
    newChat: '开启新对话',
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
-@@ -11,18 +38,35 @@ export const zh = {
+@@ -11,18 +38,36 @@ export const zh = {
    sessionSaveFailed: '对话或附件尚未保存到本机，关闭页面可能丢失，请重试',
    sessionDeleteFailed: '删除对话失败，请重试',
    settings: '设置',
@@ -9902,6 +10837,7 @@ index d99f058..d4a79ab 100644
 +  sessionItemMenuPinOption: '置顶',
 +  sessionItemMenuUnpinOption: '取消置顶',
    sessionItemMenuRenameOption: '重命名',
++  sessionItemMenuWorkspaceOption: '打开工作目录',
 +  sessionBatchSelectEnter: '选择对话',
 +  sessionBatchSelectChatTitle: '选择对话',
 +  sessionBatchEntryButton: '多选',
@@ -9926,7 +10862,7 @@ index d99f058..d4a79ab 100644
    copy: '复制',
    copied: '已复制',
    copyFailed: '复制失败，请长按或选中文本后复制',
-@@ -38,12 +82,32 @@ export const zh = {
+@@ -38,12 +83,32 @@ export const zh = {
    previousVersion: '上一个版本',
    nextVersion: '下一个版本',
    searchResult: '搜索结果',
@@ -9959,7 +10895,7 @@ index d99f058..d4a79ab 100644
    toolSearchIntro: '搜索',
    messageSearching: '搜索中...',
    imageSearching: '图像搜索中...',
-@@ -66,9 +130,28 @@ export const zh = {
+@@ -66,9 +131,28 @@ export const zh = {
    readingLink: '正在阅读',
    commonNetworkErrorToast: '网络异常，请检查你的网络状况',
    replyInvalidApiKey: 'API Key 无效或已被删除，请更换后重试',
@@ -9988,7 +10924,7 @@ index d99f058..d4a79ab 100644
    unknownError: '未知错误',
    replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
    messageThinkDuration: '已思考（用时 {count} 秒）',
-@@ -94,6 +177,7 @@ export const zh = {
+@@ -94,6 +178,7 @@ export const zh = {
    settingsLocationRegion: '请选择国家或地区',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
@@ -9996,7 +10932,7 @@ index d99f058..d4a79ab 100644
    avatarMenuSettingsDialogThemeItemLabel: '主题',
    avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
    avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
-@@ -112,8 +196,10 @@ export const zh = {
+@@ -112,8 +197,10 @@ export const zh = {
    historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
    historyImportedOne: '已导入 1 个对话',
    historyImported: '已导入 {count} 个对话',
@@ -10009,7 +10945,7 @@ index d99f058..d4a79ab 100644
    historyExportFailed: '导出失败：{message}',
    exportAllLabel: '导出所有历史对话',
    historyExportDescription:
-@@ -130,7 +216,7 @@ export const zh = {
+@@ -130,7 +217,7 @@ export const zh = {
      '上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。',
    uploadFileStatusFailed: '上传失败',
    uploadRetry: '{message}，点击重试',
@@ -10018,7 +10954,7 @@ index d99f058..d4a79ab 100644
    deactivatedThinkTooltip: '先思考后回答，解决推理问题',
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
-@@ -139,6 +225,9 @@ export const zh = {
+@@ -139,6 +226,9 @@ export const zh = {
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
@@ -10028,7 +10964,7 @@ index d99f058..d4a79ab 100644
    uploadFileStatusUploading: '上传中...',
    uploadServerBusy: '服务器繁忙',
    uploadParseFailed: '解析失败',
-@@ -146,7 +235,11 @@ export const zh = {
+@@ -146,7 +236,11 @@ export const zh = {
    uploadStorageLimit: '已上传文件占用空间达到上限（{limit}GB），可 ',
    uploadDeleteFiles: '删除文件',
    dragFileToUpload: '文件拖动到此处即可上传',
@@ -10041,7 +10977,7 @@ index d99f058..d4a79ab 100644
    voiceInput: '语音输入',
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
-@@ -165,7 +258,33 @@ export const zh = {
+@@ -165,7 +259,33 @@ export const zh = {
    ttsStop: '停止朗读',
    ttsUnavailable: '这条回答暂时无法朗读',
    ttsFailed: '朗读失败，请稍后再试',
@@ -11468,7 +12404,7 @@ index 39ac0fa..414c26f 100644
    const template = getTemplateText(reply)
 diff --git a/src/services/chat/directUiPrompt.ts b/src/services/chat/directUiPrompt.ts
 new file mode 100644
-index 0000000..675c8a2
+index 0000000..ddebd42
 --- /dev/null
 +++ b/src/services/chat/directUiPrompt.ts
 @@ -0,0 +1,5 @@
@@ -11476,7 +12412,7 @@ index 0000000..675c8a2
 +
 +// Ordinary replies only. Delivery and refinement retain their own defaults.
 +export const DIRECT_UI_PROMPT = GENERATIVE_UI_SYSTEM_PROMPT + '\n' +
-+  '空间结构、物质流向用 svg；连续调参或动态联动用 ui；matrix 仅用于矩阵。自定义交互用 ui 围栏，直接写 JS。取 document.getElementById("dsui-root")，用同一状态更新按钮 aria-pressed、SVG 和读数。指定读数位置时用 DSUI.readout(独立子元素,[{value:"结果"}])，勿传整卡。'
++  '【直出实战提醒】本轮讲解或精读抽象定义、集合、架构、权限边界或核心机制时，优先用宽幅现代卡片 ```svg（`viewBox="0 0 640 H"`，允许构造带「假设示例，非实测数据」角注的具体例）把核心概念画活；有限档位条件实验、周期步进或约束核对优先用 ```dsh-visual 的 `explorer`（免手写 JS）；连续滑块调参或几何/函数动态联动用 ```ui；`matrix` 仅用于矩阵。自定义交互用 `ui` 围栏直写 JS：取 `document.getElementById("dsui-root")`，用同一状态更新按钮 `aria-pressed`、SVG 和读数，指定读数位置时用 `DSUI.readout(独立子元素,[{value:"结果"}])`，勿传整卡。若深度思考下确需复杂精密的 `ui` 交互图且正文较长，也可在正文插入 `<!-- DS_VISUAL_SLOT: id -->` 并在末尾附 `<!-- DS_VISUAL_SPEC_START -->...<!-- DS_VISUAL_SPEC_END -->` 交由第二阶段专注交付。'
 diff --git a/src/services/chat/drafts.ts b/src/services/chat/drafts.ts
 index 7fc1dba..ae6b518 100644
 --- a/src/services/chat/drafts.ts
@@ -11749,10 +12685,10 @@ index 0000000..029c031
 +  useSyncExternalStore(subscribe, () => version, () => version)
 diff --git a/src/services/chat/generativeUi.ts b/src/services/chat/generativeUi.ts
 new file mode 100644
-index 0000000..4ff2573
+index 0000000..06c3fa2
 --- /dev/null
 +++ b/src/services/chat/generativeUi.ts
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,224 @@
 +import { VISUAL_CARD_PROMPT } from '../markdown/visualCard.js'
 +
 +/**
@@ -11835,13 +12771,41 @@ index 0000000..4ff2573
 +}
 +
 +export const GENERATIVE_UI_RENDERING_PROMPT = [
-+  '【Intelligent UI 选型】',
-+  '依据想呈现的关系选格式。文字规则和图形摆放遵循首要输出策略：',
-+  '1. 解法选择、数学流程或分支合流 → ```dsh-visual 的 flow，节点用 KaTeX 公式。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
-+  '2. 几何/物理 → ```ui，DSUI.scene({title?,eq?,x?,y?,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points}],curves?:[{points,role?,smooth?,arrow?:"mid"|"end",label?}],segments?:[[p,q,label?,color?,dashed?]],vectors?:[[p,q,label?,color?,width?,dashed?]],angles?:[[顶点,p,q,label?,color?,right?]],points?:[[p,"dot"|"out"|"in"|"plus"|"minus",label?,sub?,color?]],circles?:[{center:p,r,normal?,color?,label?}],legend?:[{symbol,color,text}]})。光路/折角用 segments 或 smooth:false，线段对象用 {from:p,to:q}。',
-+  '3. 函数 → ```ui，DSUI.plot({x:[0,10],y:[-1,1],curves:[{fn:x=>Math.sin(x),role:"primary"}]})。传函数，勿手拟折线。参数曲线用 {parametric:t=>[Math.cos(t),Math.sin(t)],t:[0,2*Math.PI]}，纯参数图默认等比例。跳点/极点分域，域外返回 NaN，或在曲线填 breaks:[断点]（fn 用 x，parametric 用 t）。空心端点用 plot.points:[{x,y,open:true}]，实心省略 open。',
-+  '4. 知识树 → ```ui，DSUI.diagram({layout:"tree",nodes:[{id,label,sub?,eq?}],edges:[{from,to}]})，id 唯一且为字符串，单根，每子节点一父，不填坐标。一般拓扑可用 flow-h/flow-v。插图可用 DSUI.diagram({width,height,shapes})，图元按层叠放：{type:"line",from,to}、{type:"circle",cx,cy,r}、{type:"path",d}、{type:"group",translate:[x,y],rotate:角度,scale:倍数,shapes}。',
-+  '5. 静态插图/箭头链 → ```svg（`viewBox="0 0 340 H"`，用 `currentColor`/`var(--ui-*)`，不硬编码黑白）。',
++  '【Intelligent UI 载体选型】',
++  '依据想呈现的认知结构选最自然、最易读的载体（文字节奏与摆放遵循首要输出策略）：',
++  '1. **概念直觉图 / 搜索空间 / 集合包含 / 架构双图 / 权限隔离 / 张力权衡 / 空间剖面 / 细节微图** → 优先用 ```svg（最灵活、零脚本风险、现代卡片视觉表现力最强）。',
++  '2. **有限档位条件实验 / 周期步进 / 盈亏与约束核对** → ```dsh-visual 的 `explorer`（免手写 JS，直接联动状态、读数、比例条与解释）。',
++  '3. **解法选择、数学推导流程或单点分支合流** → ```dsh-visual 的 `flow`（节点用 KaTeX 公式）。只有用户点名 Mermaid，或图需要时序、循环和跨层连线时，才考虑 ```mermaid。',
++  '4. **矩阵切换** → ```dsh-visual 的 `matrix`；**2–6 个成组公式或短案例并排对照** → ```dsh-visual 的 `comparison`。',
++  '5. **几何/物理 2D·3D 场景** → ```ui，DSUI.scene({title?,eq?,x?,y?,axes3d?:{x,y,z},wire?:[p,...],planes?:[{points}],curves?:[{points,role?,smooth?,arrow?:"mid"|"end",label?}],segments?:[[p,q,label?,color?,dashed?]],vectors?:[[p,q,label?,color?,width?,dashed?]],angles?:[[顶点,p,q,label?,color?,right?]],points?:[[p,"dot"|"out"|"in"|"plus"|"minus",label?,sub?,color?]],circles?:[{center:p,r,normal?,color?,label?}],legend?:[{symbol,color,text}]})。光路/折角用 segments 或 smooth:false，线段对象用 {from:p,to:q}。',
++  '6. **函数与参数曲线** → ```ui，DSUI.plot({x:[0,10],y:[-1,1],curves:[{fn:x=>Math.sin(x),role:"primary"}]})。传函数，勿手拟折线。参数曲线用 {parametric:t=>[Math.cos(t),Math.sin(t)],t:[0,2*Math.PI]}，纯参数图默认等比例。跳点/极点分域，域外返回 NaN，或在曲线填 breaks:[断点]（fn 用 x，parametric 用 t）。空心端点用 plot.points:[{x,y,open:true}]，实心省略 open。',
++  '7. **知识树与交互图元** → ```ui，DSUI.diagram({layout:"tree",nodes:[{id,label,sub?,eq?}],edges:[{from,to}]})，id 唯一且为字符串，单根，每子节点一父，不填坐标。一般拓扑可用 flow-h/flow-v。插图可用 DSUI.diagram({width,height,shapes})，图元按层叠放：{type:"line",from,to}、{type:"circle",cx,cy,r}、{type:"path",d}、{type:"group",translate:[x,y],rotate:角度,scale:倍数,shapes}。',
++  '',
++  '【高颜值 ```svg 视觉设计系统（对标出版级概念图）】',
++  '- **宽幅充裕画布与留白**：概念/搜索空间/架构图使用 `viewBox="0 0 640 H"`（`H` 按层级取 `260–460`）；局部微图使用 `viewBox="0 0 520 H"`。四周留 ≥24px 边距，卡片之间留 ≥20px 间距，文字距卡片边缘 ≥12px，绝不把多列卡片硬挤进 340 宽的窄画布里。',
++  '- **主题自适应语义色板（严禁硬编码黑白背景或死黑色文字，必须用内置 CSS 变量）**：',
++  '  • 外框与中性卡片：底色 `var(--ui-stage-bg)` / `var(--ui-surface)`，描边 `var(--ui-border)`，主字 `var(--ui-text)`，次字与角注 `var(--ui-text-muted)`；',
++  '  • 主体/候选（蓝）：底 `var(--ui-accent-soft)`，框/字 `var(--ui-accent)`；',
++  '  • 最优/通过/目标（绿）：底 `var(--ui-success-soft)`，框/徽标底 `var(--ui-success)`；',
++  '  • 警示/关键转折（橙）：底 `var(--ui-amber-soft)`，框/字 `var(--ui-amber)`；',
++  '  • 禁止/失效/拦截（红）：底 `var(--ui-danger-soft)`，框/字 `var(--ui-danger)`；',
++  '  • 辅助概念/次域（紫）：底 `var(--ui-purple-soft)`，框/字 `var(--ui-purple)`。',
++  '- **现代卡片视觉技法**：',
++  '  • 虚线作用域框：表达集合、可达空间、沙盒边界或子系统时，用 `<rect rx="16" fill="none" stroke="var(--ui-accent)" stroke-width="1.5" stroke-dasharray="7 5"/>`，左上角内侧放蓝色区域名；',
++  '  • 最优解/关键项高亮：粗绿框 `stroke="var(--ui-success)" stroke-width="2.4" fill="var(--ui-success-soft)"`，下方紧贴实心徽标 `<rect rx="7" fill="var(--ui-success)"/>` + `<text class="no-halo" fill="#ffffff" font-size="12" font-weight="600">最佳 θ*</text>`；',
++  '  • 连线精确停在卡片边缘中点（`y = rectY` 或 `y = rectY + rectH`），不穿卡片、不压文字；文本中的 `<` 与 `&` 转义为 `&lt;` 与 `&amp;`；',
++  '  • 使用假设数值/示意例时，务必在图左下角加一行角注 `<text x="24" y="H-14" font-size="11" fill="var(--ui-text-muted)">假设示例，非实测数据。</text>`。',
++  '- **8 大跨领域构图原型灵感库（按内容对号入座）**：',
++  '  1) *搜索空间/集合展开*：起点灰卡 → 虚线空间框 → 两层蓝色候选卡（附假设分数）→ 绿框+实心徽标标出最优解；',
++  '  2) *双层/双图耦合架构*：上下或左右两个虚线域框，实线画内部关系，虚线跨框箭头标归属/调用/同步；',
++  '  3) *角色权限与信息隔离*：多列角色卡 + 中间隔离墙，绿箭头标“可读/允许”，红虚线叉标“隔离/禁读”；',
++  '  4) *双极张力与平衡支点*：左右相反拉力卡（如过松→作弊 vs 过紧→锁死）+ 中央支点解法卡；',
++  '  5) *循环/状态反馈闭环*：3–5 个圆角状态卡环形排布 + 带标签弧线箭头表达事件驱动转移；',
++  '  6) *前后对照/消融落差*：左右双框并列“无机制路径”与“有机制路径”，直观显出分叉点与结果差；',
++  '  7) *结构剖面与引线标注*：几何/器官/装置主体轮廓 + 水平引线指向外侧对齐标签；',
++  '  8) *数量守恒/分流汇流*：主干宽带分叉成多条子流并标数量与净余，区分总量与个体去向。',
++  '- **现代概念卡片 SVG 精简蓝本（可直接仿写风格）**：',
++  '  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 310"><rect x="8" y="8" width="624" height="294" rx="14" fill="var(--ui-stage-bg)" stroke="var(--ui-border)"/><rect x="240" y="24" width="160" height="44" rx="10" fill="var(--ui-surface)" stroke="var(--ui-border)" stroke-width="1.5"/><text x="320" y="51" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ui-text)">起点 θ₀</text><rect x="32" y="96" width="576" height="176" rx="16" fill="none" stroke="var(--ui-accent)" stroke-width="1.5" stroke-dasharray="7 5"/><text x="50" y="118" font-size="13" font-weight="600" fill="var(--ui-accent)">可达空间 Reach(θ₀, A, B)</text><line x1="320" y1="68" x2="140" y2="140" stroke="var(--ui-text-muted)" stroke-width="1.6"/><line x1="320" y1="68" x2="320" y2="140" stroke="var(--ui-text-muted)" stroke-width="1.6"/><line x1="320" y1="68" x2="500" y2="140" stroke="var(--ui-text-muted)" stroke-width="1.6"/><rect x="70" y="140" width="140" height="68" rx="12" fill="var(--ui-accent-soft)" stroke="var(--ui-accent)" stroke-width="1.5"/><text x="140" y="168" text-anchor="middle" font-size="15" fill="var(--ui-accent)">θ₁</text><text x="140" y="192" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ui-accent)">36%</text><rect x="250" y="140" width="140" height="68" rx="12" fill="var(--ui-success-soft)" stroke="var(--ui-success)" stroke-width="2.4"/><text x="320" y="168" text-anchor="middle" font-size="15" fill="var(--ui-success)">θ₂</text><text x="320" y="192" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ui-success)">53%</text><rect x="278" y="216" width="84" height="24" rx="7" fill="var(--ui-success)"/><text x="320" y="233" text-anchor="middle" class="no-halo" font-size="12" font-weight="600" fill="#ffffff">最佳 θ*</text><rect x="430" y="140" width="140" height="68" rx="12" fill="var(--ui-accent-soft)" stroke="var(--ui-accent)" stroke-width="1.5"/><text x="500" y="168" text-anchor="middle" font-size="15" fill="var(--ui-accent)">θ₃</text><text x="500" y="192" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ui-accent)">42%</text><text x="24" y="292" font-size="11" fill="var(--ui-text-muted)">假设示例，非实测数据。</text></svg>`',
 +  '',
 +  '【```ui 精准铁律（免 HTML/CSS/`<script>`，直写合法 ES6，循环先外部 `push`）】',
 +  '- 交互用 DSUI.lab({controls:{k:[1,0,2,0.1]},render:s=>({plot:{x:[0,1],y:[0,2],curves:[{fn:x=>s.k*x}]},readout:[{label:"k",value:s.k}]})})。plot/scene/diagram 三选一；控件 [初值,最小,最大,步长,单位?,名称?]，lab 可传 eq、play。或 DSUI.controls(params,onChange) + DSUI.readout([{eq}])。无 DSUI.render。',
@@ -12330,10 +13294,10 @@ index 0000000..277a25d
 +export const DEFAULT_MODEL = 'deepseek-flash'
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
-index 0000000..3fadf6e
+index 0000000..15bf7d6
 --- /dev/null
 +++ b/src/services/chat/progressiveVisual.ts
-@@ -0,0 +1,858 @@
+@@ -0,0 +1,863 @@
 +import type { ChatModel, CreateMessageRequest, MessageUsage, OutputConfig } from '../api/types.js'
 +import { GENERATIVE_UI_RENDERING_PROMPT } from './generativeUi.js'
 +import { summarizeVisualCards } from '../markdown/parse.js'
@@ -12508,6 +13472,7 @@ index 0000000..3fadf6e
 +  '【原位图与复杂出图交接】',
 +  '1. 开头最多一句结论，紧接第一张原位图或第一个复杂图槽位。若原题明确要求多处图示、对比或交互，必须逐项交付，每张紧跟对应内容。正文与公式要能在等图时独立阅读。',
 +  '2. 原位静态与有限档位图示（随本轮直接交付并闭合围栏）：',
++  '   - 有限档位多因素条件实验、周期步进、盈亏或约束核对 → ```dsh-visual explorer 卡片（免手写 JS，直接联动状态/读数/比例条/解释）；',
 +  '   - 有限档位矩阵对比、结构切换或有限步矩阵累加/截断 → 各用独立 ```dsh-visual matrix 卡片（不同 id）；',
 +  '   - 同时对照的短案例或成组公式 → ```dsh-visual comparison；',
 +  '   - 步骤/条件分支/合流 → ```dsh-visual flow，使用 KaTeX 字段排版。仅用户点名 Mermaid，或图需要时序、循环和跨层连线时使用 ```mermaid，含括号和公式等标点的节点或边标签须加双引号；',
@@ -12531,6 +13496,10 @@ index 0000000..3fadf6e
 +  '```',
 +  '要求：`id` 与围栏类型（`ui`/`svg`/`mermaid`）严格匹配清单；100% 保真 `facts` 中的方向、坐标、符号与参数范围；带滑块或控件的交互图优先使用 `DSUI.lab({ title, eq, controls, render: (s) => ({ scene, readout: [{ label, value, unit? }] }) })`，严禁调用不存在的 `DSUI.render` 或省略回调。',
 +].join('\n')
++
++/** 普通深度思考回复中，若模型自主输出了合法的视觉交接块，也可触发阶段二专注出图。 */
++export const hasAutonomousVisualSpec = (text: string): boolean =>
++  text.includes(VISUAL_SPEC_START) && text.includes(VISUAL_SPEC_END)
 +
 +/** 完整图规移除整个区间，未闭合的图规隐藏到正文末尾。 */
 +const visualSpecRanges = (text: string, streaming: boolean): [number, number][] => {
@@ -13607,14 +14576,15 @@ index 0000000..d652a94
 +}
 diff --git a/src/services/chat/pythonSandbox.ts b/src/services/chat/pythonSandbox.ts
 new file mode 100644
-index 0000000..1737161
+index 0000000..3735af5
 --- /dev/null
 +++ b/src/services/chat/pythonSandbox.ts
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,387 @@
 +/**
-+ * 实验性功能：轻量化 Python 计算沙箱（客户端配置、工具定义、结果格式化与宿主调用）。
++ * 实验性功能：轻量化 Python 计算与文档处理沙箱（客户端配置、工具定义、附件桥接、结果格式化与宿主调用）。
 + * 配置保存在 localStorage，不修改 IndexedDB 结构。
 + */
++import type { FileAttachment, SandboxArtifact } from './types.js'
 +
 +export const PYTHON_SANDBOX_KEY = 'chat-demo:python-sandbox'
 +export const RUN_PYTHON_TOOL_NAME = 'run_python'
@@ -13643,6 +14613,19 @@ index 0000000..1737161
 +  timedOut: boolean
 +  truncated: boolean
 +  sandboxed?: boolean
++  artifacts?: SandboxArtifact[]
++}
++
++export type MountedSandboxFile = {
++  name: string
++  path: string
++  size: number
++}
++
++export type SandboxWorkspaceSummary = {
++  root: string
++  count: number
++  totalBytes: number
 +}
 +
 +export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
@@ -13650,6 +14633,8 @@ index 0000000..1737161
 +export const DEFAULT_PYTHON_SANDBOX: PythonSandboxConfig = {
 +  enabled: true,
 +}
++
++const syncedAttachmentCache = new Map<string, MountedSandboxFile>()
 +
 +const defaultStorage = (): StorageLike | undefined => {
 +  try {
@@ -13698,13 +14683,14 @@ index 0000000..1737161
 +export const RUN_PYTHON_TOOL = {
 +  name: RUN_PYTHON_TOOL_NAME,
 +  description:
-+    '离线 Python 3 沙箱（预装 sympy/numpy/scipy/mpmath），用于精确符号/数值求解与程序验算。',
++    '会话级离线 Python 3 沙箱（预装 sympy/numpy/scipy/mpmath/pandas/matplotlib/pypdf/pdfplumber/openpyxl/python-docx/pillow），用于精确计算、读取用户上传的 PDF/表格/文档、数据处理与导出文件/统计图。',
 +  input_schema: {
 +    type: 'object' as const,
 +    properties: {
 +      code: {
 +        type: 'string',
-+        description: '单次完整的 Python 3 脚本，用 print() 输出求解、化简与验算结果。',
++        description:
++          'Python 3 脚本。工作目录在同一会话内保留；用户附件位于只读目录 input/（或环境变量 SANDBOX_INPUT_DIR）；需交付用户下载或展示的表格/文档/图片请保存到 output/（或 SANDBOX_OUTPUT_DIR）。用 print() 输出关键结果。',
 +      },
 +    },
 +    required: ['code'],
@@ -13713,9 +14699,11 @@ index 0000000..1737161
 +
 +export const PYTHON_SANDBOX_SYSTEM_PROMPT = [
 +  '【Python 沙箱（run_python）】',
-+  '涉及多步符号/数值计算、矩阵、微积分、概率组合或算法验算时调用（简单常识/纯概念不调）：',
-+  '1. **用科学库不造轮子**：精确代数/矩阵/微积分用 `sympy`（`Matrix`、`Rational`、`integrate`），数值用 `numpy`/`scipy`。',
-+  '2. **单次静默完成**：求解、化简与残差验算合进 1 次 `run_python` 调用；调用前不输出“我先算一下”等过渡句，拿到结果后直接给最终解答。',
++  '涉及精确符号/数值计算、解析用户上传的 PDF/Excel/CSV/Word 附件、数据清洗统计、或生成可下载文件/高密度统计图时调用（简单常识/纯概念不调）：',
++  '1. **先侦察、后产出（减少试错）**：处理陌生 PDF/Excel/CSV 时，先用 1 次极短脚本（≤15 行）打印 `os.listdir(INPUT_DIR)`、PDF 页数/前 2 页样本或 Excel 工作表名与列名；摸清真实结构后再用 1 次完整脚本完成解析、校验、导出与绘图，禁止盲猜列名或表格格式反复报错。',
++  '2. **用成熟库与预配环境**：代数/微积分用 `sympy`，数值用 `numpy`/`scipy`，表格用 `pandas`/`openpyxl`，PDF 抽表用 `pdfplumber`/`pypdf`，Word 用 `python-docx`，统计图用 `matplotlib`（已自动预配 `Agg` 后端与中文字体，直接写中文标签即可，无需手动折腾字体）。',
++  '3. **纯净交付与正文超链接**：工作目录 `work/` 在本会话内持久保留；用户附件位于只读目录 `input/`（或 `INPUT_DIR`）。**`output/`（或 `OUTPUT_DIR`）只放用户要下载的最终文件**（如 `.xlsx`/`.csv`/`.pdf`/`.png`），不要把临时脚本（如 `.py`）放进 `output/`。在正文中提及产出文件时，使用 `[文件名](sandbox:output/文件名)` 格式，界面会自动提供可点击下载与图片预览。',
++  '4. **静默高效**：调用前不输出“我先算一下”等过渡句，拿到结果后直接给结论。',
 +].join('\n')
 +
 +export const appendPythonSandboxPrompt = (
@@ -13733,6 +14721,12 @@ index 0000000..1737161
 +  storage: StorageLike | undefined = defaultStorage()
 +): string | undefined => appendPythonSandboxPrompt(baseSystem, loadPythonSandbox(storage))
 +
++export const formatMountedFilesHint = (files: readonly MountedSandboxFile[]): string => {
++  if (files.length === 0) return ''
++  const lines = files.map((file) => `- ${file.path}（${Math.max(1, Math.round(file.size / 1024))} KiB）`)
++  return ['【当前沙盒已挂载的用户附件（只读）】', ...lines].join('\n')
++}
++
 +/** 把宿主沙箱返回结果格式化为紧凑清晰的 tool_result 文本供模型读取。 */
 +export const formatSandboxToolResult = (result: SandboxExecResult): string => {
 +  const lines: string[] = []
@@ -13747,8 +14741,14 @@ index 0000000..1737161
 +  if (result.stderr) {
 +    lines.push(`stderr:\n${result.stderr.trimEnd()}`)
 +  }
-+  if (!result.stdout && !result.stderr) {
++  if (!result.stdout && !result.stderr && (!result.artifacts || result.artifacts.length === 0)) {
 +    lines.push('(无输出，请使用 print() 打印需要查看的结果)')
++  }
++  if (result.artifacts && result.artifacts.length > 0) {
++    lines.push(
++      '已生成可交付文件（用户界面已自动提供下载/预览）：\n' +
++        result.artifacts.map((item) => `- output/${item.name} (${item.mime}, ${item.size} bytes)`).join('\n')
++    )
 +  }
 +  if (result.truncated) {
 +    lines.push('[输出过长，已截断至 16 KiB]')
@@ -13757,8 +14757,12 @@ index 0000000..1737161
 +}
 +
 +const sandboxHeaders = () => ({
-+  'content-type': 'application/json',
 +  'x-dsh-gptchat-runtime': document.querySelector<HTMLMetaElement>('meta[name="dsh-gptchat-runtime"]')?.content ?? '',
++})
++
++const sandboxJsonHeaders = () => ({
++  'content-type': 'application/json',
++  ...sandboxHeaders(),
 +})
 +
 +const readStatus = async (method: 'GET' | 'POST', retry = false): Promise<SandboxStatus> => {
@@ -13766,7 +14770,7 @@ index 0000000..1737161
 +  try {
 +    const response = await fetch(`/webchat/api/sandbox/${method === 'GET' ? 'status' : 'setup'}`, {
 +      method,
-+      headers: sandboxHeaders(),
++      headers: sandboxJsonHeaders(),
 +      cache: 'no-store',
 +      signal: AbortSignal.timeout(2000),
 +      ...(method === 'POST' ? { body: JSON.stringify({ retry }) } : {}),
@@ -13781,15 +14785,156 @@ index 0000000..1737161
 +export const fetchSandboxStatus = () => readStatus('GET')
 +export const setupPythonSandbox = (retry = false) => readStatus('POST', retry)
 +
++/** 将当前会话中存在于本地 IndexedDB 的附件同步到宿主沙盒只读 input/ 目录。 */
++export const syncSandboxAttachments = async (
++  sessionId: string,
++  attachments: readonly FileAttachment[],
++  loadBlob: (fileId: string) => Promise<Blob | undefined>,
++  signal?: AbortSignal
++): Promise<MountedSandboxFile[]> => {
++  if (!sessionId || attachments.length === 0) return []
++  const seen = new Set<string>()
++  const mounted: MountedSandboxFile[] = []
++  for (const file of attachments) {
++    if (signal?.aborted) break
++    if (seen.has(file.id)) continue
++    seen.add(file.id)
++    const cacheKey = `${sessionId}:${file.id}`
++    const cached = syncedAttachmentCache.get(cacheKey)
++    if (cached) {
++      mounted.push(cached)
++      continue
++    }
++    try {
++      const blob = await loadBlob(file.id)
++      if (!blob) continue
++      const res = await fetch('/webchat/api/sandbox/files', {
++        method: 'POST',
++        headers: {
++          ...sandboxHeaders(),
++          'content-type': 'application/octet-stream',
++          'x-sandbox-session': encodeURIComponent(sessionId),
++          'x-sandbox-filename': encodeURIComponent(file.name),
++        },
++        body: blob,
++        signal,
++      })
++      if (!res.ok) continue
++      const data = (await res.json()) as { ok?: boolean; file?: MountedSandboxFile }
++      if (data.ok && data.file) {
++        syncedAttachmentCache.set(cacheKey, data.file)
++        mounted.push(data.file)
++      }
++    } catch {
++      // 单文件同步失败不阻断正常聊天
++    }
++  }
++  return mounted
++}
++
++export const fetchSandboxArtifactBlob = async (url: string, signal?: AbortSignal): Promise<Blob | null> => {
++  try {
++    const res = await fetch(url, {
++      method: 'GET',
++      headers: sandboxHeaders(),
++      cache: 'no-store',
++      signal,
++    })
++    if (!res.ok) return null
++    return await res.blob()
++  } catch {
++    return null
++  }
++}
++
++export const downloadSandboxArtifact = async (artifact: Pick<SandboxArtifact, 'url' | 'name'>): Promise<boolean> => {
++  const blob = await fetchSandboxArtifactBlob(artifact.url)
++  if (!blob) return false
++  const href = URL.createObjectURL(blob)
++  const link = document.createElement('a')
++  link.href = href
++  link.download = artifact.name
++  document.body.appendChild(link)
++  link.click()
++  link.remove()
++  setTimeout(() => URL.revokeObjectURL(href), 1000)
++  return true
++}
++
++export const fetchSandboxWorkspaces = async (): Promise<SandboxWorkspaceSummary | null> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/workspaces', {
++      method: 'GET',
++      headers: sandboxHeaders(),
++      cache: 'no-store',
++      signal: AbortSignal.timeout(3000),
++    })
++    if (!res.ok) return null
++    const data = (await res.json()) as { ok?: boolean; root?: string; count?: number; totalBytes?: number }
++    if (!data.ok || typeof data.root !== 'string') return null
++    return {
++      root: data.root,
++      count: typeof data.count === 'number' ? data.count : 0,
++      totalBytes: typeof data.totalBytes === 'number' ? data.totalBytes : 0,
++    }
++  } catch {
++    return null
++  }
++}
++
++export const openSandboxWorkspaceDir = async (
++  sessionId: string
++): Promise<{ ok: boolean; path?: string; error?: string }> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/open-dir', {
++      method: 'POST',
++      headers: sandboxJsonHeaders(),
++      body: JSON.stringify({ sessionId }),
++      signal: AbortSignal.timeout(5000),
++    })
++    const data = (await res.json()) as { ok?: boolean; path?: string; error?: string }
++    if (!res.ok || data.ok !== true) {
++      return { ok: false, error: data.error || `无法打开工作目录（HTTP ${res.status}）` }
++    }
++    return { ok: true, path: data.path }
++  } catch (error) {
++    return {
++      ok: false,
++      error: `无法连接工作目录接口：${error instanceof Error ? error.message : String(error)}`,
++    }
++  }
++}
++
++export const cleanupSandboxWorkspaces = async (): Promise<{ removed: number; freedBytes: number } | null> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/cleanup', {
++      method: 'POST',
++      headers: sandboxJsonHeaders(),
++      body: '{}',
++      signal: AbortSignal.timeout(5000),
++    })
++    if (!res.ok) return null
++    const data = (await res.json()) as { ok?: boolean; removed?: number; freedBytes?: number }
++    if (!data.ok) return null
++    return {
++      removed: typeof data.removed === 'number' ? data.removed : 0,
++      freedBytes: typeof data.freedBytes === 'number' ? data.freedBytes : 0,
++    }
++  } catch {
++    return null
++  }
++}
++
 +export const execPythonSandbox = async (
 +  code: string,
-+  signal?: AbortSignal
++  signal?: AbortSignal,
++  sessionId?: string
 +): Promise<SandboxExecResult> => {
 +  try {
 +    const res = await fetch('/webchat/api/sandbox/exec', {
 +      method: 'POST',
-+      headers: sandboxHeaders(),
-+      body: JSON.stringify({ code }),
++      headers: sandboxJsonHeaders(),
++      body: JSON.stringify({ code, ...(sessionId ? { sessionId } : {}) }),
 +      signal,
 +    })
 +    if (!res.ok) {
@@ -13802,6 +14947,7 @@ index 0000000..1737161
 +        durationMs: 0,
 +        timedOut: false,
 +        truncated: false,
++        artifacts: [],
 +      }
 +    }
 +    return (await res.json()) as SandboxExecResult
@@ -13817,11 +14963,12 @@ index 0000000..1737161
 +      durationMs: 0,
 +      timedOut: false,
 +      truncated: false,
++      artifacts: [],
 +    }
 +  }
 +}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..694d009 100644
+index 85322eb..ec8fe6c 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
 @@ -8,28 +8,82 @@ import type {
@@ -13898,8 +15045,8 @@ index 85322eb..694d009 100644
 +
 +const extractCodeFromInput = (input: unknown): string => {
 +  if (!input || typeof input !== 'object') return ''
-+  // run_python 用 code，联网搜索用 query；两者都按纯文本存进 code 字段用于展示。
-+  for (const key of ['code', 'query'] as const) {
++  // run_python 用 code，联网搜索用 query，读网页用 url；三者都按纯文本存进 code 字段用于展示。
++  for (const key of ['code', 'query', 'url'] as const) {
 +    const value = (input as Record<string, unknown>)[key]
 +    if (typeof value === 'string') return value
 +  }
@@ -14180,10 +15327,10 @@ index 85322eb..694d009 100644
      // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。
 diff --git a/src/services/chat/requestTools.ts b/src/services/chat/requestTools.ts
 new file mode 100644
-index 0000000..12ac1eb
+index 0000000..7432b14
 --- /dev/null
 +++ b/src/services/chat/requestTools.ts
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,24 @@
 +/**
 + * 每次请求声明的工具。
 + *
@@ -14198,9 +15345,14 @@ index 0000000..12ac1eb
 + */
 +export const roundTools = (
 +  pythonTool: ClientToolDefinition | undefined,
-+  searchTool: ClientToolDefinition | undefined
++  searchTool: ClientToolDefinition | undefined,
++  readUrlTool?: ClientToolDefinition | undefined
 +): NonNullable<CreateMessageRequest['tools']> | undefined => {
-+  const tools = [...(searchTool ? [searchTool] : []), ...(pythonTool ? [pythonTool] : [])]
++  const tools = [
++    ...(searchTool ? [searchTool] : []),
++    ...(readUrlTool ? [readUrlTool] : []),
++    ...(pythonTool ? [pythonTool] : []),
++  ]
 +  return tools.length > 0 ? tools : undefined
 +}
 diff --git a/src/services/chat/sessionGroups.ts b/src/services/chat/sessionGroups.ts
@@ -14221,10 +15373,10 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..8c881e1 100644
+index 4e37a75..8712e4f 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -1,18 +1,66 @@
+@@ -1,18 +1,67 @@
 +import { withLocalTitle } from './localTitle.js'
 +import { DIRECT_UI_PROMPT } from './directUiPrompt.js'
  import { create } from 'zustand'
@@ -14276,6 +15428,7 @@ index 4e37a75..8c881e1 100644
 +  extractVisualSpec,
 +  failVisualArtifactRender,
 +  getUnfinishedVisualIds,
++  hasAutonomousVisualSpec,
 +  settleVisualPhase,
 +  settleVisualPhaseInterrupted,
 +  shouldUseTwoPhaseVisual,
@@ -14292,7 +15445,7 @@ index 4e37a75..8c881e1 100644
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,13 +70,35 @@ import {
+@@ -22,13 +71,41 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -14309,10 +15462,14 @@ index 4e37a75..8c881e1 100644
  } from './reply.js'
 +import { roundTools } from './requestTools.js'
 +import {
++  READ_URL_TOOL,
++  READ_URL_TOOL_NAME,
 +  WEB_SEARCH_TOOL,
 +  WEB_SEARCH_TOOL_NAME,
 +  WEB_SEARCH_SYSTEM_PROMPT,
++  execReadUrl,
 +  execWebSearch,
++  formatReadUrlResult,
 +  formatSearchToolResult,
 +} from './webSearch.js'
 +import {
@@ -14322,13 +15479,15 @@ index 4e37a75..8c881e1 100644
 +  PYTHON_SANDBOX_SYSTEM_PROMPT,
 +  execPythonSandbox,
 +  fetchSandboxStatus,
++  formatMountedFilesHint,
 +  formatSandboxToolResult,
 +  loadPythonSandbox,
++  syncSandboxAttachments,
 +} from './pythonSandbox.js'
  import {
    toSessionSummary,
    type AssistantMessage,
-@@ -39,32 +109,26 @@ import {
+@@ -39,32 +116,26 @@ import {
    type UserMessage,
  } from './types.js'
  
@@ -14371,7 +15530,7 @@ index 4e37a75..8c881e1 100644
  
  type ChatState = {
    ready: boolean
-@@ -104,6 +168,23 @@ const getSession = (id: string) => {
+@@ -104,6 +175,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -14395,7 +15554,7 @@ index 4e37a75..8c881e1 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +197,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +204,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -14410,7 +15569,7 @@ index 4e37a75..8c881e1 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +275,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +282,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -14419,7 +15578,7 @@ index 4e37a75..8c881e1 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -195,7 +284,7 @@ const persist = (sessionId: string) => {
+@@ -195,7 +291,7 @@ const persist = (sessionId: string) => {
      }
      const epoch = historyEpoch
      const files = pendingFiles.get(sessionId)
@@ -14428,7 +15587,7 @@ index 4e37a75..8c881e1 100644
        .saveSession(session, files)
        .then(() => {
          if (epoch !== historyEpoch || !getSession(sessionId)) {
-@@ -214,7 +303,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +310,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -14452,7 +15611,7 @@ index 4e37a75..8c881e1 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -223,11 +327,17 @@ const persist = (sessionId: string) => {
+@@ -223,11 +334,17 @@ const persist = (sessionId: string) => {
          }
        })
    }
@@ -14472,7 +15631,7 @@ index 4e37a75..8c881e1 100644
    }
  }
  
-@@ -260,14 +370,14 @@ export const bindChatPersistence = () => {
+@@ -260,14 +377,14 @@ export const bindChatPersistence = () => {
    }
  }
  
@@ -14489,7 +15648,7 @@ index 4e37a75..8c881e1 100644
      thinking,
      search,
      prefix: true,
-@@ -278,20 +388,291 @@ const createReply = (): AssistantMessage => {
+@@ -278,20 +395,291 @@ const createReply = (): AssistantMessage => {
  
  /** 仍在生成中的回复（页面关闭或导出时未结束）按「已停止」处理 */
  const settleInterrupted = (session: Session): Session => {
@@ -14791,7 +15950,7 @@ index 4e37a75..8c881e1 100644
    }
  }
  
-@@ -306,9 +687,24 @@ export const initChat = (): Promise<void> => {
+@@ -306,9 +694,24 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -14816,7 +15975,7 @@ index 4e37a75..8c881e1 100644
        }
      } catch (error) {
        if (epoch === historyEpoch) {
-@@ -339,7 +735,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -339,7 +742,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
    sessionLoads.set(id, load)
    load.promise = (async () => {
      try {
@@ -14838,7 +15997,7 @@ index 4e37a75..8c881e1 100644
        if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
          return
        }
-@@ -350,13 +759,15 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -350,13 +766,15 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
        if (!stored) {
          throw new Error(`Session ${id} is missing from local storage`)
        }
@@ -14857,7 +16016,7 @@ index 4e37a75..8c881e1 100644
        }
        trimSessionCache()
      } catch (error) {
-@@ -423,6 +834,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +841,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -14865,7 +16024,7 @@ index 4e37a75..8c881e1 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +875,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +882,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -14940,7 +16099,7 @@ index 4e37a75..8c881e1 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +951,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +958,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -15050,7 +16209,7 @@ index 4e37a75..8c881e1 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -546,7 +1115,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
+@@ -546,7 +1122,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
    }
  }
  
@@ -15085,7 +16244,7 @@ index 4e37a75..8c881e1 100644
  
  /**
   * 提交指定会话的最新草稿；null 表示新建会话。
-@@ -561,6 +1156,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1163,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -15104,7 +16263,7 @@ index 4e37a75..8c881e1 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1202,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1209,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -15113,7 +16272,7 @@ index 4e37a75..8c881e1 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1211,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1218,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -15121,7 +16280,7 @@ index 4e37a75..8c881e1 100644
      })),
      createdAt: now,
    }
-@@ -641,6 +1249,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
+@@ -641,6 +1256,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
      return
    }
    const history = path.slice(0, index - 1)
@@ -15132,7 +16291,7 @@ index 4e37a75..8c881e1 100644
    const reply = createReply()
    updateSession(sessionId, (s) => ({
      ...appendBranch(s, question.id, [reply]),
-@@ -694,6 +1306,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1313,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -15177,7 +16336,7 @@ index 4e37a75..8c881e1 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -718,7 +1368,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
+@@ -718,7 +1375,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
    const reply: AssistantMessage = {
      ...previous,
      // 未记录请求配置的回复，续写时使用默认模型和当前开关。
@@ -15186,7 +16345,7 @@ index 4e37a75..8c881e1 100644
      thinking: previous.thinking ?? thinking,
      search: previous.search ?? search,
      status: 'pending',
-@@ -917,6 +1567,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1574,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -15218,7 +16377,7 @@ index 4e37a75..8c881e1 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,34 +1654,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,34 +1661,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -15439,7 +16598,7 @@ index 4e37a75..8c881e1 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1014,53 +1873,280 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1014,53 +1880,340 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          reply = { ...reply, latestReminder }
          updateReply(sessionId, reply)
          persist(sessionId)
@@ -15456,6 +16615,18 @@ index 4e37a75..8c881e1 100644
 +        const sessionCreatedAt = get().sessions.find((item) => item.id === sessionId)?.createdAt
 +        const usePythonTool = includePythonTool && !dropExtensions
 +        const search = initial.search ?? false
++        let mountedFilesHint = ''
++        if (usePythonTool) {
++          const sessionFiles: FileAttachment[] = []
++          for (const msg of prepared.history) {
++            if (msg.role === 'user' && msg.files.length > 0) sessionFiles.push(...msg.files)
++          }
++          if (prepared.question.files.length > 0) sessionFiles.push(...prepared.question.files)
++          if (sessionFiles.length > 0) {
++            const mounted = await syncSandboxAttachments(sessionId, sessionFiles, db.loadFile, controller.signal)
++            mountedFilesHint = formatMountedFilesHint(mounted)
++          }
++        }
 +        const systemPrompt = composeChatSystemPrompt(
 +          resolveSystemPrompt(getSystemPrompt(), sessionCreatedAt),
 +          { interactive, staged: twoPhase, python: usePythonTool, search },
@@ -15469,8 +16640,11 @@ index 4e37a75..8c881e1 100644
 -            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
 -          },
 -          controller.signal
-+            interactive: DIRECT_UI_PROMPT, visualPlanning: PHASE1_PROGRESSIVE_PROMPT,
-+            python: PYTHON_SANDBOX_SYSTEM_PROMPT, search: WEB_SEARCH_SYSTEM_PROMPT,
++            interactive: DIRECT_UI_PROMPT,
++            visualPlanning: PHASE1_PROGRESSIVE_PROMPT,
++            python: PYTHON_SANDBOX_SYSTEM_PROMPT,
++            search: WEB_SEARCH_SYSTEM_PROMPT,
++            mountedFiles: mountedFilesHint || undefined,
 +          }
          )
 -        const blockIndexes = new Map<number, number>()
@@ -15483,7 +16657,8 @@ index 4e37a75..8c881e1 100644
 +          const roundStartIdx = reply.blocks.length
 +          const requestTools = roundTools(
 +            usePythonTool ? RUN_PYTHON_TOOL : undefined,
-+            search ? WEB_SEARCH_TOOL : undefined
++            search ? WEB_SEARCH_TOOL : undefined,
++            search ? READ_URL_TOOL : undefined
 +          )
 +          const events = streamMessage(
 +            useSettings.getState().apiKey ?? '',
@@ -15553,7 +16728,9 @@ index 4e37a75..8c881e1 100644
 +          const toolCalls = roundBlocks.filter(
 +            (block): block is Extract<typeof block, { type: 'client_tool' }> =>
 +              block.type === 'client_tool' &&
-+              (block.name === RUN_PYTHON_TOOL_NAME || block.name === WEB_SEARCH_TOOL_NAME)
++              (block.name === RUN_PYTHON_TOOL_NAME ||
++                block.name === WEB_SEARCH_TOOL_NAME ||
++                block.name === READ_URL_TOOL_NAME)
 +          )
 +          if (toolCalls.length === 0) {
 +            break
@@ -15600,7 +16777,40 @@ index 4e37a75..8c881e1 100644
 +              })
 +              continue
 +            }
-+            const res = await execPythonSandbox(call.code, controller.signal)
++            if (call.name === READ_URL_TOOL_NAME) {
++              let readOpts: { offset?: number; pageStart?: number; pageEnd?: number } = {}
++              try {
++                const parsed = call.inputJson ? (JSON.parse(call.inputJson) as Record<string, unknown>) : null
++                if (parsed) {
++                  readOpts = {
++                    offset: typeof parsed.offset === 'number' ? parsed.offset : undefined,
++                    pageStart: typeof parsed.page_start === 'number' ? parsed.page_start : undefined,
++                    pageEnd: typeof parsed.page_end === 'number' ? parsed.page_end : undefined,
++                  }
++                }
++              } catch {
++                // ignore malformed optional fields
++              }
++              const fetched = await execReadUrl(call.code, controller.signal, {
++                ...readOpts,
++                sessionId,
++              })
++              const content = formatReadUrlResult(fetched)
++              reply = updateClientToolBlock(reply, call.id, {
++                status: fetched.ok ? 'done' : 'error',
++                stdout: fetched.ok ? content : undefined,
++                stderr: fetched.ok ? undefined : fetched.error,
++              })
++              flush()
++              toolResults.push({
++                type: 'tool_result',
++                tool_use_id: call.id,
++                content,
++                ...(fetched.ok ? {} : { is_error: true }),
++              })
++              continue
++            }
++            const res = await execPythonSandbox(call.code, controller.signal, sessionId)
 +            reply = updateClientToolBlock(reply, call.id, {
 +              status: res.ok ? 'done' : 'error',
 +              stdout: res.stdout,
@@ -15609,6 +16819,7 @@ index 4e37a75..8c881e1 100644
 +              durationMs: res.durationMs,
 +              timedOut: res.timedOut,
 +              truncated: res.truncated,
++              ...(res.artifacts && res.artifacts.length > 0 ? { artifacts: res.artifacts } : {}),
 +            })
 +            flush()
 +            toolResults.push({
@@ -15624,7 +16835,15 @@ index 4e37a75..8c881e1 100644
          }
 +
          reply = settleReply(reply, 'done', Date.now())
-+        if (twoPhase) {
++        const autonomousVisual =
++          !twoPhase &&
++          interactive &&
++          Boolean(initial.thinking) &&
++          !prepared.prefix &&
++          typeof navigator !== 'undefined' &&
++          Boolean(navigator.locks) &&
++          hasAutonomousVisualSpec(getReplyText(reply))
++        if (twoPhase || autonomousVisual) {
 +          const specResult = extractVisualSpec(getReplyText(reply))
 +          reply = { ...reply, blocks: stripVisualSpecFromBlocks(reply.blocks), stageUsages }
 +
@@ -15748,7 +16967,7 @@ index 4e37a75..8c881e1 100644
            break
          }
          if (preparing) {
-@@ -1072,6 +2158,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +2225,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -15773,7 +16992,7 @@ index 4e37a75..8c881e1 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1086,15 +2190,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1086,15 +2257,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            continue
          }
          if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -15864,7 +17083,7 @@ index 4e37a75..8c881e1 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1104,16 +2276,335 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1104,16 +2343,335 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          break
        }
      }
@@ -15930,8 +17149,8 @@ index 4e37a75..8c881e1 100644
 +    } finally {
 +      releaseVisualLock?.()
 +    }
-+  }
-+}
+   }
+ }
 +
 +/**
 + * 原位「重试出图 / 继续出图 / 尝试出图」：
@@ -16173,7 +17392,7 @@ index 4e37a75..8c881e1 100644
 +    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
 +      output += event.delta.text
 +    }
-   }
++  }
 +
 +  const extracted = extractRefinedCodeBlock(output, kind)
 +  if (!extracted) return false
@@ -16207,7 +17426,7 @@ index 4e37a75..8c881e1 100644
 +  updateSession(sessionId, (s) => ({ ...s, updatedAt: Date.now() }))
 +  persist(sessionId)
 +  return true
- }
++}
 diff --git a/src/services/chat/syncState.ts b/src/services/chat/syncState.ts
 new file mode 100644
 index 0000000..02e2088
@@ -16723,10 +17942,10 @@ index 0000000..02e2088
 +}
 diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
 new file mode 100644
-index 0000000..5e16c9f
+index 0000000..b41f5d7
 --- /dev/null
 +++ b/src/services/chat/systemPrompts.ts
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,87 @@
 +const prefix = 'chat-demo:system-prompt:'
 +
 +export type PromptId = 'identity' | 'style' | 'interactive' | 'visualPlanning' |
@@ -16735,22 +17954,44 @@ index 0000000..5e16c9f
 +export const IDENTITY_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
 +
 +export const INTELLIGENT_UI_PRIORITY_PROMPT = [
-+  '【首要输出策略 · Intelligent UI】',
-+  '回答任何问题前，先判断有没有值得画出来的关系。遇到介绍、讲解、说明、分析或比较，即使题目没说画图，只要有结构、步骤、分支、空间关系、数值变化或值得并列的差异，就必须交付至少一个承载核心信息的图形或原生卡片。',
-+  '适合出图时，把第一张图放在开头，或紧跟一句约 30 个中文字的直接结论；额外条件放在图后。展开后，遇到独立的第二种或第三种关系时，在对应段落继续用合适的图或卡片。用图形、连线、短标签和公式减少文字密度，正文补上必要的理由、条件和细节。',
-+  '单一事实、寒暄、简单一步结果和源代码交付，如果图形不会增加信息，就简答。遵守用户明确给出的输出格式。避免装饰图、套话和正文逐句复述图中标签。',
++  '【首要输出策略 · Intelligent UI（像顶尖视觉导师一样“先画活，再讲透”）】',
++  '1. **每轮独立做视觉策划（追问与章节精读绝不偷懒）**：',
++  '   - 无论首轮还是多轮追问（例如“细读第 2 章”“再讲讲这个机制”），都要独立审视本轮最抽象、最难靠读字建立直觉的 **1–3 个核心概念**，绝不因为上一轮画过图就在本轮退回纯文字或干瘪表格。',
++  '2. **核心杀手锏 · 把抽象定义“具象化”为带假设示例的直觉图**：',
++  '   - 遇到抽象数学集合、优化目标、映射、搜索空间、双图结构、状态转移、角色权限、经济模型、制度博弈或流程架构时，**不要因为原文没有实测数据就放弃画图**！',
++  '   - 主动构造一个 3–6 个节点的具体微型示意例（例如从初始状态展开 2 层候选节点，附上假设数值/分数，并用虚线框圈出“可达空间/作用域”，用绿色高亮框 + 徽标标出“最优解/关键路径”），并在图左下角加一行小字角注 `假设示例，非实测数据`（或 `示意示例`），让读者 3 秒建立心智模型。',
++  '3. **反“表格偷懒”原则**：',
++  '   - Markdown 表格**仅用于**多对象 × 多属性的精确查表清单（如基准成绩表、参数对照表）。',
++  '   - 凡涉及**集合包含、分支搜索、双图耦合、权限边界、因果闭环、空间结构或张力权衡**，严禁用一张难读的大表格敷衍了事，必须直接画 `svg`、`dsh-visual` 或 `ui`！',
++  '4. **宏观克制 + 微观丰富（跨全领域通用）**：',
++  '   - **宏观克制（任务级）**：仅对单一事实查询、寒暄、翻译润色、简单一步计算、纯源代码交付，或简单单表即可完全讲清的任务保持 0 图；绝不强行凑装饰图。',
++  '   - **微观丰富（认知结构级 · 不限学科题材）**：进入任何领域的展开说明、精读拆解、方案推演、概念辨析或分步指导时，采用**「主图立骨架 + 细节微图点睛」**——开头或核心定义后放主图，后续每当细节触及以下 4 类认知结构之一，就地补 1 张轻量图：',
++  '     • **空间/位置/作用域特写**（局部布局、包含边界、路线片段、架构分层与权限隔离）；',
++  '     • **演变/因果/搜索展开**（从起点分叉探索、单步状态转移、反馈闭环、前后状态对照）；',
++  '     • **权衡/边界/对立张力**（两个失效模式的张力平衡、阈值切分、方案取舍、易混辨析）；',
++  '     • **构成/比例/守恒流向**（预算或成本拆解、分项占比、增量差值与物质/资金流向）。',
++  '5. **图随文走、互不复述**：第一张主图放在开头或一句核心结论之后，其余图紧跟对应小节；图负责承载空间/结构/直觉，正文补清前提、因果与深层洞察，不逐字复述图里已经写明的标签。遵守用户明确指定的输出格式。',
 +].join('\n')
 +
 +const DISPLAY_MATH_RULE = [
 +  '【公式排版】',
-+  '关键等式、定义式、公式结论和每步推导必须单独成块。正文中先放一句短解释，再空一行，使用独占行的 `$$` 开始和结束公式块，然后另起短段。矩阵、积分、分式、求和和连等式都放在独立公式块中。例题给定的矩阵和中间计算式也独立排版，可以让多个矩阵共享同一个公式块。卡片中的公式写入专用公式字段。',
-+  '行内只放短变量、索引或简短符号引用，如 `$x_0$`、`$A$` 或 `$t>0$`。避免在一句话里串列等式或让长公式挤在叙述中。如果要在句中写“积分得到某个表达式，于是……”，把它拆成一句“积分得到待定向量。”、一个独立公式块、下一段“代回可得通解。”。交付前检查行内数学只用于指代已有量，独立可读的计算式移出。用户要求原始源码或指定其他格式时遵守其格式。',
++  '- **关键等式、定义式、公式结论和每步推导必须单独成块**：凡含等号 `=`、集合/算子定义（如 `\\mathrm{Reach}(\\theta_0, \\mathcal{A}, B)`、`G_{\\text{res}} = (V, E)`）、分式、上下限、积分、求和、矩阵、箭头或元组定义的式子，一律独占 `$$` 独立公式块并前后留空行。',
++  '- 行内 `$...$` **仅限**已在上下文中介绍过的单个变量、索引或极短条件（如 `$x_0$`、`$A$`、`$t>0$`、`$\\theta_0$`）。',
++  '- 反例 ❌：`实验图 $G_{\\text{exp}}=(Z,L)$ 的每个节点是 $z=(\\theta_{\\text{in}},a,\\theta_{\\text{out}},e)$。`',
++  '- 正例 ✅：先写一句短说明，空行后单独成块 `$$G_{\\text{exp}} = (Z, L), \\qquad z = (\\theta_{\\text{in}}, a, \\theta_{\\text{out}}, e)$$`，空行再接下一句（若该定义很抽象，紧跟一张具象化 `svg` 示意图）。',
 +].join('\n')
 +
 +export const RESPONSE_STYLE_PROMPT = [
-+  '【表达风格】',
-+  '结论直给，开头通常只用一句。标题用短语。每段讲一个动作、条件或结论，通常 1–2 句。中文解释句尽量控制在 30 字左右，复杂条件拆段或列点，保留因果与限定条件。段间留空行，由界面自然折行。',
-+  '按信息结构选择排版。独立条目用列表，查询多字段用表格，分步推导用短说明与公式交替。保留讲清问题所需的细节，省略套话、重复总结和逐字复述。',
++  '【表达风格（ChatGPT 式：内容饱满 + 零压迫感短段）】',
++  '- **保留完整深度**：思考中得出的核心机制、直觉类比、具体数据、边界条件与疑点全部写入正文，绝不为了简短而删减干货。',
++  '- **硬性拆段铁律（杜绝文字墙）**：',
++  '  1. **每段严格只讲 1 个意思，最多 1–2 句（≤60 字）**，讲完立刻空行换段；',
++  '  2. **绝不把两个加粗概念塞进同一段**（例如讲完 `**概念 A**` 必须空行另起一段或列表再讲 `**概念 B**`）；',
++  '  3. **禁止用分号 `；` 把 2 条以上并列事实/数据/证据粘成一大段**——只要出现“有三层证据 / 两个问题 / 几组对照”，立刻拆成无序短列表（每条 1 句）；',
++  '  4. 交付前扫视全文：任何超过 3 行的连续纯文字块，必须立即按语义拆成短段或列表。',
++  '- 排版示范：',
++  '  ❌ `支撑材料有三层：预算延长增量（A +6.35，B +2.42）；工具调用在末期反弹到 3313；以及 11 个案例，其中 7 个在前期。作者写得很克制，这些只是描述性统计。`',
++  '  ✅ 先用 1 句领起：`Lock-in 的证据分成三层，但说服力有限：` → 空行 → 3 条短列表各写 1 层数据 → 空行 → 单独 1 短段写作者的克制限定。',
 +].join('\n')
 +
 +export const readPrompt = (id: PromptId, fallback: string): string => {
@@ -16776,7 +18017,7 @@ index 0000000..5e16c9f
 +export const composeChatSystemPrompt = (
 +  base: string | undefined,
 +  options: { interactive: boolean; staged: boolean; python: boolean; search: boolean },
-+  defaults: { interactive: string; visualPlanning: string; python: string; search: string }
++  defaults: { interactive: string; visualPlanning: string; python: string; search: string; mountedFiles?: string }
 +): string | undefined => {
 +  const parts = [base]
 +  if (options.interactive) {
@@ -16785,13 +18026,15 @@ index 0000000..5e16c9f
 +      ? readPrompt('visualPlanning', defaults.visualPlanning)
 +      : readPrompt('interactive', defaults.interactive))
 +  }
-+  parts.push(DISPLAY_MATH_RULE, readPrompt('style', RESPONSE_STYLE_PROMPT))
 +  if (options.python) parts.push(readPrompt('python', defaults.python))
 +  if (options.search) parts.push(readPrompt('search', defaults.search))
++  if (defaults.mountedFiles) parts.push(defaults.mountedFiles)
++  // 将公式排版与表达风格置于整个系统提示词绝对最末尾，确保长工具循环后依然保持最高注意力权重。
++  parts.push(DISPLAY_MATH_RULE, readPrompt('style', RESPONSE_STYLE_PROMPT))
 +  return parts.filter(Boolean).join('\n\n') || undefined
 +}
 diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
-index 932ff04..46b9dcd 100644
+index 932ff04..257979a 100644
 --- a/src/services/chat/types.ts
 +++ b/src/services/chat/types.ts
 @@ -8,6 +8,8 @@ import type {
@@ -16826,13 +18069,22 @@ index 932ff04..46b9dcd 100644
  }
  
  /** 思考块：thinking_delta 累积，签名随 signature_delta 到达；历史轮次的思考服务端会丢弃，不回传 */
-@@ -64,8 +73,24 @@ export type TextPart = {
+@@ -64,8 +73,34 @@ export type TextPart = {
    isTemplate?: boolean
  }
  
 -/** 服务端工具调用与结果块按协议原样保存；历史请求只回传 read_link 调用与结果 */
 -export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
-+/** 客户端沙箱工具调用块（如 run_python）：记录代码、执行状态与输出，历史轮次不回传 */
++export type SandboxArtifact = {
++  id: string
++  name: string
++  mime: string
++  size: number
++  isImage: boolean
++  url: string
++}
++
++/** 客户端沙箱工具调用块（如 run_python / web_search / read_url）：记录代码、执行状态与输出，历史轮次不回传 */
 +export type ClientToolPart = {
 +  type: 'client_tool'
 +  id: string
@@ -16846,6 +18098,7 @@ index 932ff04..46b9dcd 100644
 +  durationMs?: number
 +  timedOut?: boolean
 +  truncated?: boolean
++  artifacts?: SandboxArtifact[]
 +}
 +
 +/** 服务端工具调用与结果块按协议原样保存；客户端沙箱工具仅本地展示与本轮往返使用 */
@@ -16853,7 +18106,7 @@ index 932ff04..46b9dcd 100644
  
  /**
   * pending：已发出请求，还没收到事件；streaming：正在接收；
-@@ -81,7 +106,7 @@ export type AssistantMessage = MessageBranch & {
+@@ -81,7 +116,7 @@ export type AssistantMessage = MessageBranch & {
    model: ChatModel | null
    /** 请求时是否开启深度思考 */
    thinking?: boolean
@@ -16862,7 +18115,7 @@ index 932ff04..46b9dcd 100644
    search?: boolean
    /** 本轮请求的系统信息快照；各回答版本独立保存，续写沿用。历史消息中缺省的快照保持为空。 */
    latestReminder?: string
-@@ -94,6 +119,19 @@ export type AssistantMessage = MessageBranch & {
+@@ -94,6 +129,19 @@ export type AssistantMessage = MessageBranch & {
    stopDetails?: StopDetails
    /** 最近一次请求的用量，续写后更新 */
    usage?: MessageUsage
@@ -16882,7 +18135,7 @@ index 932ff04..46b9dcd 100644
    error?: {
      /** upload：发送前补传附件失败，请求没有发出 */
      kind: ApiErrorKind | 'upload'
-@@ -116,10 +154,14 @@ export type Session = {
+@@ -116,10 +164,14 @@ export type Session = {
    messages: Message[]
    /** undefined 表示线性消息列表；null 表示空会话。 */
    rootMessageId?: string | null
@@ -16898,7 +18151,7 @@ index 932ff04..46b9dcd 100644
  
  /** 显式提取字段，避免将完整会话的消息带进列表。 */
  export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
-@@ -127,4 +169,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
+@@ -127,4 +179,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
    title: session.title,
    createdAt: session.createdAt,
    updatedAt: session.updatedAt,
@@ -17809,16 +19062,17 @@ index 0000000..6110c20
 +}
 diff --git a/src/services/chat/webSearch.ts b/src/services/chat/webSearch.ts
 new file mode 100644
-index 0000000..a4ca48c
+index 0000000..e8599cd
 --- /dev/null
 +++ b/src/services/chat/webSearch.ts
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,215 @@
 +/**
 + * 联网搜索客户端工具：模型调用后由宿主用 DSH 账号令牌请求 DeepSeek 的服务端搜索，
 + * 结果以 tool_result 文本回传。主对话请求因此只带客户端工具，可用满 1M 上下文。
 + */
 +
 +export const WEB_SEARCH_TOOL_NAME = 'web_search'
++export const READ_URL_TOOL_NAME = 'read_url'
 +
 +export type SearchResultItem = {
 +  title: string
@@ -17830,6 +19084,24 @@ index 0000000..a4ca48c
 +export type SearchExecResult = {
 +  ok: boolean
 +  results: SearchResultItem[]
++  error?: string
++}
++
++export type ReadUrlExecResult = {
++  ok: boolean
++  kind?: 'html' | 'text' | 'pdf'
++  url: string
++  title?: string
++  filename?: string
++  savedPath?: string
++  totalPages?: number
++  pageStart?: number
++  pageEnd?: number
++  content?: string
++  offset?: number
++  totalChars?: number
++  truncated?: boolean
++  nextOffset?: number | null
 +  error?: string
 +}
 +
@@ -17848,9 +19120,37 @@ index 0000000..a4ca48c
 +  },
 +}
 +
++export const READ_URL_TOOL = {
++  name: READ_URL_TOOL_NAME,
++  description:
++    '读取公开网页（HTML/文本）或 PDF 论文链接（如 arXiv PDF）的正文内容；PDF 会自动下载挂载到沙盒 input/ 目录并按页提取文本，长文档支持 offset 或 page_start/page_end 翻页读取。',
++  input_schema: {
++    type: 'object' as const,
++    properties: {
++      url: {
++        type: 'string',
++        description: '完整的 http 或 https 公开网页或 PDF 链接。',
++      },
++      offset: {
++        type: 'number',
++        description: '可选：长文档续读的字符起始偏移量（默认 0）。',
++      },
++      page_start: {
++        type: 'number',
++        description: '可选（仅 PDF）：起始页码（从 1 开始）。',
++      },
++      page_end: {
++        type: 'number',
++        description: '可选（仅 PDF）：结束页码（含）。',
++      },
++    },
++    required: ['url'],
++  },
++}
++
 +export const WEB_SEARCH_SYSTEM_PROMPT = [
-+  '【联网搜索（web_search）】',
-+  '涉及时效信息、版本、价格、政策或不确定事实时先搜再答；关键词要具体，必要时换词追搜；引用结果附 Markdown 链接，信息不足时如实说明。',
++  '【联网搜索与网页/PDF 读取（web_search / read_url）】',
++  '涉及时效信息、版本、价格、政策或不确定事实时先用 `web_search` 检索；若用户直接给出网页或 PDF 论文链接（如 arXiv PDF），或搜索摘要不足以核实细节，直接调用 `read_url` 读取正文。若长文被截断，可根据返回的 `nextOffset` 或 `page_start`/`page_end` 续读剩余章节，避免凭猜测补全；引用结果附 Markdown 链接。',
 +].join('\n')
 +
 +export const appendWebSearchPrompt = (baseSystem: string | undefined, enabled: boolean): string | undefined => {
@@ -17874,6 +19174,88 @@ index 0000000..a4ca48c
 +    if (item.snippet) lines.push(item.snippet)
 +  }
 +  return lines.join('\n')
++}
++
++export const formatReadUrlResult = (result: ReadUrlExecResult): string => {
++  if (!result.ok) {
++    return `[读取失败] ${result.error ?? '未知错误'}`
++  }
++  const tag = result.kind === 'pdf' ? 'PDF 正文' : '网页正文'
++  const lines = [`[${tag}] ${result.title ? `${result.title} — ` : ''}${result.url}`]
++  if (result.savedPath) {
++    lines.push(`已挂载到沙盒只读路径：${result.savedPath}（如需精确抽表或深度分析可用 run_python 读取）`)
++  }
++  if (typeof result.totalPages === 'number' && result.totalPages > 0) {
++    lines.push(`页码范围：第 ${result.pageStart ?? 1}–${result.pageEnd ?? result.totalPages} 页 / 共 ${result.totalPages} 页`)
++  }
++  if (result.content) lines.push('', result.content)
++  if (result.truncated && typeof result.nextOffset === 'number') {
++    lines.push(
++      '',
++      `[正文较长，本次显示 ${result.offset ?? 0}–${result.nextOffset} / 共 ${result.totalChars ?? '?'} 字符；如需继续阅读后文，请再次调用 read_url 并传 offset=${result.nextOffset}]`
++    )
++  }
++  return lines.join('\n')
++}
++
++export type ReadUrlOptions = {
++  offset?: number
++  pageStart?: number
++  pageEnd?: number
++  sessionId?: string
++}
++
++export const execReadUrl = async (
++  url: string,
++  signal?: AbortSignal,
++  options?: ReadUrlOptions
++): Promise<ReadUrlExecResult> => {
++  try {
++    const response = await fetch('/webchat/api/fetch-url', {
++      method: 'POST',
++      headers: { 'content-type': 'application/json' },
++      body: JSON.stringify({
++        url,
++        ...(typeof options?.offset === 'number' ? { offset: options.offset } : {}),
++        ...(typeof options?.pageStart === 'number' ? { pageStart: options.pageStart } : {}),
++        ...(typeof options?.pageEnd === 'number' ? { pageEnd: options.pageEnd } : {}),
++        ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
++      }),
++      signal,
++    })
++    const data = (await response.json()) as Partial<ReadUrlExecResult>
++    if (!response.ok || data.ok !== true) {
++      return {
++        ok: false,
++        url,
++        error: typeof data.error === 'string' ? data.error : `网页读取接口返回 HTTP ${response.status}`,
++      }
++    }
++    return {
++      ok: true,
++      kind: data.kind,
++      url: typeof data.url === 'string' ? data.url : url,
++      title: typeof data.title === 'string' ? data.title : '',
++      filename: typeof data.filename === 'string' ? data.filename : undefined,
++      savedPath: typeof data.savedPath === 'string' ? data.savedPath : undefined,
++      totalPages: typeof data.totalPages === 'number' ? data.totalPages : undefined,
++      pageStart: typeof data.pageStart === 'number' ? data.pageStart : undefined,
++      pageEnd: typeof data.pageEnd === 'number' ? data.pageEnd : undefined,
++      content: typeof data.content === 'string' ? data.content : '',
++      offset: typeof data.offset === 'number' ? data.offset : 0,
++      totalChars: typeof data.totalChars === 'number' ? data.totalChars : undefined,
++      truncated: data.truncated === true,
++      nextOffset: typeof data.nextOffset === 'number' ? data.nextOffset : null,
++    }
++  } catch (error) {
++    return {
++      ok: false,
++      url,
++      error: signal?.aborted === true
++        ? '读取已取消'
++        : `无法连接网页读取接口：${error instanceof Error ? error.message : String(error)}`,
++    }
++  }
 +}
 +
 +export const execWebSearch = async (query: string, signal?: AbortSignal): Promise<SearchExecResult> => {
@@ -18166,10 +19548,10 @@ index 0000000..51983a4
 +  runWebSyncExclusive(autoSyncCore)
 diff --git a/src/services/markdown/generativeUiRunner.ts b/src/services/markdown/generativeUiRunner.ts
 new file mode 100644
-index 0000000..dbad19e
+index 0000000..6631716
 --- /dev/null
 +++ b/src/services/markdown/generativeUiRunner.ts
-@@ -0,0 +1,3935 @@
+@@ -0,0 +1,3951 @@
 +/**
 + * Generative UI 沙箱运行时构建器（纯函数、零外部依赖，可在 Node 单测与浏览器共同运行）。
 + *
@@ -18330,31 +19712,39 @@ index 0000000..dbad19e
 +        '--ui-bg:#1b1b1c',
 +        '--ui-stage-bg:#15161a',
 +        '--ui-surface:#252629',
-+        '--ui-border:rgba(255,255,255,0.14)',
++        '--ui-border:rgba(255,255,255,0.16)',
 +        '--ui-text:#f3f4f6',
 +        '--ui-text-muted:#9ca3af',
 +        '--ui-accent:#679efe',
 +        '--ui-accent-soft:rgba(103,158,254,0.16)',
 +        '--ui-teal:#2dd4bf',
 +        '--ui-success:#4ed17e',
++        '--ui-success-soft:rgba(78,209,126,0.16)',
 +        '--ui-amber:#fbbf24',
++        '--ui-amber-soft:rgba(251,191,36,0.16)',
 +        '--ui-danger:#f87171',
++        '--ui-danger-soft:rgba(248,113,113,0.16)',
 +        '--ui-purple:#a78bfa',
++        '--ui-purple-soft:rgba(167,139,250,0.16)',
 +      ].join(';')
 +    : [
 +        '--ui-bg:#ffffff',
 +        '--ui-stage-bg:#fafbfc',
-+        '--ui-surface:#f5f7fa',
-+        '--ui-border:rgba(15,23,42,0.14)',
++        '--ui-surface:#f3f5f8',
++        '--ui-border:rgba(15,23,42,0.15)',
 +        '--ui-text:#181a1f',
 +        '--ui-text-muted:#61666b',
 +        '--ui-accent:#3964fe',
-+        '--ui-accent-soft:rgba(57,100,254,0.12)',
++        '--ui-accent-soft:rgba(57,100,254,0.10)',
 +        '--ui-teal:#0d9488',
 +        '--ui-success:#16a34a',
++        '--ui-success-soft:rgba(22,163,74,0.12)',
 +        '--ui-amber:#d97706',
++        '--ui-amber-soft:rgba(217,119,6,0.12)',
 +        '--ui-danger:#dc2626',
++        '--ui-danger-soft:rgba(220,38,38,0.10)',
 +        '--ui-purple:#7c3aed',
++        '--ui-purple-soft:rgba(124,58,237,0.10)',
 +      ].join(';')
 +
 +  const textColor = dark ? '#f3f4f6' : '#181a1f'
@@ -18362,7 +19752,8 @@ index 0000000..dbad19e
 +  const themeStyle =
 +    `<style>` +
 +    `svg{${vars};${drawingVariables(dark)};stroke-linejoin:round;stroke-linecap:round;color:${textColor};font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}` +
-+    `text{paint-order:stroke fill;stroke:${haloColor};stroke-width:3px;stroke-linejoin:round;}` +
++    `text{paint-order:stroke fill;stroke:${haloColor};stroke-width:2.5px;stroke-linejoin:round;}` +
++    `text.no-halo,text[fill="#ffffff"],text[fill="#fff"],text[fill="white"]{stroke:none;}` +
 +    `</style>`
 +
 +  const withXmlns = sanitized.replace(/<svg\b([^>]*)>/iu, (full, attrs: string) => {
@@ -20567,7 +21958,14 @@ index 0000000..dbad19e
 +        return { at: p[0], symbol: normPointSym(p[1]), label: p[2], sublabel: p[3], color: p[4] };
 +      }
 +      if (p && typeof p === 'object') {
-+        return { at: p.at, symbol: normPointSym(p.symbol), label: p.label, sublabel: p.sublabel, color: p.color, r: p.r };
++        return {
++          at: p.at || p.p || p.pos || p.point,
++          symbol: normPointSym(p.symbol || p.type),
++          label: p.label,
++          sublabel: p.sublabel || p.sub,
++          color: p.color,
++          r: p.r,
++        };
 +      }
 +      return p;
 +    }
@@ -22373,7 +23771,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..79986ee 100644
+index 2c7cca2..68ce686 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -22387,7 +23785,7 @@ index 2c7cca2..79986ee 100644
  import { math } from 'micromark-extension-llm-math'
  import type { Source } from '../chat/view.js'
 +import { normalizeDisplayMath } from './normalizeMath.js'
-+import { parseVisualCard, VISUAL_CARD_LANG, type VisualCardResult } from './visualCard.js'
++import { parseVisualCard, resolveExplorerState, VISUAL_CARD_LANG, type VisualCardResult } from './visualCard.js'
  
  /** 正文里的 [citation:N]，已换成对应来源 */
  export interface CitationNode extends MdAstNode {
@@ -22459,7 +23857,7 @@ index 2c7cca2..79986ee 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -83,5 +117,102 @@ export function toMdAst(
+@@ -83,5 +117,113 @@ export function toMdAst(
      }
    }
    simplify(ast)
@@ -22545,7 +23943,18 @@ index 2c7cca2..79986ee 100644
 +    if (result.ok) {
 +      const { card } = result
 +      output += card.title
-+      if (card.kind !== 'matrix') {
++      if (card.kind === 'explorer') {
++        const defaults: Record<string, string> = {}
++        for (const control of card.controls) defaults[control.id] = control.defaultId
++        const active = resolveExplorerState(card, defaults)
++        const parts: string[] = []
++        if (active.status) parts.push(active.status.label)
++        if (active.metrics?.length) {
++          parts.push(active.metrics.map((m) => `${m.label}: ${m.value}`).join('，'))
++        }
++        if (active.note) parts.push(active.note)
++        if (parts.length > 0) output += '\n\n' + parts.join('；')
++      } else if (card.kind !== 'matrix') {
 +        const stages = card.kind === 'flow' ? card.stages : [card.items]
 +        output += '\n\n' + stages.map((items, index) => {
 +          const text = items.map(({ label, note, math }) => [
@@ -22564,10 +23973,10 @@ index 2c7cca2..79986ee 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..7b62b48
+index 0000000..5245fd9
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,491 @@
 +export const VISUAL_CARD_LANG = 'dsh-visual'
 +
 +type Metric = { label: string; value: string }
@@ -22613,7 +24022,47 @@ index 0000000..7b62b48
 +  stages: ExplanationItem[][]
 +}
 +
-+export type VisualCard = MatrixCard | ComparisonCard | FlowCard
++type Tone = 'primary' | 'success' | 'warning' | 'danger' | 'muted'
++
++export type ExplorerControlOption = {
++  id: string
++  label: string
++}
++
++export type ExplorerControl = {
++  id: string
++  label: string
++  defaultId: string
++  options: ExplorerControlOption[]
++}
++
++export type ExplorerBar = {
++  label: string
++  value: number
++  max: number
++  display?: string
++  tone?: Tone
++}
++
++export type ExplorerState = {
++  when: Record<string, string>
++  status?: { label: string; tone?: Tone }
++  metrics?: { label: string; value: string; tone?: Tone }[]
++  bars?: ExplorerBar[]
++  note?: string
++  math?: string[]
++}
++
++export type ExplorerCard = {
++  v: 1
++  id: string
++  kind: 'explorer'
++  title: string
++  controls: ExplorerControl[]
++  states: ExplorerState[]
++}
++
++export type VisualCard = MatrixCard | ComparisonCard | FlowCard | ExplorerCard
 +
 +export type VisualCardError = 'incomplete' | 'too_large' | 'invalid_json' |
 +  'invalid_schema' | 'unsupported_version' | 'duplicate_id'
@@ -22631,105 +24080,391 @@ index 0000000..7b62b48
 +const isText = (value: unknown, limit: number): value is string =>
 +  typeof value === 'string' && value.trim() !== '' && value.length <= limit
 +
-+const isId = (value: unknown): value is string =>
-+  typeof value === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(value)
-+
-+function isMatrixOption(value: unknown): value is MatrixOption {
-+  if (!isRecord(value) || !hasOnly(value, ['id', 'label', 'rows', 'diagonalBlocks', 'metrics', 'note'])) return false
-+  if (!isId(value.id) || !isText(value.label, 80)) return false
-+  if (value.note !== undefined && !isText(value.note, 400)) return false
-+
-+  const rows = value.rows
-+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 6 || !Array.isArray(rows[0])) return false
-+  const columns = rows[0].length
-+  if (columns < 1 || columns > 6 || !rows.every((row) =>
-+    Array.isArray(row) && row.length === columns && row.every((cell) => isText(cell, 128)))) return false
-+
-+  const blocks = value.diagonalBlocks
-+  if (blocks !== undefined && (rows.length !== columns || !Array.isArray(blocks) ||
-+    blocks.length < 1 || blocks.length > columns ||
-+    !blocks.every((size) => Number.isInteger(size) && size > 0) ||
-+    blocks.reduce((sum, size) => sum + size, 0) !== columns)) return false
-+
-+  const metrics = value.metrics
-+  return metrics === undefined || (Array.isArray(metrics) && metrics.length <= 4 &&
-+    metrics.every((metric) => isRecord(metric) && hasOnly(metric, ['label', 'value']) &&
-+      isText(metric.label, 80) && isText(metric.value, 80)))
++const normalizeId = (value: unknown): string | null => {
++  if (typeof value !== 'string') return null
++  const trimmed = value.trim()
++  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(trimmed)) return null
++  return trimmed.toLowerCase().replace(/_/g, '-')
 +}
 +
-+function isExplanationItem(value: unknown): value is ExplanationItem {
-+  if (!isRecord(value) || !hasOnly(value, ['label', 'note', 'math']) || !isText(value.label, 80)) return false
-+  const { note, math } = value
-+  if (note !== undefined && !isText(note, 280)) return false
-+  return math === undefined || (Array.isArray(math) && math.length >= 1 && math.length <= 2 &&
-+    math.every((formula) => isText(formula, 400)))
++const isEmptyOptional = (value: unknown): boolean =>
++  value === undefined || value === null || (typeof value === 'string' && value.trim() === '') ||
++  (Array.isArray(value) && value.length === 0)
++
++/** 还原被 JSON 单反斜杠误转义的常见 LaTeX 控制字符（如 \theta -> \t + heta），并剥离首尾多余 $。 */
++function sanitizeMathFormula(raw: string): string {
++  return raw
++    .replace(/\t(?=(?:heta|ext|imes|au|riangle|o\b|op\b|ilde|an\b))/g, '\\t')
++    .replace(/\f(?=(?:rac|orall|lat))/g, '\\f')
++    .replace(/\b(?=(?:eta|inom|ar|m\b|egin|ig|oldsymbol|oxed))/g, '\\b')
++    .replace(/\r(?=(?:ho|ight|angle|m\b))/g, '\\r')
++    .trim()
++    .replace(/^\$\$?([\s\S]*?)\$\$?$/, '$1')
++    .trim()
++}
++
++function normalizeMathList(value: unknown, maxItems = 4, limit = 600): string[] | undefined | null {
++  if (isEmptyOptional(value)) return undefined
++  const rawList = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null
++  if (!rawList || rawList.length > maxItems) return null
++  const out: string[] = []
++  for (const entry of rawList) {
++    if (typeof entry !== 'string') return null
++    const cleaned = sanitizeMathFormula(entry)
++    if (!cleaned || cleaned.length > limit) return null
++    out.push(cleaned)
++  }
++  return out.length > 0 ? out : undefined
++}
++
++/** 修复 JSON 字符串内未双写的 LaTeX 反斜杠与末尾多余逗号，不改变其他语意。 */
++function repairJsonText(raw: string): string {
++  let out = ''
++  let inString = false
++  for (let i = 0; i < raw.length; i += 1) {
++    const ch = raw[i]
++    if (!inString) {
++      if (ch === '"') inString = true
++      out += ch
++      continue
++    }
++    if (ch === '"') {
++      inString = false
++      out += ch
++      continue
++    }
++    if (ch === '\\') {
++      const next = raw[i + 1]
++      if (next === undefined) {
++        out += '\\\\'
++        continue
++      }
++      const validEscape =
++        next === '"' || next === '\\' || next === '/' ||
++        next === 'b' || next === 'f' || next === 'n' || next === 'r' || next === 't' ||
++        (next === 'u' && /^[0-9a-fA-F]{4}$/.test(raw.slice(i + 2, i + 6)))
++      if (validEscape) {
++        out += ch + next
++        i += 1
++      } else {
++        out += '\\\\' + next
++        i += 1
++      }
++      continue
++    }
++    out += ch
++  }
++  // 去掉数组或对象末尾多余的尾随逗号
++  return out.replace(/,(\s*[}\]])/g, '$1')
++}
++
++function parseVisualJson(raw: string): { ok: true; value: unknown } | { ok: false } {
++  try {
++    return { ok: true, value: JSON.parse(raw) }
++  } catch {
++    // 1. 尝试修复 LaTeX 单反斜杠与尾随逗号
++    const repaired = repairJsonText(raw)
++    try {
++      return { ok: true, value: JSON.parse(repaired) }
++    } catch {
++      // 2. 尝试补齐缺失的一层末尾数组括号
++      const tail = repaired.trimEnd()
++      if (tail.endsWith(']}') && new TextEncoder().encode(tail).length < 8192) {
++        try {
++          return { ok: true, value: JSON.parse(tail.slice(0, -1) + ']}') }
++        } catch {
++          return { ok: false }
++        }
++      }
++      return { ok: false }
++    }
++  }
++}
++
++function parseMatrixOption(value: unknown): MatrixOption | null {
++  if (!isRecord(value) || !hasOnly(value, ['id', 'label', 'rows', 'diagonalBlocks', 'metrics', 'note'])) return null
++  const id = normalizeId(value.id)
++  if (!id || !isText(value.label, 120)) return null
++  const note = isEmptyOptional(value.note) ? undefined : (isText(value.note, 600) ? value.note : null)
++  if (note === null) return null
++
++  const rows = value.rows
++  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 6 || !Array.isArray(rows[0])) return null
++  const columns = rows[0].length
++  if (columns < 1 || columns > 6 || !rows.every((row) =>
++    Array.isArray(row) && row.length === columns && row.every((cell) => isText(cell, 160)))) return null
++
++  const diagonalBlocks = isEmptyOptional(value.diagonalBlocks) ? undefined : value.diagonalBlocks
++  if (diagonalBlocks !== undefined && (rows.length !== columns || !Array.isArray(diagonalBlocks) ||
++    diagonalBlocks.length < 1 || diagonalBlocks.length > columns ||
++    !diagonalBlocks.every((size) => Number.isInteger(size) && size > 0) ||
++    diagonalBlocks.reduce((sum, size) => sum + size, 0) !== columns)) return null
++
++  const rawMetrics = isEmptyOptional(value.metrics) ? undefined : value.metrics
++  let metrics: Metric[] | undefined
++  if (rawMetrics !== undefined) {
++    if (!Array.isArray(rawMetrics) || rawMetrics.length > 6) return null
++    metrics = []
++    for (const metric of rawMetrics) {
++      if (!isRecord(metric) || !hasOnly(metric, ['label', 'value']) ||
++        !isText(metric.label, 80) || !isText(metric.value, 80)) return null
++      metrics.push({ label: metric.label, value: metric.value })
++    }
++  }
++
++  return {
++    id,
++    label: value.label,
++    rows: rows as string[][],
++    ...(diagonalBlocks ? { diagonalBlocks: diagonalBlocks as number[] } : {}),
++    ...(metrics ? { metrics } : {}),
++    ...(note ? { note } : {}),
++  }
++}
++
++const TONES: readonly Tone[] = ['primary', 'success', 'warning', 'danger', 'muted']
++
++const isTone = (value: unknown): value is Tone =>
++  typeof value === 'string' && (TONES as readonly string[]).includes(value)
++
++function parseExplorerControl(value: unknown): ExplorerControl | null {
++  if (!isRecord(value) || !hasOnly(value, ['id', 'label', 'defaultId', 'options'])) return null
++  const id = normalizeId(value.id)
++  const defaultId = normalizeId(value.defaultId)
++  if (!id || !defaultId || !isText(value.label, 60)) return null
++  const options = value.options
++  if (!Array.isArray(options) || options.length < 2 || options.length > 5) return null
++  const seen = new Set<string>()
++  const normalizedOptions: ExplorerControlOption[] = []
++  for (const opt of options) {
++    if (!isRecord(opt) || !hasOnly(opt, ['id', 'label'])) return null
++    const optId = normalizeId(opt.id)
++    if (!optId || !isText(opt.label, 60) || seen.has(optId)) return null
++    seen.add(optId)
++    normalizedOptions.push({ id: optId, label: opt.label })
++  }
++  if (!seen.has(defaultId)) return null
++  return { id, label: value.label, defaultId, options: normalizedOptions }
++}
++
++function parseExplorerState(
++  value: unknown,
++  controlOptions: Map<string, Set<string>>
++): ExplorerState | null {
++  if (!isRecord(value) || !hasOnly(value, ['when', 'status', 'metrics', 'bars', 'note', 'math'])) return null
++  const rawWhen = value.when
++  if (!isRecord(rawWhen)) return null
++  const when: Record<string, string> = {}
++  for (const [rawCtrlId, rawOptId] of Object.entries(rawWhen)) {
++    const ctrlId = normalizeId(rawCtrlId)
++    const optId = normalizeId(rawOptId)
++    const allowed = ctrlId ? controlOptions.get(ctrlId) : undefined
++    if (!ctrlId || !optId || !allowed || !allowed.has(optId)) return null
++    when[ctrlId] = optId
++  }
++
++  let status: ExplorerState['status']
++  if (!isEmptyOptional(value.status)) {
++    if (!isRecord(value.status) || !hasOnly(value.status, ['label', 'tone']) || !isText(value.status.label, 64)) {
++      return null
++    }
++    if (value.status.tone !== undefined && value.status.tone !== null && !isTone(value.status.tone)) return null
++    status = {
++      label: value.status.label,
++      ...(isTone(value.status.tone) ? { tone: value.status.tone } : {}),
++    }
++  }
++
++  let metrics: ExplorerState['metrics']
++  if (!isEmptyOptional(value.metrics)) {
++    if (!Array.isArray(value.metrics) || value.metrics.length > 6) return null
++    metrics = []
++    for (const metric of value.metrics) {
++      if (!isRecord(metric) || !hasOnly(metric, ['label', 'value', 'tone']) ||
++        !isText(metric.label, 80) || !isText(metric.value, 80)) return null
++      if (metric.tone !== undefined && metric.tone !== null && !isTone(metric.tone)) return null
++      metrics.push({
++        label: metric.label,
++        value: metric.value,
++        ...(isTone(metric.tone) ? { tone: metric.tone } : {}),
++      })
++    }
++  }
++
++  let bars: ExplorerBar[] | undefined
++  if (!isEmptyOptional(value.bars)) {
++    if (!Array.isArray(value.bars) || value.bars.length > 6) return null
++    bars = []
++    for (const bar of value.bars) {
++      if (!isRecord(bar) || !hasOnly(bar, ['label', 'value', 'max', 'display', 'tone']) ||
++        !isText(bar.label, 80)) return null
++      if (typeof bar.value !== 'number' || !Number.isFinite(bar.value) || bar.value < 0) return null
++      if (typeof bar.max !== 'number' || !Number.isFinite(bar.max) || bar.max <= 0) return null
++      if (!isEmptyOptional(bar.display) && !isText(bar.display, 60)) return null
++      if (bar.tone !== undefined && bar.tone !== null && !isTone(bar.tone)) return null
++      bars.push({
++        label: bar.label,
++        value: bar.value,
++        max: Math.max(bar.max, bar.value),
++        ...(isText(bar.display, 60) ? { display: bar.display } : {}),
++        ...(isTone(bar.tone) ? { tone: bar.tone } : {}),
++      })
++    }
++  }
++
++  const note = isEmptyOptional(value.note) ? undefined : (isText(value.note, 600) ? value.note : null)
++  if (note === null) return null
++
++  const math = normalizeMathList(value.math, 4, 600)
++  if (math === null) return null
++
++  if (!status && !metrics && !bars && !note && !math) return null
++  return {
++    when,
++    ...(status ? { status } : {}),
++    ...(metrics ? { metrics } : {}),
++    ...(bars ? { bars } : {}),
++    ...(note ? { note } : {}),
++    ...(math ? { math } : {}),
++  }
++}
++
++/** 按当前控件组合匹配最具体的状态（精确匹配键越多优先级越高），兜底返回首个状态。 */
++export function resolveExplorerState(
++  card: ExplorerCard,
++  selection: Record<string, string>
++): ExplorerState {
++  let best: ExplorerState | undefined
++  let bestScore = -1
++  for (const state of card.states) {
++    const entries = Object.entries(state.when)
++    const matched = entries.every(([ctrlId, optId]) => selection[ctrlId] === optId)
++    if (matched && entries.length > bestScore) {
++      best = state
++      bestScore = entries.length
++    }
++  }
++  return best ?? card.states[0]
++}
++
++function parseExplanationItem(value: unknown): ExplanationItem | null {
++  if (!isRecord(value) || !hasOnly(value, ['label', 'note', 'math']) || !isText(value.label, 120)) return null
++  const note = isEmptyOptional(value.note) ? undefined : (isText(value.note, 600) ? value.note : null)
++  if (note === null) return null
++  const math = normalizeMathList(value.math, 2, 600)
++  if (math === null) return null
++  return {
++    label: value.label,
++    ...(note ? { note } : {}),
++    ...(math ? { math } : {}),
++  }
 +}
 +
 +export function parseVisualCard(raw: string): VisualCardResult {
 +  if (new TextEncoder().encode(raw).length > 8192) return { ok: false, reason: 'too_large' }
-+  let value: unknown
-+  try {
-+    value = JSON.parse(raw)
-+  } catch {
-+    // Only close one missing final array. Never alter strings or interior tokens.
-+    const tail = raw.trimEnd()
-+    if (!tail.endsWith(']}') || new TextEncoder().encode(tail).length >= 8192)
-+      return { ok: false, reason: 'invalid_json' }
-+    try {
-+      value = JSON.parse(tail.slice(0, -1) + ']}')
-+    } catch {
-+      return { ok: false, reason: 'invalid_json' }
-+    }
-+  }
++  const parsed = parseVisualJson(raw)
++  if (!parsed.ok) return { ok: false, reason: 'invalid_json' }
++  const value = parsed.value
 +
 +  if (!isRecord(value)) return { ok: false, reason: 'invalid_schema' }
-+  if (value.v !== 1) return { ok: false, reason: 'unsupported_version' }
-+  const { id, kind, title } = value
-+  if (!isId(id) || !isText(title, 80)) return { ok: false, reason: 'invalid_schema' }
++  if (value.v !== undefined && value.v !== 1) return { ok: false, reason: 'unsupported_version' }
++  const id = normalizeId(value.id)
++  const { kind, title } = value
++  if (!id || !isText(title, 120)) return { ok: false, reason: 'invalid_schema' }
++
 +  if (kind === 'comparison') {
 +    const { layout, items } = value
++    const normalizedLayout = layout === undefined ? 'rows' : layout
 +    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'layout', 'items']) ||
-+      (layout !== 'rows' && layout !== 'grid') ||
-+      !Array.isArray(items) || items.length < 2 || items.length > 4 ||
-+      !items.every((item) => isExplanationItem(item) && (item.note !== undefined || item.math !== undefined))) return { ok: false, reason: 'invalid_schema' }
-+    return { ok: true, card: { v: 1, id, kind, title, layout, items } }
++      (normalizedLayout !== 'rows' && normalizedLayout !== 'grid') ||
++      !Array.isArray(items) || items.length < 2 || items.length > 6) return { ok: false, reason: 'invalid_schema' }
++    const parsedItems: ExplanationItem[] = []
++    for (const rawItem of items) {
++      const item = parseExplanationItem(rawItem)
++      if (!item || (item.note === undefined && item.math === undefined)) return { ok: false, reason: 'invalid_schema' }
++      parsedItems.push(item)
++    }
++    return { ok: true, card: { v: 1, id, kind, title, layout: normalizedLayout, items: parsedItems } }
 +  }
 +
 +  if (kind === 'flow') {
 +    const { stages } = value
 +    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'stages']) ||
-+      !Array.isArray(stages) || stages.length < 2 || stages.length > 10 ||
-+      !stages.every((stage) => Array.isArray(stage) && stage.length >= 1 && stage.length <= 3 &&
-+        stage.every(isExplanationItem))) return { ok: false, reason: 'invalid_schema' }
-+    if (stages[0].length !== 1 || stages.some((stage, i) => stage.length > 1 && stages[i - 1].length !== 1)) {
++      !Array.isArray(stages) || stages.length < 2 || stages.length > 10) return { ok: false, reason: 'invalid_schema' }
++    const parsedStages: ExplanationItem[][] = []
++    for (const rawStage of stages) {
++      if (!Array.isArray(rawStage) || rawStage.length < 1 || rawStage.length > 4) {
++        return { ok: false, reason: 'invalid_schema' }
++      }
++      const parsedStage: ExplanationItem[] = []
++      for (const rawItem of rawStage) {
++        const item = parseExplanationItem(rawItem)
++        if (!item) return { ok: false, reason: 'invalid_schema' }
++        parsedStage.push(item)
++      }
++      parsedStages.push(parsedStage)
++    }
++    if (parsedStages[0].length !== 1 || parsedStages.some((stage, i) => stage.length > 1 && parsedStages[i - 1].length !== 1)) {
 +      return { ok: false, reason: 'invalid_schema' }
 +    }
-+    return { ok: true, card: { v: 1, id, kind, title, stages } }
++    return { ok: true, card: { v: 1, id, kind, title, stages: parsedStages } }
 +  }
 +
-+  const { defaultId, options } = value
-+  if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'defaultId', 'options']) ||
-+    kind !== 'matrix' || !isId(defaultId) ||
-+    !Array.isArray(options) || options.length < 1 || options.length > 4 ||
-+    !options.every(isMatrixOption)) return { ok: false, reason: 'invalid_schema' }
++  if (kind === 'explorer') {
++    const { controls, states } = value
++    if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'controls', 'states']) ||
++      !Array.isArray(controls) || controls.length < 1 || controls.length > 3) return { ok: false, reason: 'invalid_schema' }
++    const parsedControls: ExplorerControl[] = []
++    const controlOptions = new Map<string, Set<string>>()
++    for (const rawControl of controls) {
++      const control = parseExplorerControl(rawControl)
++      if (!control || controlOptions.has(control.id)) return { ok: false, reason: 'invalid_schema' }
++      controlOptions.set(control.id, new Set(control.options.map((opt) => opt.id)))
++      parsedControls.push(control)
++    }
++    if (!Array.isArray(states) || states.length < 2 || states.length > 27) {
++      return { ok: false, reason: 'invalid_schema' }
++    }
++    const parsedStates: ExplorerState[] = []
++    for (const rawState of states) {
++      const state = parseExplorerState(rawState, controlOptions)
++      if (!state) return { ok: false, reason: 'invalid_schema' }
++      parsedStates.push(state)
++    }
++    return { ok: true, card: { v: 1, id, kind, title, controls: parsedControls, states: parsedStates } }
++  }
 +
-+  const optionIds = new Set(options.map((option) => option.id))
-+  const rows = options[0].rows.length
-+  const columns = options[0].rows[0].length
-+  if (optionIds.size !== options.length || !optionIds.has(defaultId) ||
-+    options.some((option) => option.rows.length !== rows || option.rows[0].length !== columns)) {
++  const { defaultId: rawDefaultId, options } = value
++  const defaultId = normalizeId(rawDefaultId)
++  if (!hasOnly(value, ['v', 'id', 'kind', 'title', 'defaultId', 'options']) ||
++    kind !== 'matrix' || !defaultId ||
++    !Array.isArray(options) || options.length < 1 || options.length > 4) return { ok: false, reason: 'invalid_schema' }
++
++  const parsedOptions: MatrixOption[] = []
++  const optionIds = new Set<string>()
++  for (const rawOpt of options) {
++    const opt = parseMatrixOption(rawOpt)
++    if (!opt || optionIds.has(opt.id)) return { ok: false, reason: 'invalid_schema' }
++    optionIds.add(opt.id)
++    parsedOptions.push(opt)
++  }
++  const rows = parsedOptions[0].rows.length
++  const columns = parsedOptions[0].rows[0].length
++  if (!optionIds.has(defaultId) ||
++    parsedOptions.some((option) => option.rows.length !== rows || option.rows[0].length !== columns)) {
 +    return { ok: false, reason: 'invalid_schema' }
 +  }
 +
-+  return { ok: true, card: { v: 1, id, kind, title, defaultId, options } }
++  return { ok: true, card: { v: 1, id, kind, title, defaultId, options: parsedOptions } }
 +}
 +
 +export const VISUAL_CARD_PROMPT = [
-+  '【段落内的结构化讲解】按信息关系选最能承载结论的结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix。',
-+  '把第一张主图放在开头或一句结论之后。其他图紧跟相应部分。需要选路径时用 flow，需要同时看差异时用 comparison。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
++  '【段落内的结构化讲解】按信息关系选最能承载结论的结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix；需要切换 1–3 组离散条件/阶段并联动更新读数、比例条、状态与机理解释（如生物条件实验、经济量价盈亏、周期步进、约束核对）用 explorer。',
++  '把第一张主图放在开头或一句结论之后。其他图紧跟相应部分。需要选路径时用 flow，需要同时看差异时用 comparison，需要“改条件看结果”时优先用 explorer（免手写 JS）。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
 +  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
++  'explorer 示例：{"v":1,"id":"resp-exp","kind":"explorer","title":"不同供氧下的 ATP 产出","controls":[{"id":"o2","label":"氧气","defaultId":"norm","options":[{"id":"norm","label":"有氧"},{"id":"none","label":"无氧"}]}],"states":[{"when":{"o2":"norm"},"status":{"label":"完整氧化","tone":"success"},"metrics":[{"label":"净 ATP","value":"30–32"}],"bars":[{"label":"糖酵解","value":2,"max":32,"display":"2"},{"label":"氧化磷酸化","value":28,"max":32,"display":"28","tone":"success"}],"note":"丙酮酸进入线粒体完成三羧酸循环与电子传递。"},{"when":{"o2":"none"},"status":{"label":"仅糖酵解","tone":"warning"},"metrics":[{"label":"净 ATP","value":"2"}],"bars":[{"label":"糖酵解","value":2,"max":32,"display":"2","tone":"warning"},{"label":"氧化磷酸化","value":0,"max":32,"display":"0","tone":"muted"}],"note":"电子传递受阻，细胞转入发酵再生 NAD⁺。"}]}。controls 1–3 组，每组 2–5 档；states 2–27 条，`when` 可省略无关控件作为通配（最具体匹配生效）；tone 可取 primary/success/warning/danger/muted；status/metrics/bars/math/note 均可选，至少有一项。',
 +  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
-+  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，禁止相邻两层都是多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
++  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，**首层必须恰好为 1 项，且严禁相邻两层都是多项**（若有多路入口或两段并行分支，先放 1 个总起/汇合单项层过渡）。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
 +  'flow 顶层只接收 v、id、kind、title、stages。不要添加 last、edges 或任何扩展键，也不要给选填字段填 null。分支结束后，先用一层单项写清交接或结果，再画下一个分支。一个节点足以说明的环节用单项。flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
 +  'matrix 示例：{"v":1,"id":"matrix-1","kind":"matrix","title":"观察矩阵","defaultId":"a","options":[{"id":"a","label":"第一档","rows":[["1","0"],["0","1"]],"diagonalBlocks":[1,1],"metrics":[{"label":"块数","value":"2"}],"note":"每个块都是 1 阶。"}]}。每块 1–4 档，同尺寸、最大 6×6。defaultId 指向已有档位。diagonalBlocks、metrics、note 均可省略；diagonalBlocks 只用于方阵，正整数之和等于矩阵阶数。逐格核对卡片与正文的公式、含义和数值。',
 +].join('\n')

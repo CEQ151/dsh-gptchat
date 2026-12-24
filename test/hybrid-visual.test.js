@@ -162,3 +162,113 @@ test('仅为已完成的空标题本地会话补题', ready, async () => {
   s.messages[1].status='pending'
   assert.equal(withLocalTitle(s),s)
 })
+
+test('R2 explorer 声明式交互卡支持多控件通配匹配、严格校验与摘要投影', ready, async () => {
+  const { parseVisualCard, resolveExplorerState } = await load('services/markdown/visualCard.ts')
+  const { summarizeVisualCards } = await load('services/markdown/parse.ts')
+  const { hasAutonomousVisualSpec, VISUAL_SPEC_START, VISUAL_SPEC_END } = await load('services/chat/progressiveVisual.ts')
+
+  const validCard = {
+    v: 1,
+    id: 'resp-exp',
+    kind: 'explorer',
+    title: '细胞呼吸条件实验',
+    controls: [
+      { id: 'o2', label: '氧气', defaultId: 'norm', options: [{ id: 'norm', label: '有氧' }, { id: 'none', label: '无氧' }] },
+      { id: 'inh', label: '抑制剂', defaultId: 'off', options: [{ id: 'off', label: '无' }, { id: 'oligo', label: '寡霉素' }] },
+    ],
+    states: [
+      {
+        when: { o2: 'norm', inh: 'off' },
+        status: { label: '完整氧化', tone: 'success' },
+        metrics: [{ label: '净 ATP', value: '30–32', tone: 'success' }],
+        bars: [{ label: '氧化磷酸化', value: 28, max: 32, display: '28', tone: 'success' }],
+        note: '电子传递链与 ATP 合酶正常运转。',
+      },
+      {
+        when: { o2: 'none' },
+        status: { label: '无氧发酵', tone: 'warning' },
+        metrics: [{ label: '净 ATP', value: '2', tone: 'warning' }],
+        bars: [{ label: '氧化磷酸化', value: 0, max: 32, display: '0', tone: 'muted' }],
+        note: '缺氧时电子传递停止，无论是否加寡霉素均只剩糖酵解。',
+      },
+      {
+        when: { o2: 'norm', inh: 'oligo' },
+        status: { label: '合酶受阻', tone: 'danger' },
+        metrics: [{ label: '净 ATP', value: '2', tone: 'danger' }],
+        note: '寡霉素阻断质子回流通道。',
+      },
+    ],
+  }
+
+  const parsed = parseVisualCard(JSON.stringify(validCard))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.card.kind, 'explorer')
+  assert.equal(resolveExplorerState(parsed.card, { o2: 'norm', inh: 'off' }).status.label, '完整氧化')
+  assert.equal(resolveExplorerState(parsed.card, { o2: 'none', inh: 'oligo' }).status.label, '无氧发酵')
+  assert.equal(resolveExplorerState(parsed.card, { o2: 'norm', inh: 'oligo' }).status.label, '合酶受阻')
+
+  const md = '前文\n\n```dsh-visual\n' + JSON.stringify(validCard) + '\n```\n\n后文'
+  const summary = summarizeVisualCards(md)
+  assert.ok(summary.includes('细胞呼吸条件实验'))
+  assert.ok(summary.includes('净 ATP: 30–32'))
+  assert.ok(!summary.includes('"controls"'))
+
+  // 非法引用、非法 tone、越界 bar 应被拦截
+  for (const bad of [
+    { ...validCard, states: [{ when: { o2: 'unknown' }, note: '错' }, validCard.states[0]] },
+    { ...validCard, states: [{ when: { o2: 'norm' }, status: { label: 'x', tone: 'neon' } }, validCard.states[1]] },
+    { ...validCard, states: [{ when: { o2: 'norm' }, bars: [{ label: 'x', value: 1, max: 0 }] }, validCard.states[1]] },
+    { ...validCard, controls: [{ ...validCard.controls[0], defaultId: 'missing' }] },
+  ]) {
+    assert.equal(parseVisualCard(JSON.stringify(bad)).reason, 'invalid_schema')
+  }
+
+  assert.equal(hasAutonomousVisualSpec(`正文\n${VISUAL_SPEC_START}{}${VISUAL_SPEC_END}`), true)
+  assert.equal(hasAutonomousVisualSpec('普通正文，没有交接块'), false)
+})
+
+test('parseVisualCard 容错修复大模型常见笔误，同时守住安全拦截', ready, async () => {
+  const { parseVisualCard } = await load('services/markdown/visualCard.ts')
+
+  // 1. JSON 内 LaTeX 单反斜杠（\theta / \mathcal / \frac / \in）与尾随逗号
+  const latexRaw = '{"v":1,"id":"Paper_Flow_1","kind":"flow","title":"论文框架","stages":[[{"label":"输入","math":["$\\theta_{in} \\in \\mathcal{Z}$"],"note":""},],[{"label":"分支 A","math":"\\frac{a}{b}","note":null},{"label":"分支 B","note":"说明","math":[]}]]}'
+  const latexParsed = parseVisualCard(latexRaw)
+  assert.equal(latexParsed.ok, true, JSON.stringify(latexParsed))
+  assert.equal(latexParsed.card.id, 'paper-flow-1')
+  assert.equal(latexParsed.card.stages[0][0].math[0], '\\theta_{in} \\in \\mathcal{Z}')
+  assert.equal(latexParsed.card.stages[0][0].note, undefined)
+  assert.equal(latexParsed.card.stages[1][0].math[0], '\\frac{a}{b}')
+  assert.equal(latexParsed.card.stages[1][1].math, undefined)
+
+  // 2. 缺省 v 默认按 v=1，comparison 缺省 layout 默认为 rows 且允许 5 项
+  const noVersionComp = JSON.stringify({
+    id: 'Comp_5',
+    kind: 'comparison',
+    title: '五项对照',
+    items: [1, 2, 3, 4, 5].map((i) => ({ label: `项 ${i}`, note: `说明 ${i}` })),
+  })
+  const compParsed = parseVisualCard(noVersionComp)
+  assert.equal(compParsed.ok, true)
+  assert.equal(compParsed.card.layout, 'rows')
+  assert.equal(compParsed.card.items.length, 5)
+
+  // 3. explorer 的 bar.value > bar.max 自动向上夹紧 max，且空 metrics/bars 忽略
+  const expCard = parseVisualCard(JSON.stringify({
+    id: 'Exp_Clamp',
+    kind: 'explorer',
+    title: '数值夹紧测试',
+    controls: [{ id: 'Mode_1', label: '模式', defaultId: 'A', options: [{ id: 'A', label: '甲' }, { id: 'B', label: '乙' }] }],
+    states: [
+      { when: { Mode_1: 'A' }, metrics: [], bars: [{ label: '指标', value: 120, max: 100 }], note: '正常' },
+      { when: { Mode_1: 'B' }, note: '对照', math: '$x = 1$' },
+    ],
+  }))
+  assert.equal(expCard.ok, true)
+  assert.equal(expCard.card.states[0].bars[0].max, 120)
+  assert.equal(expCard.card.states[1].math[0], 'x = 1')
+
+  // 4. 安全底线：禁止未知键（如 html / script）与不支持版本
+  assert.equal(parseVisualCard('{"v":1,"id":"xss","kind":"comparison","title":"t","layout":"rows","items":[{"label":"a","note":"b","html":"<script>"},{"label":"c","note":"d"}]}').reason, 'invalid_schema')
+  assert.equal(parseVisualCard('{"v":99,"id":"a","kind":"flow","title":"t","stages":[[{"label":"a"}],[{"label":"b"}]]}').reason, 'unsupported_version')
+})
