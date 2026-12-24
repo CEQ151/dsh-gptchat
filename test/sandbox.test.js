@@ -20,6 +20,7 @@ import {
   resetSandboxWorkspace,
   sanitizeSandboxFilename,
   syncSandboxFile,
+  windowsBootstrap,
 } from '../src/sandbox.js'
 
 let home = process.env.DSH_GPTCHAT_TEST_HOME
@@ -147,6 +148,16 @@ test('会话沙盒工作区支持安全文件名、附件同步、列举与重�
   assert.equal(opened.ok, true)
   assert.ok(launched.args[0].includes('workspaces'))
   assert.equal(opened.path, launched.args[0])
+})
+
+test('windowsBootstrap 为单行无双引号脚本且注入 INPUT_DIR/OUTPUT_DIR', () => {
+  assert.equal(windowsBootstrap.includes('\n'), false)
+  assert.equal(windowsBootstrap.includes('"'), false)
+  assert.match(windowsBootstrap, /SANDBOX_INPUT_DIR/u)
+  assert.match(windowsBootstrap, /SANDBOX_OUTPUT_DIR/u)
+  assert.match(windowsBootstrap, /INPUT_DIR/u)
+  assert.match(windowsBootstrap, /OUTPUT_DIR/u)
+  assert.match(windowsBootstrap, /__main__/u)
 })
 
 test('受管环境在系统沙箱内执行精确数学与科学库计算', native, async () => {

@@ -80,11 +80,61 @@ export function parseMacSystemProxy(stdout) {
   )
 }
 
+/** 解析 Windows `reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"` 输出。 */
+export function parseWindowsSystemProxy(stdout) {
+  const text = String(stdout ?? '')
+  const enabledMatch = text.match(/\bProxyEnable\s+REG_DWORD\s+(0x[0-9a-f]+|\d+)/iu)
+  if (!enabledMatch || Number.parseInt(enabledMatch[1], 0) !== 1) return ''
+  const serverMatch = text.match(/\bProxyServer\s+REG_(?:SZ|EXPAND_SZ)\s+([^\r\n]+)/iu)
+  const raw = serverMatch?.[1]?.trim() ?? ''
+  if (!raw) return ''
+  const formatCandidate = (value, defaultScheme = 'http') => {
+    const trimmed = String(value ?? '').trim()
+    if (!trimmed) return ''
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed) ? trimmed : `${defaultScheme}://${trimmed}`
+    try {
+      return normalizeProxyUrl(withScheme)
+    } catch {
+      return ''
+    }
+  }
+  if (!raw.includes('=')) {
+    return formatCandidate(raw, 'http')
+  }
+  const byProto = new Map()
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx <= 0) continue
+    const key = part.slice(0, idx).trim().toLowerCase()
+    const val = part.slice(idx + 1).trim()
+    if (key && val) byProto.set(key, val)
+  }
+  return (
+    formatCandidate(byProto.get('https'), 'http') ||
+    formatCandidate(byProto.get('http'), 'http') ||
+    formatCandidate(byProto.get('socks'), 'socks5h') ||
+    ''
+  )
+}
+
 async function detectOsSystemProxy() {
   if (process.platform === 'darwin') {
     try {
       const { stdout } = await exec('/usr/sbin/scutil', ['--proxy'], { timeout: 1500 })
       return parseMacSystemProxy(stdout)
+    } catch {
+      return ''
+    }
+  }
+  if (process.platform === 'win32') {
+    try {
+      const regExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
+      const { stdout } = await exec(
+        regExe,
+        ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+        { timeout: 1500, windowsHide: true }
+      )
+      return parseWindowsSystemProxy(stdout)
     } catch {
       return ''
     }
@@ -96,7 +146,7 @@ async function detectOsSystemProxy() {
  * 按优先级解析当前生效的代理：
  * 1. 用户在插件设置里手动填写的代理；
  * 2. 进程环境变量（HTTPS_PROXY / HTTP_PROXY / ALL_PROXY）；
- * 3. macOS 系统网络代理（桌面 App 常见场景）。
+ * 3. 系统网络代理（macOS scutil / Windows 注册表 Internet Settings）。
  */
 export async function resolveEffectiveProxy(home, { detectOs = true } = {}) {
   const saved = home ? await readNetworkConfig(home) : { proxy: '' }

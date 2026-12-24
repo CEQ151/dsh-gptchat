@@ -6,6 +6,7 @@ import test from 'node:test'
 import {
   normalizeProxyUrl,
   parseMacSystemProxy,
+  parseWindowsSystemProxy,
   readNetworkConfig,
   resolveEffectiveProxy,
   saveNetworkConfig,
@@ -44,6 +45,36 @@ test('parseMacSystemProxy 正确解析 macOS scutil --proxy 输出', () => {
     SOCKSEnable : 0
   }`
   assert.equal(parseMacSystemProxy(disabled), '')
+})
+
+test('parseWindowsSystemProxy 正确解析 Windows 注册表代理输出', () => {
+  const simple = `
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    127.0.0.1:7897
+`
+  assert.equal(parseWindowsSystemProxy(simple), 'http://127.0.0.1:7897')
+
+  const perProto = `
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892
+`
+  assert.equal(parseWindowsSystemProxy(perProto), 'http://127.0.0.1:7891')
+
+  const socksOnly = `
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    socks=127.0.0.1:1080
+`
+  assert.equal(parseWindowsSystemProxy(socksOnly), 'socks5h://127.0.0.1:1080')
+
+  const disabled = `
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x0
+    ProxyServer    REG_SZ    127.0.0.1:7897
+`
+  assert.equal(parseWindowsSystemProxy(disabled), '')
 })
 
 test('网络代理配置可持久化保存并优先于环境变量生效', async (context) => {

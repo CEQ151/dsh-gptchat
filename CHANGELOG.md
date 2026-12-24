@@ -2,6 +2,17 @@
 
 All notable changes to **GPTChat (`dsh-gptchat`)** are documented in this file.
 
+## v3.0.1 - 2026-12-25
+
+> Windows 沙盒与跨平台稳定性补丁版：修复 Windows 端产物目录变量注入、补齐 Windows 系统代理自动探测，并修正新手引导与代理设置弹窗按钮样式及 TypeScript 类型检查。
+
+### ✨ 改进
+- **Windows 系统代理自动探测**：无手动代理与环境变量时自动读取 Windows 注册表 `Internet Settings` 系统代理（支持全局 `host:port` 与分协议 `http=/https=/socks=` 格式），与 macOS 体验对齐
+
+### 🐛 修复
+- **Windows Python 沙盒**：修复 Windows AppContainer 执行分支未注入 `INPUT_DIR` / `OUTPUT_DIR` 全局变量导致保存产物报 `NameError` 的问题
+- **前端按钮类型与样式**：修正 `OnboardingModal` 与 `SettingsDialog` 中无效的 `Button` `variant` 属性，修复按钮样式并恢复 `tsc` 零报错通过
+
 ## v3.0.0 - 2026-12-25
 
 > 升级为「轻量 Chat Agent 沙盒 + Intelligent UI 跨学科交互视图」大版本：原生支持会话级文件处理（PDF / Word / Excel / PPT / 统计图）、网页与论文 PDF 直读、通用声明式交互卡 `explorer`、ChatGPT 级阅读排版与零代理新手引导。

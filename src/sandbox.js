@@ -58,6 +58,8 @@ if os.environ.get('SANDBOX_OUTPUT_DIR'):
 exec(compile(source, '<sandbox>', 'exec'), ns)
 `
 
+export const windowsBootstrap = "import os, pathlib, sys; ns = {'__name__': '__main__', **({'INPUT_DIR': os.environ['SANDBOX_INPUT_DIR']} if os.environ.get('SANDBOX_INPUT_DIR') else {}), **({'OUTPUT_DIR': os.environ['SANDBOX_OUTPUT_DIR']} if os.environ.get('SANDBOX_OUTPUT_DIR') else {})}; exec(compile(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'), '<sandbox>', 'exec'), ns)"
+
 const failed = (stderr) => ({
   ok: false, stdout: '', stderr, exitCode: -1, durationMs: 0,
   timedOut: false, truncated: false, sandboxed: false, artifacts: [],
@@ -476,7 +478,7 @@ export async function executePython({
 
     const script = path.join(workDir, '.dsh_script.py')
     await writeFile(script, code, { mode: 0o600 })
-    const args = windows ? [script] : ['-c', bootstrap, script, String(cpu)]
+    const args = windows ? ['-c', windowsBootstrap, script] : ['-c', bootstrap, script, String(cpu)]
     const launch = await isolatedPython(runtime, workDir, args, { readOnlyDirs, writableDirs, extraEnv, policyDir })
     if (signal?.aborted) return failed('执行已取消')
     const result = await runIsolated(launch, timeout, signal, maxOutputBytes)

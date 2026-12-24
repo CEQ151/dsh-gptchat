@@ -7322,7 +7322,7 @@ index 0000000..f9e3421
 +}
 diff --git a/src/components/onboarding/OnboardingModal.tsx b/src/components/onboarding/OnboardingModal.tsx
 new file mode 100644
-index 0000000..6e62177
+index 0000000..4d5e098
 --- /dev/null
 +++ b/src/components/onboarding/OnboardingModal.tsx
 @@ -0,0 +1,140 @@
@@ -7428,7 +7428,7 @@ index 0000000..6e62177
 +          </div>
 +          <div className="ds-onboarding-actions">
 +            {isFirst ? (
-+              <Button variant="text" size="m" onClick={() => closeOnboarding(true)}>
++              <Button variant="outlined" size="m" onClick={() => closeOnboarding(true)}>
 +                跳过
 +              </Button>
 +            ) : (
@@ -7437,11 +7437,11 @@ index 0000000..6e62177
 +              </Button>
 +            )}
 +            {isLast ? (
-+              <Button variant="filled" size="m" onClick={() => closeOnboarding(true)}>
++              <Button variant="primary" size="m" onClick={() => closeOnboarding(true)}>
 +                开始使用
 +              </Button>
 +            ) : (
-+              <Button variant="filled" size="m" onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>
++              <Button variant="primary" size="m" onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>
 +                下一步
 +              </Button>
 +            )}
@@ -8209,7 +8209,7 @@ index 0ca43d6..e09decf 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..b28e3fc 100644
+index 8032733..84e1315 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,16 @@
@@ -9040,14 +9040,14 @@ index 8032733..b28e3fc 100644
 +          footer={
 +            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
 +              {info?.proxy ? (
-+                <Button variant="text" size="m" disabled={saving} onClick={() => void handleSave('')}>
++                <Button variant="dangerOutlined" size="m" disabled={saving} onClick={() => void handleSave('')}>
 +                  清空
 +                </Button>
 +              ) : null}
 +              <Button variant="outlined" size="m" disabled={saving} onClick={() => setOpen(false)}>
 +                取消
 +              </Button>
-+              <Button variant="filled" size="m" disabled={saving} onClick={() => void handleSave(draft)}>
++              <Button variant="primary" size="m" disabled={saving} onClick={() => void handleSave(draft)}>
 +                {saving ? '保存中...' : '保存'}
 +              </Button>
 +            </div>
