@@ -223,7 +223,7 @@ npm run build:webview
 
 ## 原生图文卡片
 
-当前 `dsh-visual` 围栏接受一份 v1 JSON 对象，必需 `v`、`id`、`kind`、`title` 和对应类型字段。每卡最多 8,192 个 UTF-8 字节，单答最多 4 张原生卡。闭合后解析，重复 ID、超限或结构错误时局部降级。精确字段校验见上游补丁的 `src/services/markdown/visualCard.ts` 和 `parse.ts`，行为示例见 [hybrid-visual.test.js](../test/hybrid-visual.test.js)。
+当前 `dsh-visual` 围栏接受一份 v1 JSON 对象，必需 `v`、`id`、`kind`、`title` 和对应类型字段。每卡最多 8,192 个 UTF-8 字节，每条回答不限制原生卡片数量，跨段检查 ID 唯一性。闭合后解析，重复 ID、超限或结构错误时局部降级。精确字段校验见上游补丁的 `src/services/markdown/visualCard.ts` 和 `parse.ts`，行为示例见 [hybrid-visual.test.js](../test/hybrid-visual.test.js)。
 
 - `matrix` 通过 `defaultId` 指向 `options` 中的默认项，切换选项可同步更新矩阵、分块、读数和说明。
 - `comparison` 接受 2–4 个 `items`，每项包含标签以及说明或公式。它展示静态对照。

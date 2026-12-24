@@ -283,7 +283,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 | 工具轮上限 | `MAX_TOOL_ROUNDS = 100` | `services/chat/pythonSandbox.ts:9` |
 | 分段出图预算 | 8192 tokens、总超时 120 s、空闲 45 s、最多 4 项、每项 32768 字节 | `services/chat/progressiveVisual.ts:86–90` |
 | 分段出图的思考 | 默认关闭。请求构造函数默认 `effort = 'off'`，store 的三处调用也都传 `off` | `services/chat/progressiveVisual.ts:472`、`services/chat/store.ts:2032,2048,2394` |
-| 原生图文卡片 | 每答最多 4 张，每张 8192 UTF-8 字节 | `services/markdown/visualCard.ts:2,100` |
+| 原生图文卡片 | 基线每答最多 4 张（后续已取消数量限制），每张 8192 UTF-8 字节 | `services/markdown/visualCard.ts:2,100` |
 | Python 沙箱 | 默认 8 s、上限 15 s、代码 64 KiB、输出 16 KiB | `src/sandbox.js:8–12` |
 | 正文请求的输出上限 | 前端和宿主都不设 `max_tokens`。上游在缺省时采用的上限没有核实，官方公布的最大输出是 384K | `services/api/types.ts:210`（可选字段）、`services/chat/store.ts`（未设置）、`src/webview.js`（原样转发） |
 | 当前模型版本 | `deepseek-flash` 是 DeepSeek-V4.1-Flash-1017，`deepseek-v4-pro` 是 DeepSeek-V4-Pro-0813 | [官方定价页](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)，2026-12-13 读取 |

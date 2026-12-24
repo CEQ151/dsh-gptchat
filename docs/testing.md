@@ -164,3 +164,7 @@ node scripts/evidence-batch.mjs aggregate <batch-dir>
 ```
 
 `check` 从样本目录重算 `results.csv` 并逐字段比对，同时核对评阅、事件与截图是否自洽，扫描凭据、登录地址和个人路径，校验批次内每个文件的摘要。任何一项不符都以非零退出码结束。虚构批必须加 `--allow-synthetic`，否则拒绝处理，避免样例被当成评测结果。工具只核对已经记录的证据，不替代评阅，也不判断是否达到放行线。
+
+## 长回答卡片回归
+
+运行 `node --test test/hybrid-visual.test.js`，检查 12 张唯一 ID 卡片全部解析，跨段重复 ID 和无效 JSON 各自降级，后续合法卡片仍可见。分段补图请求预算单独测试。

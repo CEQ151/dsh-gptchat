@@ -34,7 +34,7 @@ test('原位矩阵卡片等待关闭行，保留已交付结果并检查 GM 数�
   assert.ok(!projected.includes('dsh-visual'))
 })
 
-test('不执行未启用或嵌套的围栏，失败、过量及重复卡片局部降级', ready, async () => {
+test('不执行未启用或嵌套的围栏，失败及重复卡片局部降级', ready, async () => {
   const { nextVisualCardScope, toMdAst } = await load('services/markdown/parse.ts')
   const { parseVisualCard } = await load('services/markdown/visualCard.ts')
   const failure = replay(failureQuestion).chunks.join('')
@@ -49,10 +49,24 @@ test('不执行未启用或嵌套的围栏，失败、过量及重复卡片局�
   assert.equal(cards(toMdAst(valid, { ...astOptions, visualCardScope: previousSegment }))[0].reason, 'duplicate_id')
   const repeats = Array(5).fill(valid).join('\n\n')
   assert.deepEqual(cards(toMdAst(repeats, astOptions)).map((item) => item.ok || item.reason),
-    [true, 'duplicate_id', 'duplicate_id', 'duplicate_id', 'too_many'])
+    [true, 'duplicate_id', 'duplicate_id', 'duplicate_id', 'duplicate_id'])
   assert.equal(parseVisualCard('中'.repeat(3000)).reason, 'too_large')
   assert.equal(parseVisualCard('{"v":2}').reason, 'unsupported_version')
   assert.equal(parseVisualCard('{"v":1,"kind":"matrix","options":[]}').reason, 'invalid_schema')
+})
+
+test('长回答跨段保留所有合法卡片，错误只影响当前卡片', ready, async () => {
+  const { nextVisualCardScope, toMdAst } = await load('services/markdown/parse.ts')
+  const { VISUAL_CARD_PROMPT } = await load('services/markdown/visualCard.ts')
+  assert.doesNotMatch(VISUAL_CARD_PROMPT, /最多 4 块/)
+  const blocks = Array.from({ length: 12 }, (_, i) =>
+    replay(jordanQuestion).chunks[1].replaceAll('jordan-gm', 'case-' + i))
+  const ids = cards(toMdAst(blocks.join('\n\n'), astOptions)).map(r => r.card.id)
+  assert.deepEqual(ids, blocks.map((_, i) => 'case-' + i))
+  const scope = nextVisualCardScope(blocks.slice(0, 6).join('\n\n'))
+  const tail = [blocks[0], '```dsh-visual\n{\n```', ...blocks.slice(6)].join('\n\n')
+  assert.deepEqual(cards(toMdAst(tail, { ...astOptions, visualCardScope: scope }))
+    .map(r => r.ok ? r.card.id : r.reason), ['duplicate_id', 'invalid_json', ...ids.slice(6)])
 })
 
 test('无图与代码示例的明确请求维持普通 Markdown', ready, async () => {

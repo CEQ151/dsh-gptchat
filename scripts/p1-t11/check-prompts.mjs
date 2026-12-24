@@ -13,6 +13,7 @@ const extra = DIRECT_UI_PROMPT.slice(ui.GENERATIVE_UI_SYSTEM_PROMPT.length).trim
 assert.ok(extra.includes('dsui-root') && extra.includes('DSUI.readout'))
 assert.doesNotMatch(extra, /HTML|<script|<section/i)
 assert.match(extra, /直接写 JS/)
+assert.match(extra, /空间结构、物质流向用 svg.*连续调参或动态联动用 ui.*matrix 仅用于矩阵/)
 const defaults = { interactive: DIRECT_UI_PROMPT, visualPlanning: pv.PHASE1_PROGRESSIVE_PROMPT }
 const chat = (interactive, staged) => p.composeChatSystemPrompt('base', { interactive, staged, python: false, search: false }, defaults)
 const items = ['first', 'second'].map(id => ({ id, kind: 'ui', title: id, goal: 'demo' }))

@@ -11468,7 +11468,7 @@ index 39ac0fa..414c26f 100644
    const template = getTemplateText(reply)
 diff --git a/src/services/chat/directUiPrompt.ts b/src/services/chat/directUiPrompt.ts
 new file mode 100644
-index 0000000..32877c1
+index 0000000..675c8a2
 --- /dev/null
 +++ b/src/services/chat/directUiPrompt.ts
 @@ -0,0 +1,5 @@
@@ -11476,7 +11476,7 @@ index 0000000..32877c1
 +
 +// Ordinary replies only. Delivery and refinement retain their own defaults.
 +export const DIRECT_UI_PROMPT = GENERATIVE_UI_SYSTEM_PROMPT + '\n' +
-+  '自定义交互用 ui 围栏，直接写 JS。取 document.getElementById("dsui-root")，用同一状态更新按钮 aria-pressed、SVG 和读数。指定读数位置时用 DSUI.readout(独立子元素,[{value:"结果"}])，勿传整卡。'
++  '空间结构、物质流向用 svg；连续调参或动态联动用 ui；matrix 仅用于矩阵。自定义交互用 ui 围栏，直接写 JS。取 document.getElementById("dsui-root")，用同一状态更新按钮 aria-pressed、SVG 和读数。指定读数位置时用 DSUI.readout(独立子元素,[{value:"结果"}])，勿传整卡。'
 diff --git a/src/services/chat/drafts.ts b/src/services/chat/drafts.ts
 index 7fc1dba..ae6b518 100644
 --- a/src/services/chat/drafts.ts
@@ -22326,7 +22326,7 @@ index 0000000..283573d
 +  return out.join('\n')
 +}
 diff --git a/src/services/markdown/parse.ts b/src/services/markdown/parse.ts
-index 2c7cca2..397798f 100644
+index 2c7cca2..79986ee 100644
 --- a/src/services/markdown/parse.ts
 +++ b/src/services/markdown/parse.ts
 @@ -1,4 +1,4 @@
@@ -22340,7 +22340,7 @@ index 2c7cca2..397798f 100644
  import { math } from 'micromark-extension-llm-math'
  import type { Source } from '../chat/view.js'
 +import { normalizeDisplayMath } from './normalizeMath.js'
-+import { MAX_VISUAL_CARDS, parseVisualCard, VISUAL_CARD_LANG, type VisualCardResult } from './visualCard.js'
++import { parseVisualCard, VISUAL_CARD_LANG, type VisualCardResult } from './visualCard.js'
  
  /** 正文里的 [citation:N]，已换成对应来源 */
  export interface CitationNode extends MdAstNode {
@@ -22361,7 +22361,7 @@ index 2c7cca2..397798f 100644
 +  }
  }
  
-+export type VisualCardScope = { count: number; acceptedIds: readonly string[] }
++export type VisualCardScope = { acceptedIds: readonly string[] }
 +
  const text = (value: string): Text => ({ type: 'text', value })
  
@@ -22412,7 +22412,7 @@ index 2c7cca2..397798f 100644
        case 'link':
          return disableLink ? node.children : [node]
        case 'delete': {
-@@ -83,5 +117,108 @@ export function toMdAst(
+@@ -83,5 +117,102 @@ export function toMdAst(
      }
    }
    simplify(ast)
@@ -22445,17 +22445,13 @@ index 2c7cca2..397798f 100644
 +
 +function markVisualCards(ast: Root, source: string, streaming: boolean, scope?: VisualCardScope): void {
 +  const seenIds = new Set(scope?.acceptedIds)
-+  let count = scope?.count ?? 0
 +  for (const node of ast.children) {
 +    if (node.type !== 'code' || node.lang !== VISUAL_CARD_LANG ||
 +      !/^```dsh-visual[ \t]*\r?\n/.test(source.slice(node.position?.start.offset, node.position?.end.offset))) continue
 +
-+    count += 1
-+    let result: VisualCardResult = count > MAX_VISUAL_CARDS
-+      ? { ok: false, reason: 'too_many' }
-+      : closedFence(node, source, streaming)
-+        ? parseVisualCard(node.value)
-+        : { ok: false, reason: 'incomplete' }
++    let result: VisualCardResult = closedFence(node, source, streaming)
++      ? parseVisualCard(node.value)
++      : { ok: false, reason: 'incomplete' }
 +    if (result.ok) {
 +      if (seenIds.has(result.card.id)) result = { ok: false, reason: 'duplicate_id' }
 +      else seenIds.add(result.card.id)
@@ -22464,19 +22460,17 @@ index 2c7cca2..397798f 100644
 +  }
 +}
 +
-+/** A separately rendered Markdown segment still shares its message's card limit and IDs. */
++/** A separately rendered Markdown segment still shares its message's accepted IDs. */
 +export function nextVisualCardScope(source: string, scope?: VisualCardScope): VisualCardScope | undefined {
 +  if (!source.includes(VISUAL_CARD_LANG)) return scope
 +  const ast = toMdAst(source, { sources: undefined, disableLink: false, visualCards: true, visualCardScope: scope })
-+  let count = scope?.count ?? 0
 +  const acceptedIds = [...(scope?.acceptedIds ?? [])]
 +  for (const node of ast.children) {
 +    const visual = node.type === 'code' ? node.data?.visualCard : undefined
 +    if (!visual) continue
-+    count += 1
 +    if (visual.ok) acceptedIds.push(visual.card.id)
 +  }
-+  return { count, acceptedIds }
++  return { acceptedIds }
 +}
 +
 +export function hasInlineVisual(source: string): boolean {
@@ -22523,12 +22517,11 @@ index 2c7cca2..397798f 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..0174b1b
+index 0000000..5908e6e
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,157 @@
 +export const VISUAL_CARD_LANG = 'dsh-visual'
-+export const MAX_VISUAL_CARDS = 4
 +
 +type Metric = { label: string; value: string }
 +
@@ -22576,7 +22569,7 @@ index 0000000..0174b1b
 +export type VisualCard = MatrixCard | ComparisonCard | FlowCard
 +
 +export type VisualCardError = 'incomplete' | 'too_large' | 'invalid_json' |
-+  'invalid_schema' | 'unsupported_version' | 'duplicate_id' | 'too_many'
++  'invalid_schema' | 'unsupported_version' | 'duplicate_id'
 +
 +export type VisualCardResult =
 +  | { ok: true; card: VisualCard }
@@ -22679,7 +22672,7 @@ index 0000000..0174b1b
 +export const VISUAL_CARD_PROMPT = [
 +  '【段落内的结构化讲解】按信息关系选最能承载结论的结构：数学步骤、条件分支或合流用 flow；需要逐格查询的多字段用 Markdown 表格；需要同时看清的 2–4 个短案例或成组公式用 comparison；需要切换有限档位看矩阵变化用 matrix。',
 +  '把第一张主图放在开头或一句结论之后。其他图紧跟相应部分。需要选路径时用 flow，需要同时看差异时用 comparison。纯文字、只给代码或明确不要图时不用 dsh-visual。正文仍应交代关键结论，使单块失败时读者可以继续。',
-+  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复最多 4 块，所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
++  '把卡片放在不缩进的三反引号围栏内（语言 dsh-visual），只填一个合法 JSON 对象，完整闭合。同一答复所有 id 互异，以小写字母开头，可用小写字母、数字和连字符。只使用示例中出现的键。公式是不带美元符的 LaTeX，JSON 内反斜线双写，例如 "\\\\lambda"。',
 +  'comparison 示例：{"v":1,"id":"compare-1","kind":"comparison","title":"对照主题","layout":"rows","items":[{"label":"情况 A","note":"说明","math":["a=1"]},{"label":"情况 B","math":["b=2"]}]}。并排看完整案例用 "grid"，同类条件和结果逐行看用 "rows"。每块 2–4 项，每项 label 必填，至少有 note 或 math，math 至多两条。label、note 只写自然语言；出现 LaTeX、上下标或运算式时放进 math，别把 e^{λt} 之类的源文本混进说明。标题说明对照主题，别复述相邻标题。',
 +  'flow 示例：{"v":1,"id":"solve-flow","kind":"flow","title":"求解路线","stages":[[{"label":"原方程","math":["x=a+b"]}],[{"label":"计算第一项","math":["a=1"]},{"label":"计算第二项","math":["b=2"]}],[{"label":"合并结果","math":["x=3"]}]]}。stages 是自上而下的 2–10 层。每层 1–3 项，首层必须为 1 项，禁止相邻两层都是多项。单项连续就是步骤，同层多项就是分支，下一单项层表示汇合。',
 +  'flow 顶层只接收 v、id、kind、title、stages。不要添加 last、edges 或任何扩展键，也不要给选填字段填 null。分支结束后，先用一层单项写清交接或结果，再画下一个分支。一个节点足以说明的环节用单项。flow 的节点只接收 label、可选 note 与 math。label 写动作或分支条件。每节点至多两条公式，全部放入 math 数组，前端用 KaTeX 渲染。两个分支有共用终点时把结果写在下一层，互斥条件用各分支的标签说明。',
