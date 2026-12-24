@@ -17,11 +17,23 @@ import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_BASE_URL, TOKEN_HEADER, apiRoot, isInside } from './protocol.js'
 import { ackPending, listPending, readHostDshSession, stageImport } from './dsh-import.js'
-import { executePython, probePythonSandbox } from './sandbox.js'
+import {
+  MAX_SYNC_FILE_BYTES,
+  cleanupSandboxWorkspaces,
+  executePython,
+  getSandboxWorkspaceSummary,
+  listSandboxFiles,
+  openSessionWorkspaceDir,
+  probePythonSandbox,
+  readSandboxArtifact,
+  resetSandboxWorkspace,
+  syncSandboxFile,
+} from './sandbox.js'
 import { startPythonRuntime } from './python-runtime.js'
 import { runWebSyncAction } from './web-sync-actions.js'
 import { webArchivePath, webFetchFile } from './web-sync-store.js'
 import { buildSearchRequest, describeSearchError, parseSearchResponse } from './web-search.js'
+import { fetchReadableUrl } from './web-fetch.js'
 import { officialModel } from './models.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
@@ -587,6 +599,90 @@ export function createWebview(ctx, home) {
       return
     }
 
+    // 轻量网页与 PDF 正文提取：宿主侧带 SSRF 防护抓取并清洗 HTML，或将 PDF 存入沙盒并提取正文。
+    if (pathname === '/webchat/api/fetch-url' && method === 'POST') {
+      const controller = new AbortController()
+      res.on('close', () => {
+        if (!res.writableEnded) controller.abort()
+      })
+      try {
+        const body = await readJsonBody(req, 16 * 1024)
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim()
+          ? body.sessionId.trim()
+          : `pdf-fetch-${randomBytes(6).toString('hex')}`
+        const result = await fetchReadableUrl(body.url, {
+          signal: controller.signal,
+          offset: typeof body.offset === 'number' ? body.offset : 0,
+          maxChars: typeof body.maxChars === 'number' ? body.maxChars : undefined,
+          pageStart: typeof body.pageStart === 'number' ? body.pageStart : undefined,
+          pageEnd: typeof body.pageEnd === 'number' ? body.pageEnd : undefined,
+          pdfHandler: async ({ filename, buffer, offset, maxChars, pageStart, pageEnd, signal }) => {
+            const synced = await syncSandboxFile({ home, sessionId, name: filename, buffer })
+            const safeMax = Math.max(1000, Math.min(64_000, Math.floor(Number(maxChars) || 48_000)))
+            const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
+            const startPage = typeof pageStart === 'number' && pageStart >= 1 ? Math.floor(pageStart) : 1
+            const endPage = typeof pageEnd === 'number' && pageEnd >= startPage ? Math.floor(pageEnd) : 0
+            const extractorCode = [
+              'import json, os, pypdf',
+              `path = os.path.join(os.environ.get("SANDBOX_INPUT_DIR", "input"), ${JSON.stringify(synced.name)})`,
+              'reader = pypdf.PdfReader(path)',
+              'total = len(reader.pages)',
+              `s = max(1, min(total, ${startPage})) if total else 1`,
+              `e = min(total, ${endPage}) if ${endPage} > 0 else total`,
+              'parts = []',
+              'for idx in range(s - 1, e):',
+              '    txt = (reader.pages[idx].extract_text() or "").strip()',
+              '    if txt:',
+              '        parts.append(f"--- Page {idx + 1}/{total} ---\\n{txt}")',
+              'full = "\\n\\n".join(parts)',
+              'meta_title = ""',
+              'try:',
+              '    meta_title = str(reader.metadata.title or "").strip()',
+              'except Exception:',
+              '    pass',
+              `slice_text = full[${safeOffset}:${safeOffset + safeMax}]`,
+              `next_off = ${safeOffset} + len(slice_text) if (${safeOffset} + len(slice_text) < len(full)) else None`,
+              'print(json.dumps({"title": meta_title, "totalPages": total, "pageStart": s, "pageEnd": e, "content": slice_text, "offset": ' + String(safeOffset) + ', "totalChars": len(full), "truncated": next_off is not None, "nextOffset": next_off}, ensure_ascii=False))',
+            ].join('\n')
+            const execRes = await executePython({
+              home,
+              code: extractorCode,
+              sessionId,
+              timeoutMs: 25_000,
+              maxOutputBytes: 256 * 1024,
+              signal,
+            })
+            if (execRes.ok && execRes.stdout.trim()) {
+              try {
+                const parsed = JSON.parse(execRes.stdout.trim())
+                return {
+                  savedPath: synced.path,
+                  ...parsed,
+                }
+              } catch {
+                // fall through
+              }
+            }
+            return {
+              savedPath: synced.path,
+              title: filename,
+              content: `PDF 已下载并挂载到沙盒只读路径 ${synced.path}（${buffer.length} 字节）。当前未能自动抽取文本（${execRes.stderr || '沙箱未就绪'}），可使用 run_python 配合 pypdf/pdfplumber 直接读取。`,
+              offset: 0,
+              totalChars: 0,
+              truncated: false,
+              nextOffset: null,
+            }
+          },
+        })
+        if (!res.destroyed) sendJson(res, result)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+        }
+      }
+      return
+    }
+
     // Python 操作独立要求宿主认证与同源页面发出的运行标记。
     if (pathname.startsWith('/webchat/api/sandbox/')) {
       const rejection = sandboxAdmission(ctx, req, runtimeToken, peer)
@@ -613,6 +709,115 @@ export function createWebview(ctx, home) {
       }
       return
     }
+    if (pathname === '/webchat/api/sandbox/files' && method === 'POST') {
+      try {
+        const sessionId = decodeURIComponent(String(req.headers['x-sandbox-session'] ?? '')).trim()
+        const name = decodeURIComponent(String(req.headers['x-sandbox-filename'] ?? '')).trim()
+        if (!sessionId || !name) {
+          sendJson(res, { ok: false, error: '缺少会话标识或文件名' }, 400)
+          return
+        }
+        const chunks = []
+        let total = 0
+        for await (const chunk of req) {
+          const buf = Buffer.from(chunk)
+          total += buf.length
+          if (total > MAX_SYNC_FILE_BYTES) {
+            sendJson(res, { ok: false, error: '同步文件超过上限（50 MiB）' }, 413)
+            return
+          }
+          chunks.push(buf)
+        }
+        const synced = await syncSandboxFile({ home, sessionId, name, buffer: Buffer.concat(chunks) })
+        sendJson(res, { ok: true, file: synced })
+      } catch (error) {
+        if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/files' && isGet) {
+      try {
+        const sessionId = url.searchParams.get('sessionId') ?? ''
+        const files = await listSandboxFiles({ home, sessionId })
+        sendJson(res, { ok: true, ...files })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/workspaces' && isGet) {
+      try {
+        const summary = await getSandboxWorkspaceSummary(home)
+        sendJson(res, { ok: true, ...summary })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/open-dir' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 1024)
+        const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+        if (!sessionId) {
+          sendJson(res, { ok: false, error: '缺少会话标识' }, 400)
+          return
+        }
+        const opened = await openSessionWorkspaceDir({ home, sessionId })
+        sendJson(res, opened)
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/cleanup' && method === 'POST') {
+      try {
+        const result = await cleanupSandboxWorkspaces(home)
+        sendJson(res, { ok: true, ...result })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/reset' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 1024)
+        await resetSandboxWorkspace({ home, sessionId: typeof body.sessionId === 'string' ? body.sessionId : '' })
+        sendJson(res, { ok: true })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname.startsWith('/webchat/api/sandbox/artifact/') && isGet) {
+      const rest = pathname.slice('/webchat/api/sandbox/artifact/'.length).split('/')
+      if (rest.length !== 2) {
+        sendJson(res, { ok: false, error: '无效的产物路径' }, 400)
+        return
+      }
+      try {
+        const sessionId = decodeURIComponent(rest[0])
+        const artifactId = decodeURIComponent(rest[1])
+        const artifact = readSandboxArtifact({ home, sessionId, artifactId })
+        if (!artifact || !fs.existsSync(artifact.filePath)) {
+          sendJson(res, { ok: false, error: '产物不存在或已过期' }, 404)
+          return
+        }
+        const inline = url.searchParams.get('inline') === '1' && artifact.isImage
+        const encodedName = encodeURIComponent(artifact.name)
+        res.writeHead(200, {
+          'content-type': artifact.mime,
+          'content-length': String(artifact.size),
+          'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodedName}`,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+        })
+        await pipeline(fs.createReadStream(artifact.filePath), res)
+      } catch (error) {
+        if (!res.headersSent) sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500)
+        else res.destroy()
+      }
+      return
+    }
     if (pathname === '/webchat/api/sandbox/exec' && method === 'POST') {
       const controller = new AbortController()
       res.on('close', () => {
@@ -623,6 +828,7 @@ export function createWebview(ctx, home) {
         const result = await executePython({
           home,
           code: typeof body.code === 'string' ? body.code : '',
+          sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
           timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
           signal: controller.signal,
         })

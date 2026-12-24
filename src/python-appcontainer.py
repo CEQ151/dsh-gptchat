@@ -134,7 +134,8 @@ def launch(sid, arguments):
         # Pass the AppContainer its own paths and no host profile environment.
         env = {name: os.environ[name] for name in (
             "SystemRoot", "WINDIR", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OMP_NUM_THREADS",
-        )}
+            "SANDBOX_INPUT_DIR", "SANDBOX_OUTPUT_DIR", "MPLCONFIGDIR", "MPLBACKEND",
+        ) if name in os.environ}
         env.update({name: os.getcwd() for name in ("LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE")})
         environment = c.create_unicode_buffer(
             "\0".join(f"{key}={env[key]}" for key in sorted(env, key=str.upper)) + "\0"
@@ -187,8 +188,30 @@ def main():
         if action == "prepare":
             set_directory_access(arguments[0], sid)
             return 0
+        ro_dirs = []
+        rw_dirs = []
+        idx = 0
+        while idx < len(arguments):
+            token = arguments[idx]
+            if token == "--":
+                idx += 1
+                break
+            if token == "--ro" and idx + 1 < len(arguments):
+                ro_dirs.append(arguments[idx + 1])
+                idx += 2
+                continue
+            if token == "--rw" and idx + 1 < len(arguments):
+                rw_dirs.append(arguments[idx + 1])
+                idx += 2
+                continue
+            break
+        python_args = arguments[idx:]
         set_directory_access(os.getcwd(), sid, writable=True)
-        return launch(sid, arguments)
+        for directory in ro_dirs:
+            set_directory_access(directory, sid, writable=False)
+        for directory in rw_dirs:
+            set_directory_access(directory, sid, writable=True)
+        return launch(sid, python_args)
     finally:
         api(advapi, "FreeSid", PTR, PTR)(sid)
 

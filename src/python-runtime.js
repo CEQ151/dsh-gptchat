@@ -24,12 +24,15 @@ const builds = {
 const build = builds[process.platform]?.[process.arch]
 const installations = new Map()
 const failures = new Map()
-const runtimeRevision = `py-${version}-${release}-${process.platform}-${process.arch}-r2`
+const runtimeRevision = `py-${version}-${release}-${process.platform}-${process.arch}-r3`
 const requirements = fileURLToPath(new URL('./python-requirements.txt', import.meta.url))
 const pythonBinary = (root) => windows ? path.join(root, 'python.exe') : path.join(root, 'bin', 'python3')
 const systemBinary = (name) => windows ? path.join(systemRoot, 'System32', `${name}.exe`) : `/usr/bin/${name}`
 
-export const pythonPackages = ['numpy', 'scipy', 'sympy', 'mpmath']
+export const pythonPackages = [
+  'numpy', 'scipy', 'sympy', 'mpmath',
+  'pandas', 'matplotlib', 'pypdf', 'pdfplumber', 'openpyxl', 'python-docx', 'pillow',
+]
 
 async function executable(binary) {
   try {
@@ -77,14 +80,15 @@ async function verifyIsolatedRuntime(runtime) {
   const tmp = await mkdtemp(path.join(tmpdir(), 'gptchat-runtime-check-'))
   try {
     const probe = await isolatedPython(runtime, tmp, ['-c', [
-      'import numpy, scipy.linalg, sympy, mpmath',
+      'import os, numpy, scipy.linalg, sympy, mpmath, pandas, matplotlib, pypdf, pdfplumber, openpyxl, docx, PIL',
       'from pathlib import Path',
       'assert scipy.linalg.det(numpy.eye(2)) == 1',
       'assert sympy.Rational(1, 3) + sympy.Rational(1, 6) == sympy.Rational(1, 2)',
       'assert mpmath.cos(0) == 1',
+      'assert pandas.DataFrame({"a": [1, 2]})["a"].sum() == 3',
       'Path("probe.txt").write_text("ok", encoding="utf-8")',
-    ].join('\n')])
-    await exec(probe.command, probe.args, { ...probe.options, timeout: 20_000, maxBuffer: 1024 * 1024 })
+    ].join('\n')], { extraEnv: { MPLCONFIGDIR: path.join(tmp, '.mplconfig'), MPLBACKEND: 'Agg' } })
+    await exec(probe.command, probe.args, { ...probe.options, timeout: 30_000, maxBuffer: 1024 * 1024 })
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined)
   }
@@ -117,12 +121,12 @@ async function provision(destination) {
     await exec(systemBinary('tar'), ['-xzf', archive], { ...options, timeout: 45_000 })
     const unpacked = path.join(staging, 'python')
     const python = pythonBinary(unpacked)
-    stage = '从 PyPI 安装计算库'
+    stage = '从 PyPI 安装计算与文档库'
     await exec(python, [
       '-I', '-m', 'pip', '--disable-pip-version-check', '--no-input', '--no-cache-dir',
       'install', '--index-url', 'https://pypi.org/simple', '--only-binary=:all:',
       '--require-hashes', '-r', requirements,
-    ], { ...options, timeout: 150_000 })
+    ], { ...options, timeout: 300_000 })
     if (windows) {
       stage = '配置 Windows AppContainer'
       const env = { ...options.env, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE }

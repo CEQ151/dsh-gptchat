@@ -10,8 +10,16 @@ import { buildSeatbeltProfile } from '../src/python-isolation.js'
 import { createWebview } from '../src/webview.js'
 import {
   MAX_OUTPUT_BYTES,
+  cleanupSandboxWorkspaces,
+  ensureSessionWorkspace,
   executePython,
+  getSandboxWorkspaceSummary,
+  listSandboxFiles,
+  openSessionWorkspaceDir,
   probePythonSandbox,
+  resetSandboxWorkspace,
+  sanitizeSandboxFilename,
+  syncSandboxFile,
 } from '../src/sandbox.js'
 
 let home = process.env.DSH_GPTCHAT_TEST_HOME
@@ -73,20 +81,83 @@ test('缺少受管运行环境时拒绝执行，不使用系统 Python', async (
 })
 
 test('Seatbelt 配置默认拒绝，并将执行和读写限定到必要路径', () => {
-  const profile = buildSeatbeltProfile('/private/tmp/run', '/private/tmp/runtime', '/private/tmp/runtime/bin/python3')
+  const profile = buildSeatbeltProfile('/private/tmp/run', '/private/tmp/runtime', '/private/tmp/runtime/bin/python3', {
+    readOnlyDirs: ['/private/tmp/input'],
+    writableDirs: ['/private/tmp/output'],
+  })
   assert.ok(profile.includes('(deny default)'))
   assert.ok(profile.includes('(deny network*)'))
   assert.ok(profile.includes('(allow process-exec (literal "/private/tmp/runtime/bin/python3"))'))
-  assert.ok(profile.includes('(allow file-write* (subpath "/private/tmp/run")'))
+  assert.ok(profile.includes('(allow file-read* (subpath "/private/tmp/run") (subpath "/private/tmp/output") (subpath "/private/tmp/input")'))
+  assert.ok(profile.includes('(allow file-write* (subpath "/private/tmp/run") (subpath "/private/tmp/output")'))
+  assert.ok(!profile.includes('(allow file-write* (subpath "/private/tmp/input")'))
   assert.ok(!profile.includes('(subpath "/")'))
+})
+
+test('会话沙盒工作区支持安全文件名、附件同步、列举与重置', async (context) => {
+  const testHome = await mkdtemp(path.join(os.tmpdir(), 'gptchat-ws-'))
+  context.after(() => rm(testHome, { recursive: true, force: true }))
+  assert.equal(sanitizeSandboxFilename('../../etc/passwd'), 'passwd')
+  assert.equal(sanitizeSandboxFilename('..hidden.pdf'), 'hidden.pdf')
+
+  const ws = await ensureSessionWorkspace(testHome, 'session-alpha')
+  assert.ok(ws.inputDir.endsWith(path.sep + 'input'))
+  assert.ok(ws.workDir.endsWith(path.sep + 'work'))
+  assert.ok(ws.outputDir.endsWith(path.sep + 'output'))
+
+  const synced = await syncSandboxFile({
+    home: testHome,
+    sessionId: 'session-alpha',
+    name: '../report 2026.csv',
+    buffer: Buffer.from('a,b\n1,2\n', 'utf8'),
+  })
+  assert.equal(synced.name, 'report 2026.csv')
+  assert.equal(synced.path, 'input/report 2026.csv')
+  const listed = await listSandboxFiles({ home: testHome, sessionId: 'session-alpha' })
+  assert.equal(listed.input.length, 1)
+  assert.equal(listed.input[0].name, 'report 2026.csv')
+
+  const summary = await getSandboxWorkspaceSummary(testHome)
+  assert.equal(summary.count, 1)
+  assert.ok(summary.totalBytes >= 8)
+
+  const cleaned = await cleanupSandboxWorkspaces(testHome)
+  assert.equal(cleaned.removed, 1)
+  const afterClean = await getSandboxWorkspaceSummary(testHome)
+  assert.equal(afterClean.count, 0)
+
+  await resetSandboxWorkspace({ home: testHome, sessionId: 'session-alpha' })
+  const listedAfter = await listSandboxFiles({ home: testHome, sessionId: 'session-alpha' })
+  assert.equal(listedAfter.input.length, 0)
+
+  let launched = null
+  const opened = await openSessionWorkspaceDir({
+    home: testHome,
+    sessionId: 'session-beta',
+    spawnImpl: (command, args) => {
+      launched = { command, args }
+      return {
+        once(event, cb) {
+          if (event === 'spawn') queueMicrotask(cb)
+        },
+        unref() {},
+      }
+    },
+  })
+  assert.equal(opened.ok, true)
+  assert.ok(launched.args[0].includes('workspaces'))
+  assert.equal(opened.path, launched.args[0])
 })
 
 test('受管环境在系统沙箱内执行精确数学与科学库计算', native, async () => {
   const info = await probePythonSandbox(home)
   assert.equal(info.available, true)
-  assert.deepEqual(info.packages, ['numpy', 'scipy', 'sympy', 'mpmath'])
+  assert.deepEqual(info.packages, [
+    'numpy', 'scipy', 'sympy', 'mpmath',
+    'pandas', 'matplotlib', 'pypdf', 'pdfplumber', 'openpyxl', 'python-docx', 'pillow',
+  ])
   const result = await run([
-    'import numpy, scipy.linalg, sympy, mpmath',
+    'import numpy, scipy.linalg, sympy, mpmath, pandas, matplotlib, pypdf, pdfplumber, openpyxl, docx, PIL',
     'print(scipy.linalg.det(numpy.array([[1,2],[3,4]])))',
     'print(sympy.Rational(1,3)+sympy.Rational(1,6))',
     'print(mpmath.cos(0))',
@@ -94,6 +165,37 @@ test('受管环境在系统沙箱内执行精确数学与科学库计算', nativ
   assert.equal(result.ok, true, result.stderr)
   assert.equal(result.sandboxed, true)
   assert.equal(result.stdout.trim().replaceAll('\r\n', '\n'), '-2.0\n1/2\n1.0')
+})
+
+test('会话沙盒端到端：中文 matplotlib 出图、Excel 导出、跨轮保留与产物读取', native, async (context) => {
+  const sessionId = `e2e-session-${Date.now()}`
+  context.after(() => resetSandboxWorkspace({ home, sessionId }))
+
+  const step1 = await run([
+    'import os, pandas as pd, matplotlib.pyplot as plt',
+    'df = pd.DataFrame({"指标": ["甲", "乙", "丙"], "得分": [45.2, 54.5, 66.4]})',
+    'df.to_csv("intermediate.csv", index=False)',
+    'df.to_excel(os.path.join(OUTPUT_DIR, "summary.xlsx"), index=False)',
+    'fig, ax = plt.subplots(figsize=(4, 3))',
+    'ax.bar(df["指标"], df["得分"])',
+    'ax.set_title("中文测试分布图")',
+    'fig.savefig(os.path.join(OUTPUT_DIR, "chart.png"), dpi=100, bbox_inches="tight")',
+    'print("STEP1_OK")',
+  ].join('\n'), { sessionId, timeoutMs: 25_000 })
+  assert.equal(step1.ok, true, step1.stderr)
+  assert.equal(step1.stdout.trim(), 'STEP1_OK')
+  assert.equal(step1.artifacts.length, 2)
+  assert.ok(step1.artifacts.some((a) => a.name === 'summary.xlsx' && !a.isImage))
+  assert.ok(step1.artifacts.some((a) => a.name === 'chart.png' && a.isImage))
+
+  // 第二轮无需重写，直接读取第一轮保存在 work/ 的中间文件
+  const step2 = await run([
+    'import pandas as pd',
+    'df = pd.read_csv("intermediate.csv")',
+    'print(len(df), round(df["得分"].mean(), 2))',
+  ].join('\n'), { sessionId })
+  assert.equal(step2.ok, true, step2.stderr)
+  assert.equal(step2.stdout.trim(), '3 55.37')
 })
 
 test('计算进程读取宿主私有测试文件、写入外部目录和建立网络连接均被拦截', native, async (context) => {

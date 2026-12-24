@@ -11,10 +11,12 @@ const launcher = fileURLToPath(new URL('./python-appcontainer.py', import.meta.u
 const subpath = (value) => `(subpath ${JSON.stringify(value)})`
 const literal = (value) => `(literal ${JSON.stringify(value)})`
 
-export function buildSeatbeltProfile(tmp, pythonHome, pythonBinary) {
-  const systemRead = ['/System/Library', '/usr/lib', '/usr/share/locale']
+export function buildSeatbeltProfile(tmp, pythonHome, pythonBinary, { readOnlyDirs = [], writableDirs = [] } = {}) {
+  const systemRead = ['/System/Library', '/usr/lib', '/usr/share/locale', '/System/Library/Fonts', '/Library/Fonts']
   // dyld 打开根目录取得系统共享镜像，单独允许根目录，不向下继承。
   const readableFiles = ['/', '/dev/null', '/dev/random', '/dev/urandom', '/private/etc/localtime']
+  const readPaths = [tmp, ...writableDirs, ...readOnlyDirs, pythonHome, ...systemRead]
+  const writePaths = [tmp, ...writableDirs]
   return [
     '(version 1)',
     '(deny default)',
@@ -22,8 +24,8 @@ export function buildSeatbeltProfile(tmp, pythonHome, pythonBinary) {
     '(allow sysctl-read)',
     `(allow process-exec ${literal(pythonBinary)})`,
     `(allow file-map-executable ${[pythonHome, ...systemRead].map(subpath).join(' ')})`,
-    `(allow file-read* ${[tmp, pythonHome, ...systemRead].map(subpath).join(' ')} ${readableFiles.map(literal).join(' ')})`,
-    `(allow file-write* ${subpath(tmp)} ${literal('/dev/null')})`,
+    `(allow file-read* ${readPaths.map(subpath).join(' ')} ${readableFiles.map(literal).join(' ')})`,
+    `(allow file-write* ${writePaths.map(subpath).join(' ')} ${literal('/dev/null')})`,
   ].join('\n')
 }
 
@@ -36,34 +38,46 @@ export function appContainerSetup(pythonHome, destination) {
   return ['-I', '-S', '-B', launcher, 'prepare', containerName(destination), pythonHome]
 }
 
-export async function isolatedPython(runtime, tmp, pythonArgs) {
+export async function isolatedPython(runtime, tmp, pythonArgs, { readOnlyDirs = [], writableDirs = [], extraEnv = {}, policyDir } = {}) {
   const cwd = await realpath(tmp)
   const binary = await realpath(runtime.binary)
+  const resolvedRo = await Promise.all(readOnlyDirs.map((dir) => realpath(dir)))
+  const resolvedRw = await Promise.all(writableDirs.map((dir) => realpath(dir)))
   const args = ['-I', '-B', '-u', '-X', 'utf8', ...pythonArgs]
   const threadLimits = { OPENBLAS_NUM_THREADS: '1', VECLIB_MAXIMUM_THREADS: '1', OMP_NUM_THREADS: '1' }
   if (windows) {
+    const aclFlags = [
+      ...resolvedRo.flatMap((dir) => ['--ro', dir]),
+      ...resolvedRw.flatMap((dir) => ['--rw', dir]),
+    ]
     return {
       binary,
       command: binary,
-      args: ['-I', '-S', '-B', launcher, 'run', containerName(runtime.destination ?? runtime.home), ...args],
+      args: ['-I', '-S', '-B', launcher, 'run', containerName(runtime.destination ?? runtime.home), ...aclFlags, '--', ...args],
       options: {
         cwd, windowsHide: true,
         env: {
           SystemRoot: systemRoot, WINDIR: systemRoot, TEMP: cwd, TMP: cwd,
-          LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, ...threadLimits,
+          LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE,
+          ...threadLimits, ...extraEnv,
         },
       },
     }
   }
-  const policy = path.join(cwd, 'sandbox.sb')
-  await writeFile(policy, buildSeatbeltProfile(cwd, await realpath(runtime.home), binary), { mode: 0o600 })
+  const policyTarget = policyDir ? await realpath(policyDir) : cwd
+  const policy = path.join(policyTarget, 'sandbox.sb')
+  await writeFile(
+    policy,
+    buildSeatbeltProfile(cwd, await realpath(runtime.home), binary, { readOnlyDirs: resolvedRo, writableDirs: resolvedRw }),
+    { mode: 0o600 }
+  )
   return {
     binary,
     command: seatbelt,
     args: ['-f', policy, binary, ...args],
     options: {
       cwd,
-      env: { PATH: '/dev/null', HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', ...threadLimits },
+      env: { PATH: '/dev/null', HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', ...threadLimits, ...extraEnv },
     },
   }
 }
