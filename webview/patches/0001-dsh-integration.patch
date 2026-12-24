@@ -12300,6 +12300,27 @@ index f7aae72..6631ab0 100644
      ...buildTree(file),
    }
    const images = new Map<string, string>()
+diff --git a/src/services/chat/localTitle.ts b/src/services/chat/localTitle.ts
+new file mode 100644
+index 0000000..f9fd060
+--- /dev/null
++++ b/src/services/chat/localTitle.ts
+@@ -0,0 +1,15 @@
++import type { Session } from './types.js'
++
++export function withLocalTitle(session: Session): Session {
++  if (session.title.trim() || session.importId) return session
++  const question = session.messages.find(m => m.role === 'user')
++  const answer = session.messages.find(m => m.role === 'assistant' && m.status === 'done')
++  if (question?.role !== 'user' || answer?.role !== 'assistant') return session
++  const block = answer.blocks.find(b => b.type === 'text' && b.text.trim())
++  const intro = block?.type === 'text' ? block.text.trim().slice(0, 180) : ''
++  const paper = question.content.match(/arxiv\.org\/(?:pdf|abs)\/(\d{4}\.\d{4,5})/i)
++  const name = intro.match(/^(?:这篇论文是\s*)?\*\*([^*\n]{2,48})\*\*/)?.[1]
++  const plain = question.content.replace(/\[[^\]]*\]\(https?:\/\/[^)]+\)|https?:\/\/\S+/g, ' ').trim().replace(/\s+/g, ' ')
++  const title = Array.from(paper ? (name || 'arXiv ' + paper[1]) + ' 论文精读' : plain || name || '').slice(0, 30).join('')
++  return title ? { ...session, title } : session
++}
 diff --git a/src/services/chat/models.ts b/src/services/chat/models.ts
 new file mode 100644
 index 0000000..277a25d
@@ -14200,10 +14221,11 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..64faf01 100644
+index 4e37a75..8c881e1 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -1,18 +1,65 @@
+@@ -1,18 +1,66 @@
++import { withLocalTitle } from './localTitle.js'
 +import { DIRECT_UI_PROMPT } from './directUiPrompt.js'
  import { create } from 'zustand'
  import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
@@ -14270,7 +14292,7 @@ index 4e37a75..64faf01 100644
  import * as db from './db.js'
  import {
    clearAllDrafts,
-@@ -22,13 +69,35 @@ import {
+@@ -22,13 +70,35 @@ import {
    prepareDraftMessage,
  } from './drafts.js'
  import { createLatestReminder } from './latestReminder.js'
@@ -14306,7 +14328,7 @@ index 4e37a75..64faf01 100644
  import {
    toSessionSummary,
    type AssistantMessage,
-@@ -39,32 +108,26 @@ import {
+@@ -39,32 +109,26 @@ import {
    type UserMessage,
  } from './types.js'
  
@@ -14349,7 +14371,7 @@ index 4e37a75..64faf01 100644
  
  type ChatState = {
    ready: boolean
-@@ -104,6 +167,23 @@ const getSession = (id: string) => {
+@@ -104,6 +168,23 @@ const getSession = (id: string) => {
    return Object.hasOwn(cache, id) ? cache[id] : undefined
  }
  
@@ -14373,7 +14395,7 @@ index 4e37a75..64faf01 100644
  const getStreamController = (id: string) => {
    const streams = get().streaming
    return Object.hasOwn(streams, id) ? streams[id] : undefined
-@@ -116,6 +196,14 @@ const sessionAccess = new Map<string, number>()
+@@ -116,6 +197,14 @@ const sessionAccess = new Map<string, number>()
  const unsavedSessions = new Set<string>()
  /** 保存失败时保留原件，重试成功后才释放。 */
  const pendingFiles = new Map<string, db.StoredFile[]>()
@@ -14388,7 +14410,7 @@ index 4e37a75..64faf01 100644
  const deletingSessions = new Set<string>()
  const deletionTasks = new Set<Promise<boolean>>()
  const streamFlushes = new Map<string, () => void>()
-@@ -186,7 +274,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
+@@ -186,7 +275,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
      ),
    }))
  
@@ -14397,7 +14419,7 @@ index 4e37a75..64faf01 100644
    const session = getSession(sessionId)
    if (session) {
      unsavedSessions.add(sessionId)
-@@ -195,7 +283,7 @@ const persist = (sessionId: string) => {
+@@ -195,7 +284,7 @@ const persist = (sessionId: string) => {
      }
      const epoch = historyEpoch
      const files = pendingFiles.get(sessionId)
@@ -14406,7 +14428,7 @@ index 4e37a75..64faf01 100644
        .saveSession(session, files)
        .then(() => {
          if (epoch !== historyEpoch || !getSession(sessionId)) {
-@@ -214,7 +302,22 @@ const persist = (sessionId: string) => {
+@@ -214,7 +303,22 @@ const persist = (sessionId: string) => {
            trimSessionCache()
          }
        })
@@ -14430,7 +14452,7 @@ index 4e37a75..64faf01 100644
          db.reportStorageError('save session')(error)
          if (epoch === historyEpoch && getSession(sessionId)) {
            set((state) => ({
-@@ -223,11 +326,17 @@ const persist = (sessionId: string) => {
+@@ -223,11 +327,17 @@ const persist = (sessionId: string) => {
          }
        })
    }
@@ -14450,7 +14472,7 @@ index 4e37a75..64faf01 100644
    }
  }
  
-@@ -260,14 +369,14 @@ export const bindChatPersistence = () => {
+@@ -260,14 +370,14 @@ export const bindChatPersistence = () => {
    }
  }
  
@@ -14467,7 +14489,7 @@ index 4e37a75..64faf01 100644
      thinking,
      search,
      prefix: true,
-@@ -278,20 +387,291 @@ const createReply = (): AssistantMessage => {
+@@ -278,20 +388,291 @@ const createReply = (): AssistantMessage => {
  
  /** 仍在生成中的回复（页面关闭或导出时未结束）按「已停止」处理 */
  const settleInterrupted = (session: Session): Session => {
@@ -14769,7 +14791,7 @@ index 4e37a75..64faf01 100644
    }
  }
  
-@@ -306,6 +686,7 @@ export const initChat = (): Promise<void> => {
+@@ -306,9 +687,24 @@ export const initChat = (): Promise<void> => {
    set({ initError: false })
    initTask = (async () => {
      try {
@@ -14777,7 +14799,24 @@ index 4e37a75..64faf01 100644
        const summaries = await db.loadSessionSummaries()
        if (epoch === historyEpoch) {
          set({ ready: true, sessions: sortSessions(summaries) })
-@@ -339,7 +720,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
++        // Derive missing sidebar labels after first paint without rewriting history.
++        void (async () => {
++          for (const item of summaries) {
++            if (epoch !== historyEpoch) return
++            if (item.title.trim() || getSession(item.id)) continue
++            const old = await db.loadSession(item.id).catch(() => undefined)
++            if (!old || epoch !== historyEpoch || getSession(item.id) || hasVisualWork(old)) continue
++            const title = withLocalTitle(old).title
++            if (title) set(state => ({
++              sessions: state.sessions.map(row => row.id === item.id && !row.title.trim() && row.updatedAt === item.updatedAt
++                ? { ...row, title } : row),
++            }))
++          }
++        })().catch(db.reportStorageError('read missing titles'))
+       }
+     } catch (error) {
+       if (epoch === historyEpoch) {
+@@ -339,7 +735,20 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
    sessionLoads.set(id, load)
    load.promise = (async () => {
      try {
@@ -14799,7 +14838,7 @@ index 4e37a75..64faf01 100644
        if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
          return
        }
-@@ -350,13 +744,14 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
+@@ -350,13 +759,15 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
        if (!stored) {
          throw new Error(`Session ${id} is missing from local storage`)
        }
@@ -14812,12 +14851,13 @@ index 4e37a75..64faf01 100644
        set((state) => ({ sessionCache: { ...state.sessionCache, [id]: session } }))
 -      if (session !== stored) {
 -        persist(id)
++      if (!observing) updateSession(id, withLocalTitle)
 +      if (observing) {
 +        void refreshObservedVisual(session, epoch).catch(db.reportStorageError('observe visual'))
        }
        trimSessionCache()
      } catch (error) {
-@@ -423,6 +818,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
+@@ -423,6 +834,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
      sessionAccess.clear()
      unsavedSessions.clear()
      pendingFiles.clear()
@@ -14825,7 +14865,7 @@ index 4e37a75..64faf01 100644
      clearAllDrafts()
      set({
        ready: true,
-@@ -463,6 +859,74 @@ export const selectSession = (id: string) => {
+@@ -463,6 +875,74 @@ export const selectSession = (id: string) => {
    }
  }
  
@@ -14900,7 +14940,7 @@ index 4e37a75..64faf01 100644
  export const renameSession = (id: string, title: string) => {
    if (get().importingHistory || deletingSessions.has(id)) {
      return
-@@ -471,19 +935,108 @@ export const renameSession = (id: string, title: string) => {
+@@ -471,19 +951,108 @@ export const renameSession = (id: string, title: string) => {
    if (controller) {
      titleRequests.delete(controller)
    }
@@ -15010,7 +15050,7 @@ index 4e37a75..64faf01 100644
  /**
   * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
   * 同一服务端文件可能被多个会话引用，不维护引用计数。
-@@ -546,7 +1099,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
+@@ -546,7 +1115,33 @@ const removeSessionData = async (id: string): Promise<boolean> => {
    }
  }
  
@@ -15045,7 +15085,7 @@ index 4e37a75..64faf01 100644
  
  /**
   * 提交指定会话的最新草稿；null 表示新建会话。
-@@ -561,6 +1140,18 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -561,6 +1156,18 @@ export const sendMessage = (targetSessionId: string | null) => {
      return false
    }
    const { text, files } = prepared
@@ -15064,7 +15104,7 @@ index 4e37a75..64faf01 100644
    const now = Date.now()
    let sessionId = targetSessionId
    if (
-@@ -595,7 +1186,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -595,7 +1202,7 @@ export const sendMessage = (targetSessionId: string | null) => {
      id: createId(),
      role: 'user',
      content: text,
@@ -15073,7 +15113,7 @@ index 4e37a75..64faf01 100644
        id,
        serverId,
        // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
-@@ -604,6 +1195,7 @@ export const sendMessage = (targetSessionId: string | null) => {
+@@ -604,6 +1211,7 @@ export const sendMessage = (targetSessionId: string | null) => {
        size,
        isImage,
        mimeType,
@@ -15081,7 +15121,7 @@ index 4e37a75..64faf01 100644
      })),
      createdAt: now,
    }
-@@ -641,6 +1233,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
+@@ -641,6 +1249,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
      return
    }
    const history = path.slice(0, index - 1)
@@ -15092,7 +15132,7 @@ index 4e37a75..64faf01 100644
    const reply = createReply()
    updateSession(sessionId, (s) => ({
      ...appendBranch(s, question.id, [reply]),
-@@ -694,6 +1290,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
+@@ -694,6 +1306,44 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
    persist(sessionId)
  }
  
@@ -15137,7 +15177,7 @@ index 4e37a75..64faf01 100644
  /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
  export const continueReply = (sessionId: string, messageId: string) => {
    if (get().importingHistory || deletingSessions.has(sessionId)) {
-@@ -718,7 +1352,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
+@@ -718,7 +1368,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
    const reply: AssistantMessage = {
      ...previous,
      // 未记录请求配置的回复，续写时使用默认模型和当前开关。
@@ -15146,7 +15186,7 @@ index 4e37a75..64faf01 100644
      thinking: previous.thinking ?? thinking,
      search: previous.search ?? search,
      status: 'pending',
-@@ -917,6 +1551,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
+@@ -917,6 +1567,31 @@ const collectServerFileIds = (request: Request): Set<string> => {
    return ids
  }
  
@@ -15178,7 +15218,7 @@ index 4e37a75..64faf01 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,34 +1638,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,34 +1654,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -15399,7 +15439,7 @@ index 4e37a75..64faf01 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1014,53 +1857,275 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1014,53 +1873,280 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          reply = { ...reply, latestReminder }
          updateReply(sessionId, reply)
          persist(sessionId)
@@ -15676,7 +15716,12 @@ index 4e37a75..64faf01 100644
 +            request.question,
 +            getReplyText(reply),
 +            controller.signal
-+          )
++          ).finally(() => {
++            if (!controller.signal.aborted && get().sessionCache[sessionId]?.title === '') {
++              updateSession(sessionId, withLocalTitle)
++              void persist(sessionId)
++            }
++          })
 +        }
          break
        } catch (error) {
@@ -15703,7 +15748,7 @@ index 4e37a75..64faf01 100644
            break
          }
          if (preparing) {
-@@ -1072,6 +2137,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +2158,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -15728,7 +15773,7 @@ index 4e37a75..64faf01 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1086,15 +2169,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1086,15 +2190,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            continue
          }
          if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -15819,7 +15864,7 @@ index 4e37a75..64faf01 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1104,16 +2255,333 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1104,16 +2276,335 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          break
        }
      }
@@ -15843,6 +15888,7 @@ index 4e37a75..64faf01 100644
 +      })
 +    }
    } finally {
++    const needsLocalTitle = !dropExtensions && titleRequests.has(controller) && !controller.signal.aborted
      titleRequests.delete(controller)
 -    streamFlushes.delete(sessionId)
 +    if (streamFlushes.get(sessionId) === flush) streamFlushes.delete(sessionId)
@@ -15868,6 +15914,7 @@ index 4e37a75..64faf01 100644
 +        })
 +      }
 +    }
++    if (needsLocalTitle && getStreamController(sessionId) === activeController) updateSession(sessionId, withLocalTitle)
 +    set((state) => {
 +      if (state.streaming[sessionId] !== activeController) {
 +        return state
@@ -22517,10 +22564,10 @@ index 2c7cca2..79986ee 100644
 +}
 diff --git a/src/services/markdown/visualCard.ts b/src/services/markdown/visualCard.ts
 new file mode 100644
-index 0000000..5908e6e
+index 0000000..7b62b48
 --- /dev/null
 +++ b/src/services/markdown/visualCard.ts
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,165 @@
 +export const VISUAL_CARD_LANG = 'dsh-visual'
 +
 +type Metric = { label: string; value: string }
@@ -22624,7 +22671,15 @@ index 0000000..5908e6e
 +  try {
 +    value = JSON.parse(raw)
 +  } catch {
-+    return { ok: false, reason: 'invalid_json' }
++    // Only close one missing final array. Never alter strings or interior tokens.
++    const tail = raw.trimEnd()
++    if (!tail.endsWith(']}') || new TextEncoder().encode(tail).length >= 8192)
++      return { ok: false, reason: 'invalid_json' }
++    try {
++      value = JSON.parse(tail.slice(0, -1) + ']}')
++    } catch {
++      return { ok: false, reason: 'invalid_json' }
++    }
 +  }
 +
 +  if (!isRecord(value)) return { ok: false, reason: 'invalid_schema' }

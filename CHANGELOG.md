@@ -4,6 +4,7 @@ All notable changes to **GPTChat (`dsh-gptchat`)** are documented in this file.
 
 ## 未发布 — 3.0.0 候选
 
+- 原生卡片末尾缺一个数组右括号时尝试补齐并重新校验。已完成的本地会话缺标题时，从现有内容生成备用标题。
 - 新增对 DSH Desktop 0.4.0-alpha.1 内置运行时的兼容声明，保留原有版本范围。
 
 - 取消每条回答最多显示 4 张 dsh-visual 卡片的限制。重新打开历史回答时，第 5 张及后续合法卡片也可显示。

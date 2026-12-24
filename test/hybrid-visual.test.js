@@ -143,3 +143,22 @@ test('公式流程复用原位围栏，保留并行拓扑与 KaTeX 文本', read
     [stages[0], [{ label: '节点', html: '<p>不允许</p>' }]],
   ]) assert.equal(parseVisualCard(JSON.stringify({ ...flows[0], stages: invalid })).reason, 'invalid_schema')
 })
+
+test('仅恢复缺一层末尾数组的卡片，保留结构校验', ready, async () => {
+  const { parseVisualCard } = await load('services/markdown/visualCard.ts')
+  const raw = JSON.stringify({v:1,id:'loop',title:'闭环',kind:'flow',stages:[[{label:'甲'}],[{label:'乙'}]]})
+  const broken = raw.slice(0,-2)+'}'
+  assert.deepEqual(parseVisualCard(broken), parseVisualCard(raw))
+  assert.equal(parseVisualCard(broken.replace('loop','!')).reason, 'invalid_schema')
+  assert.equal(parseVisualCard(raw.slice(0,-4)).reason, 'invalid_json')
+})
+
+test('仅为已完成的空标题本地会话补题', ready, async () => {
+  const { withLocalTitle } = await load('services/chat/localTitle.ts')
+  const s = {title:'',messages:[{role:'user',content:'https://arxiv.org/pdf/1234.56789'},{role:'assistant',status:'done',blocks:[{type:'text',text:'这篇论文是 **Example**'}]}]}
+  assert.equal(withLocalTitle(s).title,'Example 论文精读')
+  assert.equal(withLocalTitle({...s,title:'自定义'}).title,'自定义')
+  assert.equal(withLocalTitle({...s,importId:'a'}).title, '')
+  s.messages[1].status='pending'
+  assert.equal(withLocalTitle(s),s)
+})
