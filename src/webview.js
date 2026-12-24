@@ -34,6 +34,7 @@ import { runWebSyncAction } from './web-sync-actions.js'
 import { webArchivePath, webFetchFile } from './web-sync-store.js'
 import { buildSearchRequest, describeSearchError, parseSearchResponse } from './web-search.js'
 import { fetchReadableUrl } from './web-fetch.js'
+import { readNetworkConfig, resolveEffectiveProxy, saveNetworkConfig } from './network-config.js'
 import { officialModel } from './models.js'
 
 /** 构建产物位置（包内自带，安装即可用）。 */
@@ -610,8 +611,10 @@ export function createWebview(ctx, home) {
         const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim()
           ? body.sessionId.trim()
           : `pdf-fetch-${randomBytes(6).toString('hex')}`
+        const { proxy } = await resolveEffectiveProxy(home)
         const result = await fetchReadableUrl(body.url, {
           signal: controller.signal,
+          proxyUrl: proxy,
           offset: typeof body.offset === 'number' ? body.offset : 0,
           maxChars: typeof body.maxChars === 'number' ? body.maxChars : undefined,
           pageStart: typeof body.pageStart === 'number' ? body.pageStart : undefined,
@@ -740,6 +743,27 @@ export function createWebview(ctx, home) {
         const sessionId = url.searchParams.get('sessionId') ?? ''
         const files = await listSandboxFiles({ home, sessionId })
         sendJson(res, { ok: true, ...files })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/network' && isGet) {
+      try {
+        const saved = await readNetworkConfig(home)
+        const effective = await resolveEffectiveProxy(home)
+        sendJson(res, { ok: true, proxy: saved.proxy, effectiveProxy: effective.proxy, source: effective.source })
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500)
+      }
+      return
+    }
+    if (pathname === '/webchat/api/sandbox/network' && method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 4 * 1024)
+        const saved = await saveNetworkConfig(home, { proxy: typeof body.proxy === 'string' ? body.proxy : '' })
+        const effective = await resolveEffectiveProxy(home)
+        sendJson(res, { ok: true, proxy: saved.proxy, effectiveProxy: effective.proxy, source: effective.source })
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400)
       }

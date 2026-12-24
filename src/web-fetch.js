@@ -231,8 +231,8 @@ function curlBinary() {
   return '/usr/bin/curl'
 }
 
-/** 在配置了代理环境变量时，通过系统 curl 发起请求（自动兼容 HTTP/HTTPS/SOCKS5 代理，禁用自动重定向由上层逐跳做 SSRF 校验）。 */
-async function curlFetch(url, { headers = {}, signal } = {}) {
+/** 在配置了代理时，通过系统 curl 发起请求（自动兼容 HTTP/HTTPS/SOCKS5 代理，禁用自动重定向由上层逐跳做 SSRF 校验）。 */
+async function curlFetch(url, { headers = {}, signal, proxyUrl = '' } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'gptchat-fetch-'))
   const headerFile = path.join(dir, 'headers.txt')
   const args = [
@@ -243,6 +243,9 @@ async function curlFetch(url, { headers = {}, signal } = {}) {
     '--dump-header', headerFile,
     '--output', '-',
   ]
+  if (proxyUrl) {
+    args.push('--proxy', proxyUrl)
+  }
   for (const [k, v] of Object.entries(headers)) {
     args.push('-H', `${k}: ${v}`)
   }
@@ -310,6 +313,7 @@ export async function fetchReadableUrl(
     pageStart,
     pageEnd,
     pdfHandler,
+    proxyUrl = '',
   } = {}
 ) {
   let currentUrl = await validateFetchUrl(rawUrl, { resolveDns })
@@ -319,21 +323,34 @@ export async function fetchReadableUrl(
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
 
   try {
-    const useCurl = fetchImpl === fetch && hasProxyEnv()
+    const effectiveProxy = typeof proxyUrl === 'string' ? proxyUrl.trim() : ''
+    const useCurl = fetchImpl === fetch && (Boolean(effectiveProxy) || hasProxyEnv())
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       const reqHeaders = {
         'user-agent': 'Mozilla/5.0 (compatible; GPTChat/3.0; +https://deepseek.com)',
         accept: 'text/html,application/xhtml+xml,application/pdf,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1',
         'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
       }
-      const response = useCurl
-        ? await curlFetch(currentUrl.href, { headers: reqHeaders, signal: controller.signal })
-        : await fetchImpl(currentUrl.href, {
-            method: 'GET',
-            redirect: 'manual',
-            signal: controller.signal,
-            headers: reqHeaders,
-          })
+      let response
+      try {
+        response = useCurl
+          ? await curlFetch(currentUrl.href, { headers: reqHeaders, signal: controller.signal, proxyUrl: effectiveProxy })
+          : await fetchImpl(currentUrl.href, {
+              method: 'GET',
+              redirect: 'manual',
+              signal: controller.signal,
+              headers: reqHeaders,
+            })
+      } catch (err) {
+        if (controller.signal.aborted && !signal?.aborted) {
+          throw new Error(
+            effectiveProxy || hasProxyEnv()
+              ? '连接目标网页超时，请检查代理是否可用，或将 PDF 下载后直接拖入聊天框'
+              : '连接目标网页超时；若是海外论文或网站且未开启代理，可将 PDF 下载后直接拖入聊天框，或在「设置 → 实验性功能 → 网络代理」中填写代理'
+          )
+        }
+        throw err
+      }
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location')

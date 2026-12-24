@@ -154,10 +154,10 @@ test('受管环境在系统沙箱内执行精确数学与科学库计算', nativ
   assert.equal(info.available, true)
   assert.deepEqual(info.packages, [
     'numpy', 'scipy', 'sympy', 'mpmath',
-    'pandas', 'matplotlib', 'pypdf', 'pdfplumber', 'openpyxl', 'python-docx', 'pillow',
+    'pandas', 'matplotlib', 'pypdf', 'pdfplumber', 'openpyxl', 'python-docx', 'python-pptx', 'reportlab', 'pillow',
   ])
   const result = await run([
-    'import numpy, scipy.linalg, sympy, mpmath, pandas, matplotlib, pypdf, pdfplumber, openpyxl, docx, PIL',
+    'import numpy, scipy.linalg, sympy, mpmath, pandas, matplotlib, pypdf, pdfplumber, openpyxl, docx, pptx, reportlab, PIL',
     'print(scipy.linalg.det(numpy.array([[1,2],[3,4]])))',
     'print(sympy.Rational(1,3)+sympy.Rational(1,6))',
     'print(mpmath.cos(0))',
