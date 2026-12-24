@@ -4,6 +4,8 @@ All notable changes to **GPTChat (`dsh-gptchat`)** are documented in this file.
 
 ## 未发布 — 3.0.0 候选
 
+- 新增对 DSH Desktop 0.4.0-alpha.1 内置运行时的兼容声明，保留原有版本范围。
+
 - 取消每条回答最多显示 4 张 dsh-visual 卡片的限制。重新打开历史回答时，第 5 张及后续合法卡片也可显示。
 - Intelligent UI 的函数图会按屏幕投影误差细分采样，可标记断点和空心端点。纯参数图默认等比例，光路图可保留尖角。
 - 宽知识树和带公式的树可以自动换成分栏或纵向排列，节点支持 KaTeX。SVG 与 DSUI 共享明暗主题配色，插图支持复用成组图元。

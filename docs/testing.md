@@ -4,6 +4,8 @@
 
 ## 自动化
 
+在 macOS 可运行 `DSH_GPTCHAT_HOST_ROOT="/Applications/DeepSeek Harness.app/Contents/Resources/app/dsh" node --test test/dsh-host-compat.test.js`。该测试加载 Desktop 随附的运行时模块，使用模拟凭据。桌面窗口安装和真实账号生成需单独验证。
+
 ```bash
 npm test
 ```

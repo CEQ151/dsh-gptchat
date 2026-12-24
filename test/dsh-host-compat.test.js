@@ -9,7 +9,15 @@ import { resolveUpstreamAuth } from '../src/webview.js'
 // 可选真实宿主集成：目录内须有 package.json 与目标版本的 node_modules。
 const hostRoot = process.env.DSH_GPTCHAT_HOST_ROOT
 
-test('真实 DSH 0.3 运行时挂载、授权、HTTP 认证与卸载', { skip: !hostRoot }, async t => {
+test('宿主声明同时覆盖已验证的 Desktop 和旧版本', () => {
+  const pkg = createRequire(import.meta.url)('../package.json')
+  assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
+  const ranges = pkg.engines.dsh.split(' || ')
+  for (const range of ['>=0.1.7-alpha.1 <0.3.0-0', '>=0.3.0-rc.1 <0.4.0-0', '0.4.0-alpha.1'])
+    assert.ok(ranges.includes(range), range)
+})
+
+test('真实 DSH 运行时挂载、授权、HTTP 认证与卸载', { skip: !hostRoot }, async t => {
   const require = createRequire(path.join(hostRoot, 'package.json'))
   const load = name => import(pathToFileURL(require.resolve(name)).href)
   const { Context } = await load('@deepseek-ai/cordis')

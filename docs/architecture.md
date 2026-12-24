@@ -212,6 +212,8 @@ npm run build:webview
 
 ## 兼容性
 
+- engines.dsh 与 peerDependencies 同步额外接受 0.4.0-alpha.1。其他 0.4 版本需单独验证。
+
 - 3.0.0 候选合入了 2.0.1 的 DSH 0.3.0-rc.1 适配，保留 0.1.7-alpha.1 起的旧接口回退。[2.0.1 适配记录](plans/dsh-030-compat.md)只覆盖当时的构建。
 - 新版统一授权的 `revoked` 信号覆盖完整响应读取；上游 HTTP 401 正文处理后调用 `reject()`。新服务无授权或报错时不回读旧凭据。
 
