@@ -137,10 +137,10 @@ index b236b4d..0fb5be3 100644
    ],
    performance: { hints: false },
 diff --git a/src/app/App.tsx b/src/app/App.tsx
-index d204c0f..e01863c 100644
+index d204c0f..2406408 100644
 --- a/src/app/App.tsx
 +++ b/src/app/App.tsx
-@@ -1,19 +1,25 @@
+@@ -1,26 +1,35 @@
  import { useEffect } from 'react'
  import { useTranslate } from '../i18n/index.js'
 -import { useSettings } from '../services/settings.js'
@@ -166,8 +166,10 @@ index d204c0f..e01863c 100644
 +import { FilePreviewPane } from '../components/files/FilePreviewPane.js'
  import { ensureApiKey } from '../components/settings/settingsDialogState.js'
  import { SettingsDialog } from '../components/settings/SettingsDialog.js'
++import { OnboardingModal } from '../components/onboarding/OnboardingModal.js'
++import { maybeShowFirstRunOnboarding } from '../services/chat/onboarding.js'
  import { Toast } from '../components/base/Toast.js'
-@@ -21,6 +27,7 @@ import { showToast } from '../components/base/toastState.js'
+ import { showToast } from '../components/base/toastState.js'
  import { onUploadNotice } from '../services/attachments.js'
  import { Button } from '../components/base/Button.js'
  import { stopReadAloud } from '../services/speech/readAloud.js'
@@ -175,7 +177,7 @@ index d204c0f..e01863c 100644
  import { CollapsedSider } from '../components/sider/CollapsedSider.js'
  import { closeMobileSider } from '../components/sider/mobileSiderState.js'
  import { MobileSider, Sider } from '../components/sider/Sider.js'
-@@ -59,20 +66,75 @@ export const App = () => {
+@@ -59,20 +68,76 @@ export const App = () => {
    // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
    useEffect(() => onUploadNotice(showToast), [])
    useEffect(bindChatPersistence, [])
@@ -212,6 +214,7 @@ index d204c0f..e01863c 100644
 -    void initChat()
 +    void (async () => {
 +      await initChat()
++      maybeShowFirstRunOnboarding()
 +      try {
 +        const result = await autoSyncWebSessions()
 +        if (result.changed) {
@@ -252,7 +255,7 @@ index d204c0f..e01863c 100644
    return (
      <>
        <div ref={frameRef} className={styles.frame}>
-@@ -85,7 +147,7 @@ export const App = () => {
+@@ -85,7 +150,7 @@ export const App = () => {
                  variant="outlined"
                  size="s"
                  disabled={importingHistory}
@@ -261,7 +264,7 @@ index d204c0f..e01863c 100644
                >
                  {t('retry')}
                </Button>
-@@ -130,7 +192,9 @@ export const App = () => {
+@@ -130,9 +195,12 @@ export const App = () => {
              )}
            </div>
          </main>
@@ -270,7 +273,10 @@ index d204c0f..e01863c 100644
 +        <SessionSearch />
        </div>
        <SettingsDialog />
++      <OnboardingModal />
        <Toast />
+     </>
+   )
 diff --git a/src/app/global.css b/src/app/global.css
 index 01d47a4..017bfe8 100644
 --- a/src/app/global.css
@@ -7314,6 +7320,263 @@ index 0000000..f9e3421
 +
 +  return position
 +}
+diff --git a/src/components/onboarding/OnboardingModal.tsx b/src/components/onboarding/OnboardingModal.tsx
+new file mode 100644
+index 0000000..6e62177
+--- /dev/null
++++ b/src/components/onboarding/OnboardingModal.tsx
+@@ -0,0 +1,140 @@
++import { useEffect, useState } from 'react'
++import {
++  closeOnboarding,
++  useOnboardingOpen,
++} from '../../services/chat/onboarding.js'
++import { Button } from '../base/Button.js'
++import { Modal } from '../base/Modal.js'
++import './onboardingModal.css'
++
++type StepSpec = {
++  badge: string
++  title: string
++  lead: string
++  cards: { title: string; body: string }[]
++  tip?: string
++}
++
++const STEPS: readonly StepSpec[] = [
++  {
++    badge: '第 1 步 · 开箱即用',
++    title: '无需代理，打开就能开始聊',
++    lead: 'GPTChat 直接使用你在 DSH 中已登录的 DeepSeek 账号，不用额外配置 API Key，也没有复杂前置步骤。',
++    cards: [
++      {
++        title: '核心功能全部国内直连',
++        body: '日常对话、深度思考、智能联网搜索、语音输入，以及把本地 PDF / Excel / 图片拖进聊天框提问，都不需要任何代理软件。',
++      },
++      {
++        title: '和 DSH 对话互不干扰',
++        body: '这里的聊天记录独立保存在本机，不会改动你的项目代码或 DSH 会话；需要时也可以右键把 DSH 会话一键导入过来。',
++      },
++    ],
++  },
++  {
++    badge: '第 2 步 · 两大增强能力',
++    title: '既能把概念画活，也能帮你处理文档与数据',
++    lead: '除了普通文字回答，GPTChat 会在合适的时候主动出图，并配备了一个安全隔离的本机小助手。',
++    cards: [
++      {
++        title: '会画图、能动手调参的回答',
++        body: '讲解原理、精读论文或做多方案对比时，会自动生成概念示意图与交互卡片——直接点选条件或拖动滑块就能实时看结果。',
++      },
++      {
++        title: '读文档、算表格、直接下载文件',
++        body: '把 PDF、Excel、CSV 或 Word 拖进输入框，可以让它抽表统计、导出清洗后的表格或统计图；成品卡片会直接出现在回答末尾，左侧对话「...」菜单里也能一键打开工作目录。',
++      },
++    ],
++    tip: '首次开启时，后台会自动下载本机 Python 文档工具包（无代理时自动走国内镜像，校验通过才启用），准备期间正常聊天不受任何影响。',
++  },
++  {
++    badge: '第 3 步 · 贴心小贴士',
++    title: '没有代理软件也能顺畅使用',
++    lead: '绝大多数日常场景无需任何网络设置，只有遇到极少数海外网页或论文链接时才会用到以下技巧：',
++    cards: [
++      {
++        title: '海外论文链接打不开怎么办？',
++        body: '如果你粘贴了 arxiv.org 等海外链接后提示超时，最省心的做法是把 PDF 下载到电脑，再直接拖进聊天框，一样能完整精读和抽表。',
++      },
++      {
++        title: '随时可按需微调',
++        body: '如果电脑装有代理软件，可在「设置 → 实验性功能 → 网络代理（可选）」里填上代理地址（没装代理留空即可）。交互视图、Python 沙盒和系统提示词也都可以随时在设置中开关或恢复默认。',
++      },
++    ],
++    tip: '之后想再看一遍这份说明，随时在「设置 → 实验性功能 → 新手引导」里打开即可。',
++  },
++]
++
++export const OnboardingModal = () => {
++  const open = useOnboardingOpen()
++  const [step, setStep] = useState(0)
++
++  useEffect(() => {
++    if (open) setStep(0)
++  }, [open])
++
++  if (!open) return null
++
++  const current = STEPS[step] ?? STEPS[0]
++  const isFirst = step === 0
++  const isLast = step === STEPS.length - 1
++
++  return (
++    <Modal
++      title="欢迎使用 GPTChat"
++      closable
++      className="ds-onboarding-modal"
++      onClose={() => closeOnboarding(true)}
++      footer={
++        <div className="ds-onboarding-footer">
++          <div className="ds-onboarding-dots" aria-label={`第 ${step + 1} 步，共 ${STEPS.length} 步`}>
++            {STEPS.map((item, idx) => (
++              <button
++                key={item.badge}
++                type="button"
++                className={`ds-onboarding-dot${idx === step ? ' active' : ''}`}
++                aria-label={`切换到第 ${idx + 1} 步`}
++                onClick={() => setStep(idx)}
++              />
++            ))}
++          </div>
++          <div className="ds-onboarding-actions">
++            {isFirst ? (
++              <Button variant="text" size="m" onClick={() => closeOnboarding(true)}>
++                跳过
++              </Button>
++            ) : (
++              <Button variant="outlined" size="m" onClick={() => setStep((s) => Math.max(0, s - 1))}>
++                上一步
++              </Button>
++            )}
++            {isLast ? (
++              <Button variant="filled" size="m" onClick={() => closeOnboarding(true)}>
++                开始使用
++              </Button>
++            ) : (
++              <Button variant="filled" size="m" onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>
++                下一步
++              </Button>
++            )}
++          </div>
++        </div>
++      }
++    >
++      <div className="ds-onboarding-body">
++        <span className="ds-onboarding-badge">{current.badge}</span>
++        <h3 className="ds-onboarding-title">{current.title}</h3>
++        <p className="ds-onboarding-lead">{current.lead}</p>
++        <div className="ds-onboarding-cards">
++          {current.cards.map((card) => (
++            <div key={card.title} className="ds-onboarding-card">
++              <div className="ds-onboarding-card-title">{card.title}</div>
++              <div className="ds-onboarding-card-body">{card.body}</div>
++            </div>
++          ))}
++        </div>
++        {current.tip ? <div className="ds-onboarding-tip">{current.tip}</div> : null}
++      </div>
++    </Modal>
++  )
++}
+diff --git a/src/components/onboarding/onboardingModal.css b/src/components/onboarding/onboardingModal.css
+new file mode 100644
+index 0000000..bc08196
+--- /dev/null
++++ b/src/components/onboarding/onboardingModal.css
+@@ -0,0 +1,105 @@
++.ds-onboarding-modal {
++  width: min(540px, calc(100vw - 32px));
++}
++
++.ds-onboarding-body {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++}
++
++.ds-onboarding-badge {
++  align-self: flex-start;
++  padding: 3px 10px;
++  border-radius: 999px;
++  font-size: 12px;
++  font-weight: 600;
++  color: var(--ds-theme, #4263eb);
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 12%, transparent);
++}
++
++.ds-onboarding-title {
++  margin: 0;
++  font-size: 18px;
++  font-weight: 600;
++  line-height: 1.4;
++  color: var(--dsw-alias-label-primary);
++}
++
++.ds-onboarding-lead {
++  margin: 0;
++  font-size: 14px;
++  line-height: 1.65;
++  color: var(--dsw-alias-label-secondary);
++}
++
++.ds-onboarding-cards {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++}
++
++.ds-onboarding-card {
++  padding: 12px 14px;
++  border-radius: 10px;
++  border: 1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 14%, transparent));
++  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 4%, transparent));
++}
++
++.ds-onboarding-card-title {
++  font-size: 14px;
++  font-weight: 600;
++  margin-bottom: 4px;
++  color: var(--dsw-alias-label-primary);
++}
++
++.ds-onboarding-card-body {
++  font-size: 13.5px;
++  line-height: 1.6;
++  color: var(--dsw-alias-label-secondary);
++}
++
++.ds-onboarding-tip {
++  padding: 10px 12px;
++  border-radius: 8px;
++  font-size: 12.5px;
++  line-height: 1.6;
++  color: var(--dsw-alias-label-secondary);
++  background: color-mix(in srgb, var(--ds-theme, #4263eb) 7%, transparent);
++}
++
++.ds-onboarding-footer {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  width: 100%;
++}
++
++.ds-onboarding-dots {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++}
++
++.ds-onboarding-dot {
++  width: 7px;
++  height: 7px;
++  padding: 0;
++  border: none;
++  border-radius: 999px;
++  background: var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 24%, transparent));
++  cursor: pointer;
++  transition: width 160ms ease, background-color 160ms ease;
++}
++
++.ds-onboarding-dot.active {
++  width: 20px;
++  background: var(--ds-theme, #4263eb);
++}
++
++.ds-onboarding-actions {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++}
 diff --git a/src/components/session/SessionView.module.css b/src/components/session/SessionView.module.css
 index dcdb5d8..ffe0031 100644
 --- a/src/components/session/SessionView.module.css
@@ -7946,7 +8209,7 @@ index 0ca43d6..e09decf 100644
  export = styles;
  
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index 8032733..125e62e 100644
+index 8032733..b28e3fc 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,13 +1,16 @@
@@ -7967,7 +8230,7 @@ index 8032733..125e62e 100644
    IconUploadOutline14,
  } from '../base/icons.js'
  import {
-@@ -15,9 +18,44 @@ import {
+@@ -15,9 +18,48 @@ import {
    clearHistory,
    exportHistory,
    importHistory,
@@ -7998,15 +8261,19 @@ index 8032733..125e62e 100644
 +import {
 +  PYTHON_SANDBOX_SYSTEM_PROMPT,
 +  cleanupSandboxWorkspaces,
++  fetchNetworkProxy,
 +  fetchSandboxStatus,
 +  fetchSandboxWorkspaces,
 +  loadPythonSandbox,
++  saveNetworkProxy,
 +  savePythonSandbox,
 +  setupPythonSandbox,
++  type NetworkProxyStatus,
 +  type PythonSandboxConfig,
 +  type SandboxStatus,
 +  type SandboxWorkspaceSummary,
 +} from '../../services/chat/pythonSandbox.js'
++import { openOnboarding } from '../../services/chat/onboarding.js'
 +import { PHASE1_PROGRESSIVE_PROMPT, PHASE2_DELIVERY_PROMPT } from '../../services/chat/progressiveVisual.js'
 +import { WEB_SEARCH_SYSTEM_PROMPT } from '../../services/chat/webSearch.js'
 +import { IDENTITY_PROMPT, RESPONSE_STYLE_PROMPT, readPrompt, savePrompt, type PromptId } from '../../services/chat/systemPrompts.js'
@@ -8014,7 +8281,7 @@ index 8032733..125e62e 100644
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -33,7 +71,6 @@ import { Button } from '../base/Button.js'
+@@ -33,7 +75,6 @@ import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
  import { showToast } from '../base/toastState.js'
@@ -8022,7 +8289,7 @@ index 8032733..125e62e 100644
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
  
-@@ -54,6 +91,8 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
+@@ -54,6 +95,8 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
      icon: <IconSettingsOutline16 />,
    },
    { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
@@ -8031,7 +8298,7 @@ index 8032733..125e62e 100644
  ]
  
  const SettingsContent = ({
-@@ -62,11 +101,8 @@ const SettingsContent = ({
+@@ -62,11 +105,8 @@ const SettingsContent = ({
    historyImport: ReturnType<typeof useHistoryImport>
  }) => {
    const t = useTranslate()
@@ -8043,7 +8310,7 @@ index 8032733..125e62e 100644
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-@@ -79,7 +115,8 @@ const SettingsContent = ({
+@@ -79,7 +119,8 @@ const SettingsContent = ({
          mainClassName={styles.dialogMain}
          onClose={() => {
            if (!historyDelete.busy) {
@@ -8053,7 +8320,7 @@ index 8032733..125e62e 100644
              closeSettings()
            }
          }}
-@@ -107,9 +144,12 @@ const SettingsContent = ({
+@@ -107,9 +148,12 @@ const SettingsContent = ({
                <TtsVoiceSetting />
                <LocationSetting />
              </>
@@ -8067,7 +8334,7 @@ index 8032733..125e62e 100644
                <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                <ExportHistory disabled={historyBusy} />
                <SettingCell
-@@ -127,7 +167,6 @@ const SettingsContent = ({
+@@ -127,7 +171,6 @@ const SettingsContent = ({
                    </Button>
                  }
                />
@@ -8075,7 +8342,7 @@ index 8032733..125e62e 100644
              </>
            )}
          </div>
-@@ -138,6 +177,822 @@ const SettingsContent = ({
+@@ -138,6 +181,948 @@ const SettingsContent = ({
    )
  }
  
@@ -8403,6 +8670,22 @@ index 8032733..125e62e 100644
 +      <CustomInstructionsSetting />
 +      <GenerativeUiSetting />
 +      <PythonSandboxSetting />
++      <NetworkProxySetting />
++      <SettingCell
++        label="新手引导"
++        description="用 3 步快速了解国内直连聊天、交互画图、处理 PDF/表格与无代理使用技巧"
++        status={null}
++        action={
++          <Button
++            variant="outlined"
++            size="m"
++            className={styles.cellButton}
++            onClick={() => openOnboarding()}
++          >
++            查看
++          </Button>
++        }
++      />
 +      {conflicts.length > 0 ? (
 +        <SettingCell
 +          label={`待处理冲突（${conflicts.length}）`}
@@ -8690,6 +8973,116 @@ index 8032733..125e62e 100644
 +  )
 +}
 +
++/** 实验性功能：可选网络代理（仅用于 Python 下载与 read_url 抓取海外链接，不影响 DeepSeek 直连）。 */
++const NetworkProxySetting = () => {
++  const [info, setInfo] = useState<NetworkProxyStatus | null>(null)
++  const [open, setOpen] = useState(false)
++  const [draft, setDraft] = useState('')
++  const [saving, setSaving] = useState(false)
++  const [error, setError] = useState('')
++
++  useEffect(() => {
++    let active = true
++    void fetchNetworkProxy().then((next) => {
++      if (active && next) setInfo(next)
++    })
++    return () => {
++      active = false
++    }
++  }, [])
++
++  const openEditor = () => {
++    setDraft(info?.proxy ?? '')
++    setError('')
++    setOpen(true)
++  }
++
++  const handleSave = async (value: string) => {
++    setSaving(true)
++    setError('')
++    const result = await saveNetworkProxy(value)
++    setSaving(false)
++    if (!result.ok) {
++      setError(result.error)
++      return
++    }
++    setInfo(result.status)
++    setOpen(false)
++    showToast(result.status.proxy ? '已保存网络代理配置' : '已清除手动代理，恢复自动检测')
++  }
++
++  const description =
++    info === null
++      ? '仅用于读取海外网页/PDF 与 Python 下载，DeepSeek 聊天始终国内直连'
++      : info.source === 'manual'
++        ? `已手动配置：${info.proxy}（仅用于 Python 下载与海外链接读取）`
++        : info.source === 'env' || info.source === 'system'
++          ? `已自动检测到本机代理：${info.effectiveProxy}（无需手动配置）`
++          : '未配置 · 普通聊天与国内网页直连，无代理时 Python 自动走国内镜像'
++
++  return (
++    <>
++      <SettingCell
++        label="网络代理（可选）"
++        description={description}
++        status={null}
++        action={
++          <Button variant="outlined" size="m" className={styles.cellButton} onClick={openEditor}>
++            配置
++          </Button>
++        }
++      />
++      {open ? (
++        <Modal
++          title="网络代理（可选）"
++          closable
++          onClose={() => !saving && setOpen(false)}
++          footer={
++            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
++              {info?.proxy ? (
++                <Button variant="text" size="m" disabled={saving} onClick={() => void handleSave('')}>
++                  清空
++                </Button>
++              ) : null}
++              <Button variant="outlined" size="m" disabled={saving} onClick={() => setOpen(false)}>
++                取消
++              </Button>
++              <Button variant="filled" size="m" disabled={saving} onClick={() => void handleSave(draft)}>
++                {saving ? '保存中...' : '保存'}
++              </Button>
++            </div>
++          }
++        >
++          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
++            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' }}>
++              如果没有安装代理软件，<strong>直接留空即可</strong>：DeepSeek 聊天、搜索与本地上传 PDF 全部国内直连，Python 沙盒也会自动尝试国内镜像下载。仅在需要读取海外论文链接（如 arxiv.org）且系统未自动识别代理时才需要填写。
++            </p>
++            <input
++              type="text"
++              value={draft}
++              onChange={(event) => setDraft(event.target.value)}
++              placeholder="例如 http://127.0.0.1:7897 或 socks5://127.0.0.1:7897"
++              style={{
++                width: '100%',
++                boxSizing: 'border-box',
++                padding: '9px 12px',
++                borderRadius: 8,
++                border: '1px solid var(--dsw-alias-border-l2)',
++                background: 'var(--dsw-alias-bg-base)',
++                color: 'var(--dsw-alias-label-primary)',
++                fontSize: 14,
++              }}
++            />
++            {error ? (
++              <div style={{ fontSize: 12.5, color: 'var(--dsw-static-red-600)' }}>{error}</div>
++            ) : null}
++          </div>
++        </Modal>
++      ) : null}
++    </>
++  )
++}
++
 +/** 实验性功能：Generative UI 开关（仅本地 localStorage 保存）。 */
 +const GenerativeUiSetting = () => {
 +  const [config, setConfig] = useState<GenerativeUiConfig>(() => loadGenerativeUi())
@@ -8898,7 +9291,7 @@ index 8032733..125e62e 100644
  /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
  const DeleteAllConfirm = ({
    historyDelete,
-@@ -418,7 +1273,7 @@ const SettingCell = ({
+@@ -418,7 +1403,7 @@ const SettingCell = ({
    action,
    className,
  }: {
@@ -8907,7 +9300,7 @@ index 8032733..125e62e 100644
    description?: string
    status: Status
    action: ReactNode
-@@ -442,7 +1297,17 @@ const SettingCell = ({
+@@ -442,7 +1427,17 @@ const SettingCell = ({
    )
  }
  
@@ -8926,7 +9319,7 @@ index 8032733..125e62e 100644
  const useHistoryImport = () => {
    const [file, setFile] = useState<File | null>(null)
    const [progress, setProgress] = useState<{ processed: number; total?: number } | null>(null)
-@@ -456,14 +1321,14 @@ const useHistoryImport = () => {
+@@ -456,14 +1451,14 @@ const useHistoryImport = () => {
      importing.current = true
      setFile(null)
      setProgress({ processed: 0 })
@@ -8944,7 +9337,7 @@ index 8032733..125e62e 100644
      } finally {
        importing.current = false
        setProgress(null)
-@@ -477,10 +1342,6 @@ const useHistoryImport = () => {
+@@ -477,10 +1472,6 @@ const useHistoryImport = () => {
      status,
      select: setFile,
      cancel: () => setFile(null),
@@ -8955,7 +9348,7 @@ index 8032733..125e62e 100644
      confirm,
    }
  }
-@@ -608,3 +1469,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
+@@ -608,3 +1599,4 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
      />
    )
  }
@@ -13292,6 +13685,69 @@ index 0000000..277a25d
 +++ b/src/services/chat/models.ts
 @@ -0,0 +1 @@
 +export const DEFAULT_MODEL = 'deepseek-flash'
+diff --git a/src/services/chat/onboarding.ts b/src/services/chat/onboarding.ts
+new file mode 100644
+index 0000000..3713625
+--- /dev/null
++++ b/src/services/chat/onboarding.ts
+@@ -0,0 +1,57 @@
++import { useEffect, useState } from 'react'
++
++export const ONBOARDING_KEY = 'chat-demo:onboarding:v1'
++
++let modalOpen = false
++const listeners = new Set<() => void>()
++
++const notify = () => {
++  listeners.forEach((fn) => fn())
++}
++
++export const isOnboardingSeen = (): boolean => {
++  try {
++    return localStorage.getItem(ONBOARDING_KEY) === 'done'
++  } catch {
++    return true
++  }
++}
++
++export const markOnboardingSeen = (): void => {
++  try {
++    localStorage.setItem(ONBOARDING_KEY, 'done')
++  } catch {
++    // 忽略无痕模式持久化失败
++  }
++}
++
++export const openOnboarding = (): void => {
++  modalOpen = true
++  notify()
++}
++
++export const closeOnboarding = (markSeen = true): void => {
++  if (markSeen) markOnboardingSeen()
++  modalOpen = false
++  notify()
++}
++
++export const maybeShowFirstRunOnboarding = (): void => {
++  if (!isOnboardingSeen()) {
++    modalOpen = true
++    notify()
++  }
++}
++
++export const useOnboardingOpen = (): boolean => {
++  const [open, setOpen] = useState(modalOpen)
++  useEffect(() => {
++    const sync = () => setOpen(modalOpen)
++    listeners.add(sync)
++    sync()
++    return () => {
++      listeners.delete(sync)
++    }
++  }, [])
++  return open
++}
 diff --git a/src/services/chat/progressiveVisual.ts b/src/services/chat/progressiveVisual.ts
 new file mode 100644
 index 0000000..15bf7d6
@@ -14576,10 +15032,10 @@ index 0000000..d652a94
 +}
 diff --git a/src/services/chat/pythonSandbox.ts b/src/services/chat/pythonSandbox.ts
 new file mode 100644
-index 0000000..3735af5
+index 0000000..09247bc
 --- /dev/null
 +++ b/src/services/chat/pythonSandbox.ts
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,444 @@
 +/**
 + * 实验性功能：轻量化 Python 计算与文档处理沙箱（客户端配置、工具定义、附件桥接、结果格式化与宿主调用）。
 + * 配置保存在 localStorage，不修改 IndexedDB 结构。
@@ -14626,6 +15082,12 @@ index 0000000..3735af5
 +  root: string
 +  count: number
 +  totalBytes: number
++}
++
++export type NetworkProxyStatus = {
++  proxy: string
++  effectiveProxy: string
++  source: 'manual' | 'env' | 'system' | 'none'
 +}
 +
 +export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
@@ -14683,7 +15145,7 @@ index 0000000..3735af5
 +export const RUN_PYTHON_TOOL = {
 +  name: RUN_PYTHON_TOOL_NAME,
 +  description:
-+    '会话级离线 Python 3 沙箱（预装 sympy/numpy/scipy/mpmath/pandas/matplotlib/pypdf/pdfplumber/openpyxl/python-docx/pillow），用于精确计算、读取用户上传的 PDF/表格/文档、数据处理与导出文件/统计图。',
++    '会话级离线 Python 3 沙箱（预装 sympy/numpy/scipy/mpmath/pandas/matplotlib/pypdf/pdfplumber/openpyxl/python-docx/python-pptx/reportlab/pillow），用于精确计算、读取用户上传的 PDF/表格/文档、数据处理与导出 Excel/Word/PPT/PDF 报告及统计图。',
 +  input_schema: {
 +    type: 'object' as const,
 +    properties: {
@@ -14701,7 +15163,7 @@ index 0000000..3735af5
 +  '【Python 沙箱（run_python）】',
 +  '涉及精确符号/数值计算、解析用户上传的 PDF/Excel/CSV/Word 附件、数据清洗统计、或生成可下载文件/高密度统计图时调用（简单常识/纯概念不调）：',
 +  '1. **先侦察、后产出（减少试错）**：处理陌生 PDF/Excel/CSV 时，先用 1 次极短脚本（≤15 行）打印 `os.listdir(INPUT_DIR)`、PDF 页数/前 2 页样本或 Excel 工作表名与列名；摸清真实结构后再用 1 次完整脚本完成解析、校验、导出与绘图，禁止盲猜列名或表格格式反复报错。',
-+  '2. **用成熟库与预配环境**：代数/微积分用 `sympy`，数值用 `numpy`/`scipy`，表格用 `pandas`/`openpyxl`，PDF 抽表用 `pdfplumber`/`pypdf`，Word 用 `python-docx`，统计图用 `matplotlib`（已自动预配 `Agg` 后端与中文字体，直接写中文标签即可，无需手动折腾字体）。',
++  '2. **用成熟库与预配环境**：代数/微积分用 `sympy`，数值用 `numpy`/`scipy`，表格用 `pandas`/`openpyxl`，PDF 读取抽表用 `pdfplumber`/`pypdf`，Word 用 `python-docx`，PPT 幻灯片用 `python-pptx`，多页 PDF 排版报告用 `reportlab`（中文直接注册内置 CID 字体 `from reportlab.pdfbase import pdfmetrics; from reportlab.pdfbase.cidfonts import UnicodeCIDFont; pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))`，无需外部字体或 LaTeX），统计图用 `matplotlib`（已自动预配 `Agg` 后端与中文字体，直接写中文标签即可，无需手动折腾字体）。',
 +  '3. **纯净交付与正文超链接**：工作目录 `work/` 在本会话内持久保留；用户附件位于只读目录 `input/`（或 `INPUT_DIR`）。**`output/`（或 `OUTPUT_DIR`）只放用户要下载的最终文件**（如 `.xlsx`/`.csv`/`.pdf`/`.png`），不要把临时脚本（如 `.py`）放进 `output/`。在正文中提及产出文件时，使用 `[文件名](sandbox:output/文件名)` 格式，界面会自动提供可点击下载与图片预览。',
 +  '4. **静默高效**：调用前不输出“我先算一下”等过渡句，拿到结果后直接给结论。',
 +].join('\n')
@@ -14879,6 +15341,57 @@ index 0000000..3735af5
 +    }
 +  } catch {
 +    return null
++  }
++}
++
++export const fetchNetworkProxy = async (): Promise<NetworkProxyStatus | null> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/network', {
++      method: 'GET',
++      headers: sandboxHeaders(),
++      cache: 'no-store',
++      signal: AbortSignal.timeout(3000),
++    })
++    if (!res.ok) return null
++    const data = (await res.json()) as { ok?: boolean } & Partial<NetworkProxyStatus>
++    if (!data.ok) return null
++    return {
++      proxy: typeof data.proxy === 'string' ? data.proxy : '',
++      effectiveProxy: typeof data.effectiveProxy === 'string' ? data.effectiveProxy : '',
++      source: data.source ?? 'none',
++    }
++  } catch {
++    return null
++  }
++}
++
++export const saveNetworkProxy = async (
++  proxy: string
++): Promise<{ ok: true; status: NetworkProxyStatus } | { ok: false; error: string }> => {
++  try {
++    const res = await fetch('/webchat/api/sandbox/network', {
++      method: 'POST',
++      headers: sandboxJsonHeaders(),
++      body: JSON.stringify({ proxy }),
++      signal: AbortSignal.timeout(5000),
++    })
++    const data = (await res.json()) as { ok?: boolean; error?: string } & Partial<NetworkProxyStatus>
++    if (!res.ok || !data.ok) {
++      return { ok: false, error: data.error || `保存代理失败（HTTP ${res.status}）` }
++    }
++    return {
++      ok: true,
++      status: {
++        proxy: typeof data.proxy === 'string' ? data.proxy : '',
++        effectiveProxy: typeof data.effectiveProxy === 'string' ? data.effectiveProxy : '',
++        source: data.source ?? 'none',
++      },
++    }
++  } catch (error) {
++    return {
++      ok: false,
++      error: `无法保存代理配置：${error instanceof Error ? error.message : String(error)}`,
++    }
 +  }
 +}
 +
@@ -15373,7 +15886,7 @@ index 8540bb1..6271eb2 100644
      const key =
        diff <= 0
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 4e37a75..8712e4f 100644
+index 4e37a75..9beacc5 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
 @@ -1,18 +1,67 @@
@@ -16377,7 +16890,7 @@ index 4e37a75..8712e4f 100644
  /**
   * 服务端判定 file_id 失效时，清掉对应附件的 serverId 并丢弃旧的上传任务，
   * 下一次补齐会重新读取本地原件上传。报错里点名了 file_id 就只重置这些，
-@@ -979,34 +1661,218 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+@@ -979,34 +1661,220 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
      signal.addEventListener('abort', onAbort, { once: true })
    })
  
@@ -16556,7 +17069,9 @@ index 4e37a75..8712e4f 100644
    streamFlushes.set(sessionId, flush)
 +  /** 命中 32k 上限后只降级一次，用普通模式重发同一批消息。 */
 +  let dropExtensions = false
-+  let includePythonTool = loadPythonSandbox().enabled && (await fetchSandboxStatus()).available
++  const pythonEnabled = loadPythonSandbox().enabled
++  const sandboxStatus = pythonEnabled ? await fetchSandboxStatus() : null
++  let includePythonTool = pythonEnabled && Boolean(sandboxStatus?.available)
 +  const interactive = loadGenerativeUi().enabled && allowsInlineVisual(request.question.content)
 +  const twoPhase = shouldUseTwoPhaseVisual({
 +    question: request.question.content,
@@ -16598,7 +17113,7 @@ index 4e37a75..8712e4f 100644
          // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
          const latestReminder = prepared.prefix
            ? prepared.prefix.latestReminder
-@@ -1014,53 +1880,340 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1014,53 +1882,345 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          reply = { ...reply, latestReminder }
          updateReply(sessionId, reply)
          persist(sessionId)
@@ -16627,9 +17142,14 @@ index 4e37a75..8712e4f 100644
 +            mountedFilesHint = formatMountedFilesHint(mounted)
 +          }
 +        }
++        const pythonState = usePythonTool
++          ? 'ready'
++          : !pythonEnabled
++            ? 'disabled'
++            : (sandboxStatus?.state ?? 'missing')
 +        const systemPrompt = composeChatSystemPrompt(
 +          resolveSystemPrompt(getSystemPrompt(), sessionCreatedAt),
-+          { interactive, staged: twoPhase, python: usePythonTool, search },
++          { interactive, staged: twoPhase, python: usePythonTool, pythonState, search },
            {
 -            model: initial.model ?? MODEL,
 -            system: SYSTEM_PROMPT,
@@ -16967,7 +17487,7 @@ index 4e37a75..8712e4f 100644
            break
          }
          if (preparing) {
-@@ -1072,6 +2225,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1072,6 +2232,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            })
            break
          }
@@ -16992,7 +17512,7 @@ index 4e37a75..8712e4f 100644
          // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
          if (
            attempt < FILE_RETRY_LIMIT &&
-@@ -1086,15 +2257,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1086,15 +2264,83 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            continue
          }
          if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -17083,7 +17603,7 @@ index 4e37a75..8712e4f 100644
          } else {
            reply = settleReply(reply, 'error', Date.now(), {
              kind: 'protocol',
-@@ -1104,16 +2343,335 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1104,16 +2350,335 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
          break
        }
      }
@@ -17942,10 +18462,10 @@ index 0000000..02e2088
 +}
 diff --git a/src/services/chat/systemPrompts.ts b/src/services/chat/systemPrompts.ts
 new file mode 100644
-index 0000000..b41f5d7
+index 0000000..6b86a67
 --- /dev/null
 +++ b/src/services/chat/systemPrompts.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,138 @@
 +const prefix = 'chat-demo:system-prompt:'
 +
 +export type PromptId = 'identity' | 'style' | 'interactive' | 'visualPlanning' |
@@ -18014,12 +18534,63 @@ index 0000000..b41f5d7
 +
 +export const getSystemPrompt = (): string => readPrompt('identity', IDENTITY_PROMPT)
 +
++export type PythonCapabilityState = 'ready' | 'installing' | 'disabled' | 'missing' | 'unsupported' | 'error'
++
++const buildCapabilityManifest = (options: {
++  interactive: boolean
++  python: boolean
++  pythonState?: PythonCapabilityState
++  search: boolean
++}): string => {
++  const lines = [
++    '【当前运行环境与真实能力清单】',
++    '你运行在 DeepSeek Harness（DSH）的 GPTChat 桌面聊天环境中，拥有比纯文本网页端更强的本机协作能力；回答用户关于“你能不能做到某事”的问题时，必须严格按下方本轮真实状态作答：',
++  ]
++  if (options.python) {
++    lines.push(
++      '- **本地安全 Python 沙盒（已就绪，可调用 `run_python`）**：你可以直接读取用户上传的 PDF/Excel/CSV/Word/图片，执行符号与数值计算，并**直接生成真实的二进制与数据文件（`.xlsx`、`.csv`、`.docx`、`.pptx`、`.pdf`、`.png` 等）写入 `output/`**；界面会自动在回复底部展示文件下载卡片与图片预览，用户也可在左侧对话 `...` 菜单点击「打开工作目录」直接获取。**严禁错误声称“我不能生成或发送 .xlsx/.docx/.pptx/.pdf 等二进制文件”**。'
++    )
++  } else if (options.pythonState === 'installing') {
++    lines.push(
++      '- **本地 Python 沙盒（后台准备中）**：本机 Python 文档与计算环境（支持直接生成 `.xlsx`/`.docx`/`.pptx`/`.pdf`/`.png`）正在后台自动下载安装。若用户现在要求生成这些文件，请如实告知“本机沙盒正在后台准备，稍等片刻就绪后即可直接为你生成并提供下载”，不要说你永远不能生成二进制文件。'
++    )
++  } else {
++    lines.push(
++      '- **本地 Python 沙盒（本轮未启用）**：当前无法直接执行代码或导出二进制文件；若用户需要生成 `.xlsx`/`.docx`/`.pptx`/`.pdf` 或处理表格，可提示其在「设置 → 实验性功能」中开启「Python 计算与文档沙箱」。'
++    )
++  }
++  if (options.interactive) {
++    lines.push(
++      '- **可视化与交互绘图（已开启）**：你可以在正文直接嵌入现代概念矢量图（`svg`）、交互式条件探索/流程/对照/矩阵卡片（`dsh-visual`）以及 2D/3D 几何物理与函数滑块组件（`ui` / `DSUI`）。'
++    )
++  }
++  if (options.search) {
++    lines.push(
++      '- **联网搜索与网页/PDF 读取（已开启）**：你可以调用 `web_search` 检索实时信息，并调用 `read_url` 直接读取公开网页与 PDF 论文链接（如 arXiv PDF）正文。'
++    )
++  } else {
++    lines.push(
++      '- **联网搜索与读链接（本轮未开启）**：若用户贴出在线网页/论文链接或询问最新动态，可提醒用户点亮输入框下方的「智能搜索」开关，或将 PDF 下载后直接拖入聊天框。'
++    )
++  }
++  lines.push(
++    '- **能力边界**：本插件是独立的聊天与轻量沙盒工作区，不会直接读写用户桌面或本地代码仓库目录（那是 DSH 主界面的职责）。'
++  )
++  return lines.join('\n')
++}
++
 +export const composeChatSystemPrompt = (
 +  base: string | undefined,
-+  options: { interactive: boolean; staged: boolean; python: boolean; search: boolean },
++  options: {
++    interactive: boolean
++    staged: boolean
++    python: boolean
++    pythonState?: PythonCapabilityState
++    search: boolean
++  },
 +  defaults: { interactive: string; visualPlanning: string; python: string; search: string; mountedFiles?: string }
 +): string | undefined => {
-+  const parts = [base]
++  const parts = [base, buildCapabilityManifest(options)]
 +  if (options.interactive) {
 +    parts.push(INTELLIGENT_UI_PRIORITY_PROMPT)
 +    parts.push(options.staged
